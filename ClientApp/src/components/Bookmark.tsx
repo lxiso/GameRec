@@ -4,14 +4,17 @@ interface Props {
   id: number;
   time?: number;
   type?: BookmarkType;
+  // placed by the automatic highlights instead of the user
+  auto?: boolean;
 }
 
 export const Bookmark = forwardRef<HTMLDivElement, Props>(
-  ({ id, time = 0, type = BookmarkType.Manual }, ref) => {
-    let className = 'grid grid-flow-col absolute rounded-lg h-full bg-yellow-400 bookmark';
+  ({ id, time = 0, type = BookmarkType.Manual, auto = false }, ref) => {
+    let className = `grid grid-flow-col absolute rounded-lg h-full ${auto ? 'bg-blue-400' : 'bg-yellow-400'} bookmark`;
     return (
       <div
         ref={ref}
+        title={auto ? 'Auto' : undefined}
         data-index={id}
         style={{ zIndex: 1, width: `5px`, left: `${time}%` }}
         className={className}

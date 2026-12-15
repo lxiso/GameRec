@@ -23,6 +23,7 @@ interface Props {
   videoType?: string;
   folder?: string;
   thumb?: string;
+  autoClip?: AutoClipInfo;
   checked?: boolean;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
@@ -41,6 +42,7 @@ export const Card: React.FC<Props> = ({
   video = '',
   videoType = '',
   folder = '',
+  autoClip,
   checked,
   onChange,
 }) => {
@@ -171,6 +173,19 @@ export const Card: React.FC<Props> = ({
               ? new Date(duration * 1000).toISOString().substr(11, 8).replace(/^0+/, '')
               : new Date(duration * 1000).toISOString().substring(14, 19)}
           </span>
+          {autoClip && (
+            <span
+              className={`absolute z-40 bottom-1 left-1 py-0.5 px-2 rounded-full text-xs font-normal ${autoClip.shortened ? 'text-yellow-300' : ''}`}
+              style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
+              title={
+                autoClip.shortened
+                  ? t('componentsCardItem06', { requested: autoClip.requestedBefore + autoClip.requestedAfter, actual: Math.round(autoClip.actualLength) })
+                  : undefined
+              }
+            >
+              {autoClip.shortened ? t('componentsCardItem07') : t('componentsCardItem05')}
+            </span>
+          )}
           {game === 'League of Legends' &&
             videoType === 'Sessions' &&
             champion &&

@@ -1,4 +1,5 @@
 ﻿using LibObs;
+using RePlays.Highlights;
 using RePlays.Integrations;
 using RePlays.Services;
 using RePlays.Utils;
@@ -8,6 +9,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading;
 using System.Threading.Tasks;
 using static LibObs.Obs;
 using static RePlays.Utils.Functions;
@@ -99,6 +101,22 @@ namespace RePlays.Recorders {
         static int signalGCHookAttempt = 0;
 
         static signal_callback_t outputStopCb;
+
+        // the replay buffer of the current recording, as it was when the output was created (the
+        // settings can change while recording)
+        public bool ReplayBufferActive { get; private set; }
+        public int ReplayBufferDurationSec { get; private set; }
+        public int ReplayBufferSizeMb { get; private set; }
+
+        // only one save of the replay buffer runs at a time, whoever asks for it (the manual
+        // hotkey or the auto highlights)
+        static readonly SemaphoreSlim saveGate = new(1, 1);
+        static DateTime lastSaveRequest = DateTime.MinValue;
+        static TaskCompletionSource<bool> replaySavedSignal;
+        // libobs emits "saved" once the file of a replay buffer save has been written
+        static readonly signal_callback_t replaySavedCb = (data, cd) => {
+            replaySavedSignal?.TrySetResult(true);
+        };
 
         [DllImport("libX11", EntryPoint = "XOpenDisplay")]
         public static extern IntPtr XOpenDisplay(IntPtr display);
@@ -348,6 +366,10 @@ namespace RePlays.Recorders {
                 output = obs_output_create("replay_buffer", "replay_buffer_output", bufferOutputSettings, IntPtr.Zero);
 
                 obs_data_release(bufferOutputSettings);
+                ReplayBufferActive = true;
+                ReplayBufferDurationSec = (int)captureSettings.replayBufferDuration;
+                ReplayBufferSizeMb = (int)captureSettings.replayBufferSize;
+                signal_handler_connect(obs_output_get_signal_handler(output), "saved", replaySavedCb, IntPtr.Zero);
             }
             else {
                 output = obs_output_create("ffmpeg_muxer", "simple_ffmpeg_output", IntPtr.Zero, IntPtr.Zero);
@@ -611,49 +633,71 @@ namespace RePlays.Recorders {
             return encoderPtr;
         }
 
+        // the manual save is a request to the highlight queue, the same one the auto clips use, so
+        // it is held until its file is confirmed and its markers written. Never blocks the caller
+        // (the hotkey calls this from the input hook thread)
         public override bool? TrySaveReplayBufferAndBookmarks() {
-            if (IsUsingReplayBuffer()) {
-                Logger.WriteLine("Trying to save replay buffer");
-                calldata_t cd = new();
+            if (!ReplayBufferActive) return null;
+            HighlightService.RequestManualSave(DateTime.Now);
+            return true;
+        }
+
+        private static string GetLastReplayPath(IntPtr ph) {
+            calldata_t pathcd = new();
+            if (!proc_handler_call(ph, "get_last_replay", pathcd)) return null;
+            return calldata_get_string(pathcd, "path", out string path) ? path : null;
+        }
+
+        // saves the replay buffer and returns the file only once libobs reports a path different
+        // from the previous save. The only place that saves it: the gate is held until the file is
+        // confirmed, so the "saved" signal of one save can never complete another. It touches no
+        // bookmarks, storage or video list: the caller verifies the file and publishes it
+        public override async Task<ReplaySaveResult> SaveReplayBufferAsync() {
+            if (!ReplayBufferActive || output == IntPtr.Zero) return ReplaySaveResult.Fail("the replay buffer is not running");
+
+            await saveGate.WaitAsync();
+            DateTime requestedAt = DateTime.Now;
+            try {
+                // obs names the file after the second it is written in, so two saves within one
+                // second would be given the same name
+                var wait = lastSaveRequest.AddMilliseconds(1100) - DateTime.Now;
+                if (wait > TimeSpan.Zero) await Task.Delay(wait);
+                if (!ReplayBufferActive || output == IntPtr.Zero) return ReplaySaveResult.Fail("the recording stopped");
+
                 var ph = obs_output_get_proc_handler(output);
-                var res = proc_handler_call(ph, "save", cd);
-                if (!res) {
-                    Logger.WriteLine("Failed to save replay buffer");
-                    return false;
+                string previous = GetLastReplayPath(ph);
+                requestedAt = DateTime.Now;
+                lastSaveRequest = requestedAt;
+                Logger.WriteLine("Trying to save replay buffer");
+                if (!proc_handler_call(ph, "save", new calldata_t())) {
+                    return ReplaySaveResult.Fail("libobs could not save the replay buffer", requestedAt);
                 }
 
-                calldata_t pathcd = new();
-                var success = proc_handler_call(ph, "get_last_replay", pathcd);
-                if (!success) {
-                    Logger.WriteLine("Could not get replay save location");
-                    return false;
-                }
-
-                if (!calldata_get_string(pathcd, "path", out string path)) {
-                    Logger.WriteLine($"Could not get path of callback data (replay buffer): {path}");
-                    return false;
-                }
-
-                var fileName = Path.GetFileName(path);
-
-                Logger.WriteLine($"Successfully saved replay buffer to {path}");
-                RecordingService.lastVideoDuration = GetVideoDuration(path);
-                BookmarkService.SaveBookmarks(path);
-
-                StorageService.ManageStorage();
-
-
-#if RELEASE && WINDOWS
-                var t = Task.Run(() => GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, true));
-#else
-                var t = Task.Run(() => GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy));
-#endif
-
-                t.ContinueWith(h => WebMessage.SendMessage(h.Result));
-                return true;
+                // the file counts once the reported path is a new one; a "saved" signal alone is
+                // not trusted since it can belong to an earlier save (see ReplaySaveConfirmer)
+                var watch = Stopwatch.StartNew();
+                string path = await ReplaySaveConfirmer.WaitForNewFileAsync(
+                    () => GetLastReplayPath(ph),
+                    previous,
+                    () => {
+                        var signal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+                        replaySavedSignal = signal;
+                        return signal.Task;
+                    },
+                    ms => Task.Delay(ms),
+                    () => watch.ElapsedMilliseconds);
+                if (string.IsNullOrEmpty(path)) return ReplaySaveResult.Fail("libobs did not report a new saved file", requestedAt);
+                Logger.WriteLine($"Replay buffer saved to {path}");
+                return new ReplaySaveResult(true, path, requestedAt, null);
             }
-
-            return null;
+            catch (Exception e) {
+                Logger.WriteLine("Failed to save replay buffer: " + e);
+                return ReplaySaveResult.Fail("unexpected error while saving", requestedAt);
+            }
+            finally {
+                replaySavedSignal = null;
+                saveGate.Release();
+            }
         }
 
         public override void LostFocus() {
@@ -970,6 +1014,7 @@ namespace RePlays.Recorders {
 
         private void ReleaseOutput() {
             Logger.WriteLine("Releasing Output.");
+            ReplayBufferActive = false;
             var reference = obs_output_get_ref(output);
             if (reference == IntPtr.Zero) {
                 output = IntPtr.Zero;
@@ -977,6 +1022,7 @@ namespace RePlays.Recorders {
                 return;
             }
             signal_handler_disconnect(obs_output_get_signal_handler(reference), "stop", outputStopCb, IntPtr.Zero);
+            signal_handler_disconnect(obs_output_get_signal_handler(reference), "saved", replaySavedCb, IntPtr.Zero);
             obs_output_release(reference);
             obs_output_release(output);
             output = IntPtr.Zero;

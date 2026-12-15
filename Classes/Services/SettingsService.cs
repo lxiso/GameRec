@@ -1,4 +1,5 @@
-﻿using RePlays.Recorders;
+﻿using RePlays.Highlights;
+using RePlays.Recorders;
 using RePlays.Utils;
 using System;
 using System.Collections.Generic;
@@ -34,6 +35,10 @@ namespace RePlays.Services {
 
             private KeybindSettings _keybindSettings = new();
             public KeybindSettings keybindSettings { get { return _keybindSettings; } set { _keybindSettings = value; } }
+
+            // a userSettings.json from before the auto highlights has no such section and gets the (all off) defaults
+            private HighlightSettings _highlightSettings = new();
+            public HighlightSettings highlightSettings { get { return _highlightSettings; } set { _highlightSettings = value ?? new(); } }
         }
 
         public static void LoadSettings() {
@@ -48,6 +53,7 @@ namespace RePlays.Services {
                     if (content.LastIndexOf('}') != -1) content = content[..(content.LastIndexOf('}') + 1)];
 
                     _Settings = JsonSerializer.Deserialize<SettingsJson>(content);
+                    _Settings.highlightSettings.Normalize();
                     Logger.WriteLine("Loaded userSettings.json");
                 }
                 catch (JsonException ex) {
@@ -74,6 +80,7 @@ namespace RePlays.Services {
             if (data.captureSettings.useReplayBuffer == true && data.captureSettings.fileFormat.isReplayBufferCompatible == false) {
                 data.captureSettings.fileFormat = new FileFormat("mp4", "MP4 (.mp4)", true);
             }
+            data.highlightSettings.Normalize();
             SaveSettings(data);
         }
 

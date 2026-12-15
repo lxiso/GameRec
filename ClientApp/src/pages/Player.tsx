@@ -350,6 +350,9 @@ export const Player: React.FC<Props> = ({ videos }) => {
       bookmarks: newBookmarks.map((b) => ({
         type: b.type,
         time: (b.time / 100) * videoElement.current!.duration,
+        // kept so editing the markers does not forget which ones the automatic highlights placed
+        source: b.source,
+        eventId: b.eventId,
       })),
     });
   }
@@ -411,6 +414,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
           id: Date.now() + i,
           type: b.type,
           time: (b.time / videoElement.current!.duration) * 100,
+          source: b.source,
+          eventId: b.eventId,
         })),
       );
     }
@@ -541,6 +546,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                     id={bookmark.id}
                     time={bookmark.time}
                     type={bookmark.type}
+                    auto={bookmark.source === 'auto'}
                   />
                 );
               })}

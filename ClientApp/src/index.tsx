@@ -55,9 +55,31 @@ declare global {
       win?: boolean;
       matchId?: number;
       // times are in seconds from the start of the video
-      bookmarks?: { type: BookmarkType; time: number }[];
+      bookmarks?: { type: BookmarkType; time: number; source?: string; eventId?: string }[];
+      // only on clips made by the automatic highlights
+      autoClip?: AutoClipInfo;
     };
     folder: string;
+  }
+  interface AutoClipInfo {
+    requestedBefore: number;
+    requestedAfter: number;
+    actualLength: number;
+    shortened: boolean;
+    reason?: string | null;
+  }
+  type HighlightEventType = 'Kill' | 'Assist' | 'Death';
+  interface GameHighlightSettings {
+    enabled: boolean;
+    events: HighlightEventType[];
+    beforeSec: number;
+    afterSec: number;
+  }
+  interface HighlightSettings {
+    autoClipsEnabled: boolean;
+    minClipSec: number;
+    safetyMarginSec: number;
+    games: { [gameTitle: string]: GameHighlightSettings };
   }
   interface Clip {
     id: number;
@@ -95,6 +117,8 @@ declare global {
     id: number;
     type: BookmarkType;
     time: number;
+    source?: string;
+    eventId?: string;
   }
   enum BookmarkType { // this exact same enum is to stop typescript IntelliSense from complaining
     Manual,
@@ -111,6 +135,7 @@ declare global {
     uploadSettings: UploadSettings;
     storageSettings: StorageSettings;
     keybindSettings: KeybindSettings;
+    highlightSettings: HighlightSettings;
   }
   interface GeneralSettings {
     launchStartup: boolean;

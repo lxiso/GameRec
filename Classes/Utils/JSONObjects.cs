@@ -1,3 +1,4 @@
+using RePlays.Highlights;
 using RePlays.Services;
 using System;
 using System.Collections.Generic;
@@ -43,6 +44,9 @@ namespace RePlays.Utils {
         public long? matchId { get; set; }
         // bookmark times are in seconds from the start of the video
         public List<Bookmark> bookmarks { get; set; } = new();
+        // only present on clips made by the auto highlights; older files simply do not have it
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public AutoClipInfo autoClip { get; set; }
     }
 
     public class VideoSortSettings {

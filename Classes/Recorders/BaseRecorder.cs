@@ -1,4 +1,5 @@
-﻿using System.Threading.Tasks;
+﻿using RePlays.Highlights;
+using System.Threading.Tasks;
 
 namespace RePlays.Recorders {
     public abstract class BaseRecorder {
@@ -8,5 +9,9 @@ namespace RePlays.Recorders {
         public abstract void LostFocus();
         public abstract void GainedFocus();
         public abstract bool? TrySaveReplayBufferAndBookmarks();
+        // recorders without a replay buffer cannot make auto clips
+        public virtual Task<ReplaySaveResult> SaveReplayBufferAsync() {
+            return Task.FromResult(ReplaySaveResult.Fail("this recorder has no replay buffer"));
+        }
     }
 }

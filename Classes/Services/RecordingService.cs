@@ -1,4 +1,5 @@
-﻿using RePlays.Recorders;
+﻿using RePlays.Highlights;
+using RePlays.Recorders;
 using RePlays.Utils;
 using System;
 using System.IO;
@@ -135,6 +136,7 @@ namespace RePlays.Services {
                 Logger.WriteLine("Current Session PID: " + currentSession.Pid);
 
                 startTime = DateTime.Now;
+                HighlightService.ResetSession();
                 recordingTimer.Elapsed += OnTimedEvent;
                 recordingTimer.Start();
 
@@ -172,6 +174,10 @@ namespace RePlays.Services {
             }
             IsStopping = true;
 
+            // a replay buffer recording writes no file when it stops, so the auto clips that are
+            // still waiting for their window (the game closed, or the user stopped) are saved first
+            await HighlightService.FlushAsync(user ? FlushReason.Stopped : FlushReason.GameClosed);
+
             bool error = await ActiveRecorder.StopRecording();
 
             if (error) {
@@ -190,6 +196,7 @@ namespace RePlays.Services {
                 WebMessage.DestroyToast("Recording");
                 IsRecording = false;
                 IsStopping = false;
+                HighlightService.EndSession();
                 StorageService.ManageStorage();
             }
         }
@@ -202,6 +209,9 @@ namespace RePlays.Services {
             IsRestarting = true;
             RestartPending = false;
 
+            // the new file measures its time from a new startTime, so what is waiting is saved before
+            await HighlightService.FlushAsync(FlushReason.Restart);
+
             bool stopResultError = await ActiveRecorder.StopRecording();
             bool newSession = SetSessionDetails();
             bool startResult = false;
@@ -211,6 +221,7 @@ namespace RePlays.Services {
                 // The restart writes to a new video file, so timestamps (bookmarks, toast
                 // timer) must be measured from now - not from the original session start.
                 startTime = DateTime.Now;
+                HighlightService.ResetSession();
                 Logger.WriteLine("Recording restart successful");
             }
             else {

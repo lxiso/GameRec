@@ -89,6 +89,8 @@
     <None Remove="ClientApp\build\**" />
     <Compile Remove="ClientApp\build\**" />
     <Compile Remove="obs-studio-build\**" />
+    <Compile Remove="Tests\**" />
+    <None Remove="Tests\**" />
     <EmbeddedResource Remove="ClientApp\build\**" />
     <EmbeddedResource Remove="obs-studio-build\**" />
   </ItemGroup>

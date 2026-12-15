@@ -168,6 +168,7 @@ export const VideosPage: React.FC<Props> = ({
                   videos[index].metadata.win !== undefined ? videos[index].metadata.win : undefined
                 }
                 thumb={videos[index].thumbnail}
+                autoClip={videos[index].metadata.autoClip}
                 checked={checkedVideos[index]}
                 onChange={(e) => onVideoSelected(e, index)}
               />

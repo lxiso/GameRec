@@ -5,7 +5,7 @@ namespace RePlays.Services {
     public static class IntegrationService {
         private const string LEAGUE_OF_LEGENDS = "League of Legends";
         private const string PUBG = "PLAYERUNKNOWN'S BATTLEGROUNDS";
-        private const string CS2 = "Counter-Strike 2";
+        private const string CS2 = RePlays.Highlights.HighlightGames.CounterStrike2;
         private const string CSGO = "Counter-Strike Global Offensive";
         private const string RAINBOW_SIX = "Tom Clancy's Rainbow Six Siege";
         private const string DEADLOCK = "Deadlock";
