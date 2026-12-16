@@ -110,6 +110,9 @@ namespace RePlays.Services {
         }
 
         private sealed class AppHighlightHost : IHighlightHost, ICaptureClipHost {
+            // the session the clip is taken from, by the name of its file: the library links the clip to it
+            static string RunningSessionFile() => RecordingService.IsRecording ? Path.GetFileName(RecordingService.GetCurrentSession()?.VideoSavePath) : null;
+
             private static LibObsRecorder Recorder => RecordingService.ActiveRecorder as LibObsRecorder;
             private int toastCounter;
 
@@ -181,6 +184,7 @@ namespace RePlays.Services {
                     metadata.bookmarks.AddRange(markers.Select(ToBookmark));
                     // only clips with auto highlights carry it
                     if (info != null) metadata.autoClip = info;
+                    metadata.parentFile = RunningSessionFile();
                     FillCaptureInfo(metadata);
                 });
 
@@ -259,6 +263,7 @@ namespace RePlays.Services {
                 double actual = cut.Probe?.FormatDuration ?? plan.Length;
                 try {
                     UpdateMetadata(destination, metadata => {
+                        metadata.parentFile = RunningSessionFile();
                         // the press, at the end of the clip it asked for
                         metadata.bookmarks.Add(new Bookmark { type = Bookmark.BookmarkType.Manual, time = markerTime, source = "manual", eventId = "clip:" + request.Id });
                         metadata.clip = new ClipInfo {

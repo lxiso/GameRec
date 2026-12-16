@@ -14,6 +14,10 @@ namespace RePlays.Library {
         public double? Duration { get; set; }
         public double? Fps { get; set; }
         public string MediaId { get; set; }
+        public bool Favorite { get; set; }
+        public string Title { get; set; }
+        public List<string> Tags { get; set; }
+        public string ParentFile { get; set; }
     }
 
     public sealed class ReconcileResult {
@@ -50,6 +54,12 @@ namespace RePlays.Library {
                 };
                 if (root.TryGetProperty("duration", out var duration) && duration.ValueKind == JsonValueKind.Number) result.Duration = duration.GetDouble();
                 if (root.TryGetProperty("fps", out var fps) && fps.ValueKind == JsonValueKind.Number) result.Fps = fps.GetDouble();
+                if (root.TryGetProperty("favorite", out var favorite) && favorite.ValueKind == JsonValueKind.True) result.Favorite = true;
+                if (root.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String) result.Title = title.GetString();
+                if (root.TryGetProperty("parentFile", out var parentFile) && parentFile.ValueKind == JsonValueKind.String) result.ParentFile = parentFile.GetString();
+                if (root.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array) {
+                    result.Tags = tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => LibraryTags.Normalize(t.GetString())).Where(t => t != null).Distinct().Take(LibraryTags.MaxPerItem).ToList();
+                }
                 if (root.TryGetProperty("mediaId", out var id) && id.ValueKind == JsonValueKind.String && IsMediaId(id.GetString())) result.MediaId = id.GetString();
                 return result;
             }, log);
@@ -185,6 +195,10 @@ namespace RePlays.Library {
                 if (pending.Count >= BatchSize) Flush();
             }
 
+            // clips find their sessions now that all of them are in
+            Flush();
+            foreach (var linked in ParentLinker.Resolve(store.Items.Where(i => i.RootId == rootId).ToList())) pending.Add(JournalOp.Upsert(linked));
+
             root = root.Clone();
             root.State = RootState.Online;
             root.Path = rootFull;
@@ -220,6 +234,11 @@ namespace RePlays.Library {
                 DurationSec = image ? null : peek?.Duration,
                 Fps = image ? null : peek?.Fps,
                 Origin = rootKind == RootKind.External ? MediaOrigin.Imported : MediaOrigin.Recorded,
+                // what the user had said about it, when the sidecar still has a copy (the index was lost)
+                Favorite = peek?.Favorite ?? false,
+                Title = LibraryTitles.TryNormalize(peek?.Title, out var title) ? title : null,
+                Tags = peek?.Tags ?? new List<string>(),
+                ParentFile = peek?.ParentFile,
                 State = ItemState.Ok,
                 StateSinceUtc = nowUtc,
                 AddedAtUtc = nowUtc,

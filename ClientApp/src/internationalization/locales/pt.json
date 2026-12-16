@@ -257,6 +257,16 @@
     "libraryClearFilters": "Limpar filtros",
     "libraryTimeline": "Linha do tempo",
     "libraryNoResults": "Nenhum resultado para \"{{text}}\"",
-    "libraryNoResultsFilters": "Nada corresponde aos filtros"
+    "libraryNoResultsFilters": "Nada corresponde aos filtros",
+    "libraryFavorite": "Favoritar",
+    "libraryUnfavorite": "Desfavoritar",
+    "libraryTagLabel": "Etiqueta para os selecionados",
+    "libraryTagPlaceholder": "Adicionar etiqueta",
+    "libraryAddTag": "Adicionar etiqueta",
+    "libraryUndo": "Desfazer",
+    "libraryRetryFailed": "Repetir as que falharam",
+    "libraryDismiss": "Fechar",
+    "libraryResult": "{{ok}} feitos, {{skipped}} de fora, {{failed}} com falha",
+    "libraryRefused": "Não feito: {{reason}}"
   }
 }

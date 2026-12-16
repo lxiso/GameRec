@@ -273,6 +273,17 @@ namespace RePlays.Utils {
                         SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryPage", data = LibraryService.Serialize(page) }));
                     }
                     break;
+                case "LibraryMutate": {
+                        // favorites, tags, titles, albums, the game of a media: one answer for the whole batch
+                        var request = JsonSerializer.Deserialize<MutateRequest>(webMessage.data, LibraryJson.Options);
+                        var result = await Task.Run(() => GetLibraryService().Mutate(request, (done, total) =>
+                            SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryProgress", data = LibraryService.Serialize(new { requestId = request.RequestId, done, total }) }))));
+                        SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryMutateResult", data = LibraryService.Serialize(result) }));
+                        // the lists the interface is showing come from the index: they are sent again
+                        var refreshed = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
+                        SendMessage(refreshed);
+                    }
+                    break;
                 case "GetCapabilities": {
                         // what this machine and this scope (global or a game) can offer, for the settings page
                         string scope = null;
@@ -448,6 +459,13 @@ namespace RePlays.Utils {
                         }
                         else {
                             DisplayModal("Successfully created clip", "Success", "success");
+                            // the session it was cut from, for the library
+                            try {
+                                UpdateMetadata(t, metadata => metadata.parentFile = Path.GetFileName(data.videoPath.Replace('\\', '/')));
+                            }
+                            catch (Exception e) {
+                                Logger.WriteLine($"Could not note the session of the clip: {e.Message}");
+                            }
                             t = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
                             SendMessage(t);
                         }

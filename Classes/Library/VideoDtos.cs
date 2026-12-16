@@ -28,6 +28,12 @@ namespace RePlays.Utils {
         public string thumbnail { get; set; }
         public string folder { get; set; }
         public VideoMetadata metadata { get; set; }
+        // the identity of the video in the library, and what the user said about it there
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string id { get; set; }
+        public bool favorite { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> tags { get; set; }
     }
 
     public class VideoMetadata {
@@ -37,6 +43,19 @@ namespace RePlays.Utils {
         public string filePath { get; set; }
         public double duration { get; set; }
         public double fps { get; set; }
+        // what the library keeps in the sidecar as well, so that it can be built again when its own state is lost (the
+        // library's state is the one that counts; these are a copy)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string mediaId { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool favorite { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string title { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<string> tags { get; set; }
+        // the file name of the session a clip was made from, written by whatever made the clip
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string parentFile { get; set; }
         public int kills { get; set; }
         public int assists { get; set; }
         public int deaths { get; set; }

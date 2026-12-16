@@ -54,6 +54,10 @@ namespace RePlays.Library {
         public ItemState State { get; set; } = ItemState.Ok;
         public DateTime StateSinceUtc { get; set; }
         public string ParentId { get; set; }
+        // the file name of the session this clip came from, as the producer of the clip wrote it in the clip's sidecar
+        public string ParentFile { get; set; }
+        // ParentId was worked out from the time, not written by the producer: it is a guess, and never used to decide on a deletion
+        public bool ParentInferred { get; set; }
         public DateTime AddedAtUtc { get; set; }
         public ProbeState Probe { get; set; } = ProbeState.Pending;
         // set when the sidecar next to the file could not be read: it is left as it is and said here

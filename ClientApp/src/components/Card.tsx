@@ -26,6 +26,7 @@ interface Props {
   autoClip?: AutoClipInfo;
   clipInfo?: ClipInfo;
   checked?: boolean;
+  favorite?: boolean;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
@@ -46,6 +47,7 @@ export const Card: React.FC<Props> = ({
   autoClip,
   clipInfo,
   checked,
+  favorite,
   onChange,
 }) => {
   const { t } = useTranslation();
@@ -91,6 +93,11 @@ export const Card: React.FC<Props> = ({
         (checked ? 'border-2 border-blue-500' : 'border border-gray-500')
       }
     >
+      {favorite && (
+        <span aria-label='favorite' title='favorite' className='absolute z-50 left-9 top-1 text-yellow-400 text-xl leading-none'>
+          ★
+        </span>
+      )}
       <div className='absolute z-50 w-full flex justify-between'>
         <div className={'m-2 group-hover:opacity-100 ' + (checked ? 'opacity-100' : 'opacity-0')}>
           <input

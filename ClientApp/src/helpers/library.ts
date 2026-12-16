@@ -112,6 +112,9 @@ export function itemToVideo(item: LibraryItem): Video {
     date: item.capturedAt,
     thumbnail: item.thumbnail ?? '',
     folder: item.folder ?? '',
+    id: item.id,
+    favorite: item.favorite,
+    tags: item.tags,
     metadata: item.metadata ?? { duration: item.durationSec ?? 0, fps: item.fps ?? undefined },
   };
 }

@@ -4,9 +4,10 @@ import React, {Dispatch, SetStateAction, useEffect, useMemo, useRef, useState} f
 import {VirtuosoGrid} from 'react-virtuoso';
 import {postMessage} from '../helpers/messenger';
 import VideoSortControls from '../components/VideoSortControls';
-import VideoDeleteControls from '../components/VideoDeleteControls';
+import SelectionBar from '../components/SelectionBar';
 import {fetchAndUpdateLatestLeagueVersionIfNeeded} from '../integrations/league';
 import {useTranslation} from 'react-i18next';
+import {idsOf, useLibraryMutations} from '../helpers/libraryMutate';
 import LibraryToolbar from '../components/LibraryToolbar';
 import TimelineRail from '../components/TimelineRail';
 import {
@@ -49,6 +50,7 @@ export const VideosPage: React.FC<Props> = ({
   const [videoView, setVideoView] = useState('grid');
   const [customScrollParent, setCustomScrollParent] = useState<HTMLElement | null>(null);
 
+  const mutations = useLibraryMutations();
   const [text, setText] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [month, setMonth] = useState<LibraryFilters['month']>(null);
@@ -153,12 +155,20 @@ export const VideosPage: React.FC<Props> = ({
           onClear={clearFilters}
         />
         <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
-        {selected.size > 0 && (
-          <VideoDeleteControls
+        {(selected.size > 0 || mutations.busy || mutations.result) && (
+          <SelectionBar
             length={selected.size}
             selectAll={() => setSelected(new Set((videos ?? []).map(videoKey)))}
             unSelectAll={() => setSelected(new Set())}
             deleteSelected={() => onVideoDelete()}
+            onFavorite={(value) => mutations.mutate(value ? 'favorite' : 'unfavorite', idsOf(selected, videos ?? []).ids)}
+            onAddTag={(tag) => mutations.mutate('tagAdd', idsOf(selected, videos ?? []).ids, {tag})}
+            busy={mutations.busy}
+            progress={mutations.progress}
+            result={mutations.result}
+            onUndo={mutations.undo}
+            onRetry={mutations.retryFailed}
+            onDismiss={mutations.dismiss}
           />
         )}
       </div>
@@ -242,6 +252,7 @@ export const VideosPage: React.FC<Props> = ({
                 autoClip={videos[index].metadata.autoClip}
                 clipInfo={videos[index].metadata.clip}
                 checked={selected.has(videoKey(videos[index]))}
+                favorite={videos[index].favorite}
                 onChange={(e) => onVideoSelected(e, videos[index])}
               />
               )

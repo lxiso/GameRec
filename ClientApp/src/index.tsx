@@ -67,6 +67,10 @@ declare global {
       screenshot?: { game: string; takenAt: string; width: number; height: number; source?: string };
     };
     folder: string;
+    // the identity of the video in the library, and what the user said about it there
+    id?: string;
+    favorite?: boolean;
+    tags?: string[];
   }
   interface ClipInfo {
     requestedSeconds: number;

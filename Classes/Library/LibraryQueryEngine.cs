@@ -29,6 +29,9 @@ namespace RePlays.Library {
         public string Group { get; set; } = "none";
         public int Offset { get; set; }
         public int Limit { get; set; } = 120;
+        // for the host's own use (a batch over "all the results"): no page size
+        [System.Text.Json.Serialization.JsonIgnore]
+        public bool Unbounded { get; set; }
     }
 
     public sealed class LibraryItemDto {
@@ -216,7 +219,7 @@ namespace RePlays.Library {
             // the id decides between equal keys, so that the order does not change between two calls
             var ordered = (desc ? inRange.OrderByDescending(key) : inRange.OrderBy(key)).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
 
-            int limit = Math.Clamp(query.Limit <= 0 ? 120 : query.Limit, 1, MaxLimit);
+            int limit = query.Unbounded ? int.MaxValue : Math.Clamp(query.Limit <= 0 ? 120 : query.Limit, 1, MaxLimit);
             int offset = Math.Max(0, query.Offset);
             var page = new LibraryPage {
                 RequestId = query.RequestId,

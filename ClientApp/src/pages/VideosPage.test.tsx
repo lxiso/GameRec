@@ -14,6 +14,13 @@ vi.mock('../helpers/messenger', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, opts?: any) => (opts ? `${key} ${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }),
 }));
+vi.mock('../components/Button', () => ({
+  default: ({ text, onClick }: any) => (
+    <button type='button' onClick={onClick}>
+      {text}
+    </button>
+  ),
+}));
 // the virtual grid shows nothing without a layout: here it shows every item
 vi.mock('react-virtuoso', () => ({
   VirtuosoGrid: ({ totalCount, itemContent }: any) => (
@@ -41,9 +48,9 @@ import VideosPage from './VideosPage';
 const video = (game: string, name: string): Video =>
   ({ game, fileName: name, size: 1, date: '2026-01-01T00:00:00', thumbnail: 't.jpg', folder: 'http://x', metadata: { duration: 1 } }) as Video;
 
-const A = video('G', 'a-ses.mp4');
-const B = video('G', 'b-ses.mp4');
-const C = video('G', 'c-ses.mp4');
+const A = { ...video('G', 'a-ses.mp4'), id: 'ida' };
+const B = { ...video('G', 'b-ses.mp4'), id: 'idb' };
+const C = { ...video('G', 'c-ses.mp4'), id: 'idc' };
 
 const item = (name: string, over: any = {}) => ({
   id: name, kind: 'Session', game: 'G', fileName: name, capturedAt: '2026-01-01T00:00:00Z', size: 1, favorite: false, tags: [],
@@ -173,5 +180,62 @@ describe('the videos page', () => {
     answer(first, [item('one-ses.mp4')]);
     expect(screen.getByLabelText('select G/two-ses.mp4')).toBeInTheDocument();
     expect(screen.queryByLabelText('select G/one-ses.mp4')).toBeNull();
+  });
+
+  it('favorites what is selected by its id and shows what came of it, then tries again only what failed', () => {
+    render(page([A, B, C]));
+    fireEvent.click(screen.getByLabelText('select G/a-ses.mp4'));
+    fireEvent.click(screen.getByLabelText('select G/c-ses.mp4'));
+    fireEvent.click(screen.getByText('libraryFavorite'));
+    const sent = posted.find((p) => p.message === 'LibraryMutate')!.data;
+    expect(sent).toMatchObject({ op: 'favorite', target: { ids: ['ida', 'idc'] } });
+
+    act(() => {
+      listeners.slice().forEach((l) =>
+        l({ data: { message: 'LibraryMutateResult', data: JSON.stringify({ requestId: sent.requestId, op: 'favorite', ok: 1, skipped: [], failed: [{ id: 'idc', code: 'IoError' }], undoAvailable: true }) } } as unknown as Event),
+      );
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('libraryResult');
+    expect(screen.getByRole('status')).toHaveTextContent('"failed":1');
+    fireEvent.click(screen.getByText('libraryRetryFailed'));
+    const again = posted.filter((p) => p.message === 'LibraryMutate').at(-1)!.data;
+    expect(again).toMatchObject({ op: 'favorite', target: { ids: ['idc'] } });
+    // the answer to the retry brings the undo back
+    act(() => {
+      listeners.slice().forEach((l) => l({ data: { message: 'LibraryMutateResult', data: JSON.stringify({ requestId: again.requestId, op: 'favorite', ok: 1, skipped: [], failed: [], undoAvailable: true }) } } as unknown as Event));
+    });
+    fireEvent.click(screen.getByText('libraryUndo'));
+    expect(posted.filter((p) => p.message === 'LibraryMutate').at(-1)!.data.op).toBe('undo');
+  });
+
+  it('sends a tag for the selected and clears the box', () => {
+    render(page([A, B]));
+    fireEvent.click(screen.getByLabelText('select G/b-ses.mp4'));
+    const box = screen.getByLabelText('libraryTagLabel') as HTMLInputElement;
+    fireEvent.change(box, { target: { value: 'Clutch' } });
+    fireEvent.submit(box.closest('form')!);
+    expect(posted.find((p) => p.message === 'LibraryMutate')!.data).toMatchObject({ op: 'tagAdd', target: { ids: ['idb'] }, args: { tag: 'Clutch' } });
+    expect(box.value).toBe('');
+  });
+
+  it('does not send an empty tag', () => {
+    render(page([A]));
+    fireEvent.click(screen.getByLabelText('select G/a-ses.mp4'));
+    const box = screen.getByLabelText('libraryTagLabel') as HTMLInputElement;
+    fireEvent.change(box, { target: { value: '   ' } });
+    fireEvent.submit(box.closest('form')!);
+    expect(posted.filter((p) => p.message === 'LibraryMutate')).toHaveLength(0);
+  });
+
+  it('says so when the request was turned down', () => {
+    render(page([A]));
+    fireEvent.click(screen.getByLabelText('select G/a-ses.mp4'));
+    fireEvent.click(screen.getByText('libraryFavorite'));
+    const sent = posted.find((p) => p.message === 'LibraryMutate')!.data;
+    act(() => {
+      listeners.slice().forEach((l) => l({ data: { message: 'LibraryMutateResult', data: JSON.stringify({ requestId: sent.requestId, op: 'favorite', ok: 0, skipped: [], failed: [], refused: 'CountMismatch' }) } } as unknown as Event));
+    });
+    expect(screen.getByRole('status')).toHaveTextContent('libraryRefused');
+    expect(screen.getByRole('status')).toHaveTextContent('CountMismatch');
   });
 });

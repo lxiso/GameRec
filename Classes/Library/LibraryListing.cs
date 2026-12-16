@@ -13,6 +13,8 @@ namespace RePlays.Library {
         public MediaKind Kind { get; set; }
         public double? DurationSec { get; set; }
         public ItemState State { get; set; }
+        public bool Favorite { get; set; }
+        public List<string> Tags { get; set; } = new();
     }
 
     // the three lists the interface has always had (sessions, clips, screenshots), the ones that look corrupted, the
@@ -66,6 +68,8 @@ namespace RePlays.Library {
                     Kind = record.KindOverride ?? record.Kind,
                     DurationSec = record.DurationSec,
                     State = record.State,
+                    Favorite = record.Favorite,
+                    Tags = record.Tags.ToList(),
                 };
                 list.Ordered.Add(media);
                 switch (media.Kind) {

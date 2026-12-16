@@ -221,6 +221,9 @@ namespace RePlays.Library {
                             game = media.Game,
                             thumbnail = Path.GetFileName(shotThumb),
                             folder = services.FolderUrl(full, isRePlaysWebView),
+                            id = media.Id,
+                            favorite = media.Favorite,
+                            tags = media.Tags,
                         };
                         videoList.screenshots.Add(shot);
                         videoList.screenshotsSize += shot.size;
@@ -238,6 +241,9 @@ namespace RePlays.Library {
                         fileName = fileName,
                         game = media.Game,
                         folder = services.FolderUrl(full, isRePlaysWebView),
+                        id = media.Id,
+                        favorite = media.Favorite,
+                        tags = media.Tags,
                     };
                     var thumb = services.Thumbnails.VideoThumbnail(full, metadata.duration);
                     if (!File.Exists(thumb)) continue;
