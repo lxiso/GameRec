@@ -1,4 +1,5 @@
-﻿using LibObs;
+using LibObs;
+using RePlays.Capture;
 using RePlays.Highlights;
 using RePlays.Integrations;
 using RePlays.Services;
@@ -25,7 +26,13 @@ namespace RePlays.Recorders {
         static IntPtr output = IntPtr.Zero;
         static Rect windowSize;
 
-        private static CaptureSettings captureSettings => SettingsService.Settings.captureSettings;
+        // while a session runs this is the snapshot its profile resolved to (the global settings with the
+        // game's overrides), so a change made in the settings never reaches an output that is open.
+        // Outside a session it is the global settings
+        private static CaptureSettings captureSettings => ProfileService.Current;
+        // what the caches of the hardware (encoders, rate controls, formats, devices) are written to,
+        // which is never a session's snapshot
+        private static CaptureSettings globalSettings => SettingsService.Settings.captureSettings;
         Dictionary<string, IntPtr> audioSources = new(), videoSources = new();
         Dictionary<string, IntPtr> audioEncoders = new(), videoEncoders = new();
 
@@ -107,6 +114,36 @@ namespace RePlays.Recorders {
         public bool ReplayBufferActive { get; private set; }
         public int ReplayBufferDurationSec { get; private set; }
         public int ReplayBufferSizeMb { get; private set; }
+        // how long the buffer can really hold: the duration, or less when the size runs out first
+        public double ReplayBufferCapacitySec { get; private set; }
+        // the replay buffer saves into the staging folder (clip shortcuts are active)
+        public bool ReplayStaging { get; private set; }
+        public const string StagingFolder = ".staging";
+
+        // the scene the video is composed in when sources can be switched inside an open output
+        // (experimental: captureSettings.experimental "sceneSwitch"). Null is the plain path, a source
+        // straight in channel 0 and the canvas of the window
+        IntPtr scene = IntPtr.Zero;
+        readonly Dictionary<string, IntPtr> sceneItems = new();
+        static uint canvasWidth, canvasHeight, liveOutputWidth, liveOutputHeight;
+        public bool SceneGraphActive => scene != IntPtr.Zero;
+
+        // what the saves of this session measured, so the capacity of a quality-based rate (CQP, CRF) is
+        // no longer a guess after the first one
+        static double? observedBytesPerSec;
+
+        // called with every verified save
+        public void ObserveSave(long bytes, double durationSec) {
+            if (durationSec < 5 || bytes <= 0) return;
+            double rate = bytes / durationSec;
+            observedBytesPerSec = observedBytesPerSec == null ? rate : observedBytesPerSec * 0.7 + rate * 0.3;
+            var resolved = ProfileService.CurrentResolved;
+            if (resolved == null || !ReplayBufferActive) return;
+            var p = resolved.Profile;
+            double? kbps = ProfileResolver.KnowsRate(p.RateControl) ? p.BitRate * 1000.0 : null;
+            var estimate = BufferCapacity.Estimate(new BufferCapacityInput(ReplayBufferDurationSec, ReplayBufferSizeMb, kbps, p.AudioTrackCount * 160.0, observedBytesPerSec));
+            ReplayBufferCapacitySec = estimate.CapacitySec;
+        }
 
         // only one save of the replay buffer runs at a time, whoever asks for it (the manual
         // hotkey or the auto highlights)
@@ -277,25 +314,43 @@ namespace RePlays.Recorders {
         public override async Task<bool> StartRecording() {
             if (output != IntPtr.Zero) return false;
 
+            // whatever the attempt opened (the profile of the session, the shortcuts of the game, sources,
+            // encoders, the output) is released when it does not end started, so the next attempt resolves
+            // the profile again from the settings it finds then
+            return await StartAttempt.RunAsync(
+                StartRecordingCore,
+                ReleaseAll,
+                e => Logger.WriteLine("LibObs could not start the recording: " + e));
+        }
+
+        private async Task<bool> StartRecordingCore() {
             signalOutputStop = false;
             var session = RecordingService.GetCurrentSession();
 
+            // the profile of this game is resolved once, here, and the session keeps it (the encoder, the
+            // resolution, the buffer) until it ends. What can change while it runs is the shortcuts
+            ProfileService.BeginSession(session.GameTitle, observedBytesPerSec, session.IsIdle ? "monitor" : null);
+            HotkeyRegistry.Reload();
+
             windowHandle = session.WindowHandle;
 #if WINDOWS
-            var recordWindow = WindowService.GetWindowTitle(windowHandle) + ":" + WindowService.GetClassName(windowHandle) + ":" + Path.GetFileName(session.Exe);
+            var recordWindow = windowHandle == IntPtr.Zero ? "" : WindowService.GetWindowTitle(windowHandle) + ":" + WindowService.GetClassName(windowHandle) + ":" + Path.GetFileName(session.Exe);
 #else
             var recordWindow = windowHandle + "\r\n" + WindowService.GetWindowTitle(windowHandle) + "\r\n" + WindowService.GetClassName(windowHandle);
 #endif
-            await GetValidWindowSize();
+            // the desktop has no window whose size to wait for: the canvas is the screen
+            if (windowHandle == IntPtr.Zero) ResetVideo();
+            else await GetValidWindowSize();
 
             Logger.WriteLine($"Preparing to create libobs output [{bnum_allocs()}]...");
 
             audioEncoders.TryAdd("combined", obs_audio_encoder_create(audioEncoderId, "combined", IntPtr.Zero, 0, IntPtr.Zero));
             obs_encoder_set_audio(audioEncoders["combined"], obs_get_audio());
-            if (captureSettings.captureGameAudio) CreateAudioApplicationSource(new AudioApplication(session.GameTitle, recordWindow));
+            if (captureSettings.captureGameAudio && !session.IsIdle) CreateAudioApplicationSource(new AudioApplication(session.GameTitle, recordWindow));
             else SetupAudioSources();
             if (!await SetupVideoSources(recordWindow, session.Pid, session.ForceDisplayCapture)) return false;
             SetupOutput(session.VideoSavePath);
+            if (CaptureCapabilityNote(out string note)) Logger.WriteLine(note);
 
             if (!await CheckIfReady()) return false;
 
@@ -318,6 +373,17 @@ namespace RePlays.Recorders {
             Logger.WriteLine($"LibObs started recording [{session.Pid}] [{session.GameTitle}] [{recordWindow}]");
 
             IntegrationService.Start(session.GameTitle);
+            return true;
+        }
+
+        // what the session was started with, for the log: nothing in it is a claim about hardware, it only says
+        // which tier the settings asked for and whether anything has proved it
+        static bool CaptureCapabilityNote(out string note) {
+            var p = ProfileService.CurrentResolved?.Profile;
+            note = null;
+            if (p == null) return false;
+            var exposure = CapabilityGate.Evaluate(CapabilityStore.Report, p.Encoder, p.UseReplayBuffer ? "replay_buffer" : "session_file", p.Resolution, p.FrameRate, p.CaptureHdr, SettingsService.Settings.captureSettings.maxScreenResolution);
+            note = $"[capture] {p.Encoder} {p.Resolution}p{p.FrameRate}, source {p.SourceMode}, {exposure.State}{(exposure.Reason != null ? " (" + exposure.Reason + ")" : "")}";
             return true;
         }
 
@@ -354,8 +420,20 @@ namespace RePlays.Recorders {
             // SETUP NEW OUTPUT
             if (captureSettings.useReplayBuffer) {
                 IntPtr bufferOutputSettings = obs_data_create();
-                obs_data_set_string(bufferOutputSettings, "directory", Path.GetDirectoryName(outputPath));
-                obs_data_set_string(bufferOutputSettings, "format", "%CCYY-%MM-%DD %hh-%mm-%ss-ses");
+                // with clip shortcuts the saved replay is only the source of the cuts: it goes to a staging
+                // folder on the same volume, under a name the library does not list, and what is published
+                // is moved or cut out of it. Without them the replay is the clip, saved where it always was
+                ReplayStaging = ProfileService.CurrentResolved?.Profile.ClipHotkeys.Any(c => !c.disabled && c.keys.Length > 0) == true;
+                if (ReplayStaging) {
+                    string staging = Path.Combine(GetPlaysFolder(), StagingFolder);
+                    Directory.CreateDirectory(staging);
+                    obs_data_set_string(bufferOutputSettings, "directory", staging);
+                    obs_data_set_string(bufferOutputSettings, "format", "%CCYY-%MM-%DD %hh-%mm-%ss-stg");
+                }
+                else {
+                    obs_data_set_string(bufferOutputSettings, "directory", Path.GetDirectoryName(outputPath));
+                    obs_data_set_string(bufferOutputSettings, "format", "%CCYY-%MM-%DD %hh-%mm-%ss-ses");
+                }
 
                 // Some users still have 'fragmented_mp4' as their format even if Replay Buffer is enabled. 
                 // Verify if the selected format is compatible with the replay buffer. 
@@ -369,6 +447,8 @@ namespace RePlays.Recorders {
                 ReplayBufferActive = true;
                 ReplayBufferDurationSec = (int)captureSettings.replayBufferDuration;
                 ReplayBufferSizeMb = (int)captureSettings.replayBufferSize;
+                ReplayBufferCapacitySec = ProfileService.CurrentResolved?.Buffer.CapacitySec ?? ReplayBufferDurationSec;
+                Logger.WriteLine($"Replay buffer: {ReplayBufferDurationSec}s / {ReplayBufferSizeMb}MB, it can hold about {ReplayBufferCapacitySec:0}s ({(ReplayStaging ? "staging" : "library")})");
                 signal_handler_connect(obs_output_get_signal_handler(output), "saved", replaySavedCb, IntPtr.Zero);
             }
             else {
@@ -397,6 +477,19 @@ namespace RePlays.Recorders {
             string fileFormat = captureSettings.fileFormat.format;
 
             int retryAttempt = 0;
+
+            // the profile asks for the monitor (or the desktop is captured while no game is running):
+            // the same display source the app already falls back to, used from the start. It does not
+            // wait for a hook and does not need a process
+            if (captureSettings.sourceMode == "monitor" && ProfileService.IsWindows) {
+                videoEncoders.TryAdd(encoder, GetVideoEncoder(encoder, rateControl, fileFormat));
+                obs_encoder_set_video(videoEncoders[encoder], obs_get_video());
+                StartDisplayCapture();
+                signalGCHookAttempt = 0;
+                Logger.WriteLine("Capturing the monitor, as the profile asks");
+                return true;
+            }
+
             if (forceDisplayCapture == false) {
                 // SETUP NEW VIDEO SOURCE
                 // - Create a source for the game_capture in channel 0
@@ -405,6 +498,12 @@ namespace RePlays.Recorders {
                 obs_data_set_string(videoSourceSettings, "capture_window", recordWindow);
                 obs_data_set_string(videoSourceSettings, "window", recordWindow);
                 obs_data_set_string(videoSourceSettings, "rgb10a2_space", "srgb");
+                // "capture_overlays" is the setting of the game_capture source of OBS that also hooks the overlays
+                // (Steam, Discord). The source's own default is off, which is what the app has always run with, so
+                // the profile's value is only applied behind the experimental flag until it is tried on a real game
+                if (videoSourceId == "game_capture" && ProfileService.HasExperimental("captureOverlays")) {
+                    obs_data_set_bool(videoSourceSettings, "capture_overlays", captureSettings.captureOverlays);
+                }
                 if (captureSettings.captureHdr) {
                     if (WindowService.IsHdrEnabled(windowHandle)) {
                         Logger.WriteLine("HDR is enabled, setting HDR colorspace for game_capture source");
@@ -417,7 +516,8 @@ namespace RePlays.Recorders {
                 // SETUP VIDEO ENCODER
                 videoEncoders.TryAdd(encoder, GetVideoEncoder(encoder, rateControl, fileFormat));
                 obs_encoder_set_video(videoEncoders[encoder], obs_get_video());
-                obs_set_output_source(0, videoSources["gameplay"]);
+                if (SourceSwitchService.SceneGraphEnabled) SetupSceneGraph("gameplay");
+                else obs_set_output_source(0, videoSources["gameplay"]);
 
                 // attempt to wait for game_capture source to hook first
                 if (videoSourceId == "game_capture") {
@@ -700,12 +800,170 @@ namespace RePlays.Recorders {
             }
         }
 
+        // the game lost the focus: with the policy "monitor" the capture shows the screen the game is on
+        // until it comes back. It is a source switch inside the scene, so it only exists with the scene graph;
+        // with the policy "keep" (what it always was) nothing happens
+        CaptureTarget refocusTarget;
+
         public override void LostFocus() {
-            //if (DisplayCapture) PauseDisplayOutput();
+            if (!SceneGraphActive || captureSettings.focusLossPolicy != "monitor" || refocusTarget != null) return;
+            var current = SourceSwitchService.Current;
+            if (current == null || current.Kind != CaptureSourceKind.Game) return;
+            refocusTarget = current;
+            _ = SwitchSourceAsync(new CaptureTarget(CaptureSourceKind.Monitor, MonitorId: "of-game", GameName: current.GameName), (nint)windowHandle);
         }
 
         public override void GainedFocus() {
-            //if (DisplayCapture) ResumeDisplayOutput();
+            var back = refocusTarget;
+            if (back == null || !SceneGraphActive) return;
+            refocusTarget = null;
+            _ = SwitchSourceAsync(back, (nint)windowHandle);
+        }
+
+        void SetupSceneGraph(string sourceKey) {
+            scene = obs_scene_create("replays-scene");
+            var item = obs_scene_add(scene, videoSources[sourceKey]);
+            FitItem(item);
+            sceneItems[sourceKey] = item;
+            obs_set_output_source(0, obs_scene_get_source(scene));
+            Logger.WriteLine($"Scene graph on, canvas {canvasWidth}x{canvasHeight}");
+        }
+
+        // the source is scaled to fit inside the canvas, which does not change while the output is open, and
+        // centred: a source of another size or shape gets bars instead of changing the video
+        static void FitItem(IntPtr item) {
+            var bounds = new vec2 { x = canvasWidth, y = canvasHeight };
+            var centre = new vec2 { x = canvasWidth / 2f, y = canvasHeight / 2f };
+            obs_sceneitem_set_bounds_type(item, OBS_BOUNDS_SCALE_INNER);
+            obs_sceneitem_set_bounds_alignment(item, OBS_ALIGN_CENTER);
+            obs_sceneitem_set_bounds(item, ref bounds);
+            obs_sceneitem_set_pos(item, ref centre);
+        }
+
+        void ReleaseSceneGraph() {
+            if (scene == IntPtr.Zero) return;
+            obs_set_output_source(0, IntPtr.Zero);
+            foreach (var item in sceneItems.Values) obs_sceneitem_remove(item);
+            sceneItems.Clear();
+            obs_scene_release(scene);
+            scene = IntPtr.Zero;
+            refocusTarget = null;
+        }
+
+        // makes the new source in the scene without showing it, waits until it has a picture (a hook for a game, a
+        // size for a screen), then shows it and takes the old one out. When it never has one the old source stays
+        public async Task<bool> SwitchSourceAsync(CaptureTarget target, nint hwnd) {
+            if (scene == IntPtr.Zero) return false;
+            string key = "src-" + target.Key;
+            if (videoSources.ContainsKey(key)) return false;
+
+            IntPtr settings = obs_data_create();
+            string id = SourceIds.For(target.Kind, true);
+            if (id == null) {
+                obs_data_release(settings);
+                return false;
+            }
+            switch (target.Kind) {
+                case CaptureSourceKind.Game:
+                    obs_data_set_string(settings, "capture_mode", WindowService.IsFullscreen(hwnd) ? "any_fullscreen" : "window");
+                    obs_data_set_string(settings, "capture_window", target.WindowString);
+                    obs_data_set_string(settings, "window", target.WindowString);
+                    obs_data_set_string(settings, "rgb10a2_space", "srgb");
+                    break;
+                case CaptureSourceKind.Window:
+                    obs_data_set_string(settings, "window", target.WindowString);
+                    break;
+                case CaptureSourceKind.Monitor: {
+#if WINDOWS
+                        var screen = hwnd == 0 || target.MonitorId == "primary" ? System.Windows.Forms.Screen.PrimaryScreen : System.Windows.Forms.Screen.FromHandle(hwnd);
+                        string monitorId = WindowService.GetMonitorId(screen.DeviceName);
+                        if (monitorId != "") obs_data_set_string(settings, "monitor_id", monitorId);
+#endif
+                        break;
+                    }
+            }
+            IntPtr source = obs_source_create(id, key, settings, IntPtr.Zero);
+            obs_data_release(settings);
+            if (source == IntPtr.Zero) return false;
+
+            IntPtr item = obs_scene_add(scene, source);
+            obs_sceneitem_set_visible(item, false);
+
+            bool ready = false;
+            for (int i = 0; i < 40 && !ready; i++) {
+                ready = obs_source_get_width(source) > 1 && obs_source_get_height(source) > 1;
+                if (!ready) await Task.Delay(500);
+            }
+            if (!ready) {
+                Logger.WriteLine($"[switch] {key} never had a picture, keeping the current source");
+                obs_sceneitem_remove(item);
+                obs_source_remove(source);
+                obs_source_release(source);
+                return false;
+            }
+
+            FitItem(item);
+            var old = sceneItems.ToArray();
+            obs_sceneitem_set_visible(item, true);
+            foreach (var o in old) obs_sceneitem_set_visible(o.Value, false);
+            videoSources[key] = source;
+            sceneItems[key] = item;
+            windowHandle = hwnd;
+
+            // a short grace, so the first frame of the new source is already out when the old one goes
+            await Task.Delay(500);
+            foreach (var o in old) {
+                obs_sceneitem_remove(o.Value);
+                sceneItems.Remove(o.Key);
+                if (videoSources.Remove(o.Key, out var oldSource)) {
+                    obs_source_remove(oldSource);
+                    obs_source_release(oldSource);
+                }
+            }
+            return true;
+        }
+
+        // one frame of what is being recorded, at the size of the output, as RGBA. null when none came in time.
+        // Experimental (captureSettings.experimental "screenshot"): not run against a real libobs by its authors
+        readonly raw_video_callback_t[] rawCallbackHolder = new raw_video_callback_t[1];
+
+        public async Task<(byte[] Rgba, int Width, int Height)?> CaptureFrameAsync(int timeoutMs = 3000) {
+            if (output == IntPtr.Zero || liveOutputWidth == 0 || liveOutputHeight == 0) return null;
+            int width = (int)liveOutputWidth, height = (int)liveOutputHeight;
+            var tcs = new TaskCompletionSource<byte[]>(TaskCreationOptions.RunContinuationsAsynchronously);
+            int taken = 0;
+            raw_video_callback_t callback = (param, frame) => {
+                if (Interlocked.Exchange(ref taken, 1) == 1) return;
+                try {
+                    IntPtr data = Marshal.ReadIntPtr(frame, 0);
+                    int stride = Marshal.ReadInt32(frame, 8 * IntPtr.Size);
+                    var bytes = new byte[width * height * 4];
+                    for (int y = 0; y < height; y++) Marshal.Copy(IntPtr.Add(data, y * stride), bytes, y * width * 4, width * 4);
+                    tcs.TrySetResult(bytes);
+                }
+                catch (Exception e) {
+                    tcs.TrySetException(e);
+                }
+            };
+            // the delegate has to outlive the call: libobs keeps its pointer until it is removed
+            rawCallbackHolder[0] = callback;
+            var info = new video_scale_info {
+                format = video_format.VIDEO_FORMAT_RGBA,
+                width = (uint)width,
+                height = (uint)height,
+                range = video_range_type.VIDEO_RANGE_DEFAULT,
+                colorspace = video_colorspace.VIDEO_CS_DEFAULT,
+            };
+            obs_add_raw_video_callback(ref info, callback, IntPtr.Zero);
+            try {
+                await Task.WhenAny(tcs.Task, Task.Delay(timeoutMs));
+            }
+            finally {
+                obs_remove_raw_video_callback(callback, IntPtr.Zero);
+                rawCallbackHolder[0] = null;
+            }
+            if (!tcs.Task.IsCompletedSuccessfully) return null;
+            return (tcs.Task.Result, width, height);
         }
 
         public void PauseDisplayOutput() {
@@ -775,50 +1033,50 @@ namespace RePlays.Recorders {
             //As x264 is a software encoder, it must be supported on all platforms
             availableEncoders.Add("Software (x264)");
             Logger.WriteLine("Encoder options: " + string.Join(", ", availableEncoders));
-            captureSettings.encodersCache = availableEncoders;
-            if (!availableEncoders.Contains(captureSettings.encoder)) {
-                if (!string.IsNullOrWhiteSpace(captureSettings.encoder))
+            globalSettings.encodersCache = availableEncoders;
+            if (!availableEncoders.Contains(globalSettings.encoder)) {
+                if (!string.IsNullOrWhiteSpace(globalSettings.encoder))
                     WebMessage.DisplayModal($"The previously selected encoder is no longer available. The encoder has been reset to the default option: {availableEncoders[0]}.", "Encoder warning", "warning");
 
-                captureSettings.encoder = availableEncoders[0];
+                globalSettings.encoder = availableEncoders[0];
             }
             SettingsService.SaveSettings();
         }
 
         public bool HasNvidiaAudioSDK() {
             bool exists = Path.Exists("C:\\Program Files\\NVIDIA Corporation\\NVIDIA Audio Effects SDK");
-            if (captureSettings.hasNvidiaAudioSDK != exists) {
-                captureSettings.hasNvidiaAudioSDK = exists;
+            if (globalSettings.hasNvidiaAudioSDK != exists) {
+                globalSettings.hasNvidiaAudioSDK = exists;
                 SettingsService.SaveSettings();
             }
             return exists;
         }
 
         public void GetAvailableRateControls() {
-            Logger.WriteLine("Selected encoder: " + captureSettings.encoder);
-            if (videoEncoderLink.TryGetValue(captureSettings.encoder, out List<string> availableRateControls)) {
+            Logger.WriteLine("Selected encoder: " + globalSettings.encoder);
+            if (videoEncoderLink.TryGetValue(globalSettings.encoder, out List<string> availableRateControls)) {
                 Logger.WriteLine("Rate Control options: " + string.Join(", ", availableRateControls));
-                captureSettings.rateControlCache = availableRateControls;
-                if (!availableRateControls.Contains(captureSettings.rateControl))
-                    captureSettings.rateControl = availableRateControls[0];
+                globalSettings.rateControlCache = availableRateControls;
+                if (!availableRateControls.Contains(globalSettings.rateControl))
+                    globalSettings.rateControl = availableRateControls[0];
                 SettingsService.SaveSettings();
             }
         }
 
         public void GetAvailableFileFormats() {
-            Logger.WriteLine("File format: " + captureSettings.fileFormat);
+            Logger.WriteLine("File format: " + globalSettings.fileFormat);
 
-            var selectedFormat = captureSettings.fileFormat;
+            var selectedFormat = globalSettings.fileFormat;
 
             // Check if we have an invalid file format selected
             if (selectedFormat == null
                 || file_formats.Where(x => x.format == selectedFormat.format).Any() == false) {
                 // Invalid file format, default to file_format_default.
                 selectedFormat = file_format_default;
-                captureSettings.fileFormat = selectedFormat;
+                globalSettings.fileFormat = selectedFormat;
             }
 
-            captureSettings.fileFormatsCache = file_formats;
+            globalSettings.fileFormatsCache = file_formats;
             SettingsService.SaveSettings();
         }
 
@@ -955,12 +1213,25 @@ namespace RePlays.Recorders {
             if (resetVideoCode != 0) {
                 throw new Exception("error on libobs reset video: " + ((VideoResetError)resetVideoCode).ToString());
             }
+            canvasWidth = ovi.base_width;
+            canvasHeight = ovi.base_height;
+            liveOutputWidth = ovi.output_width;
+            liveOutputHeight = ovi.output_height;
         }
 
         private void ReleaseAll() {
             ReleaseOutput();
             ReleaseSources();
             ReleaseEncoders();
+            // the session is over: the settings go back to the global ones and the shortcuts to the
+            // global set, until the next game's profile is resolved
+            ProfileService.EndSession();
+            try {
+                HotkeyRegistry.Reload();
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Could not reload the shortcuts: " + e.Message);
+            }
         }
 
         private void ReleaseSources() {
@@ -969,6 +1240,7 @@ namespace RePlays.Recorders {
         }
 
         private void ReleaseVideoSources() {
+            ReleaseSceneGraph();
             foreach (var videoSource in videoSources.Values) {
                 obs_source_remove(videoSource);
                 obs_source_release(videoSource);

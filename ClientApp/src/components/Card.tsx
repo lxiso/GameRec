@@ -24,6 +24,7 @@ interface Props {
   folder?: string;
   thumb?: string;
   autoClip?: AutoClipInfo;
+  clipInfo?: ClipInfo;
   checked?: boolean;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
@@ -43,6 +44,7 @@ export const Card: React.FC<Props> = ({
   videoType = '',
   folder = '',
   autoClip,
+  clipInfo,
   checked,
   onChange,
 }) => {
@@ -184,6 +186,19 @@ export const Card: React.FC<Props> = ({
               }
             >
               {autoClip.shortened ? t('componentsCardItem07') : t('componentsCardItem05')}
+            </span>
+          )}
+          {clipInfo && (clipInfo.shortened || clipInfo.trimFailed) && (
+            <span
+              className='absolute z-40 bottom-8 left-1 py-0.5 px-2 rounded-full text-xs font-normal text-yellow-300'
+              style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
+              title={
+                clipInfo.trimFailed
+                  ? t('stage2CardTrimFailedHint')
+                  : t('stage2CardShortHint', { requested: Math.round(clipInfo.requestedSeconds), actual: Math.round(clipInfo.actualSeconds) })
+              }
+            >
+              {clipInfo.trimFailed ? t('stage2CardTrimFailed') : t('stage2CardShort')}
             </span>
           )}
           {game === 'League of Legends' &&

@@ -47,6 +47,13 @@ namespace RePlays {
             Logger.WriteLine($"System Culture: {CultureInfo.CurrentCulture.Name}");
             CultureInfo.DefaultThreadCurrentCulture = new("en-US");
 
+            // the measurement harness: a process of its own, with no window, tray or single instance
+            // check, that writes its report and leaves
+            if (args.Contains("--bench-replay")) {
+                Environment.ExitCode = BenchCli.Run(args);
+                return;
+            }
+
             // log all exceptions
             AppDomain.CurrentDomain.UnhandledException += (sender, eventArgs) => {
                 var st = new StackTrace((Exception)eventArgs.ExceptionObject, true);
@@ -121,6 +128,7 @@ namespace RePlays {
             StorageService.ManageStorage();
             KeybindService.Start();
             PurgeTempVideos();
+            PurgeStaging();
             Updater.RemoveSquirrelLeftovers();
             Updater.CheckForUpdates();
 

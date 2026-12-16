@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import Button from '../../components/Button';
@@ -10,6 +11,15 @@ interface Props {
 
 export const Detection: React.FC<Props> = ({ settings, updateSettings }) => {
   const { t } = useTranslation();
+  // a program added by its path or by its file name, without a dialog and without it running
+  const [manualExe, setManualExe] = useState('');
+
+  function addManual(list: 'whitelist' | 'blacklist') {
+    const exe = manualExe.trim();
+    if (exe.length === 0) return;
+    postMessage('AddProgramManual', { list, exe });
+    setManualExe('');
+  }
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
@@ -24,6 +34,17 @@ export const Detection: React.FC<Props> = ({ settings, updateSettings }) => {
           postMessage('AddProgram', 'whitelist');
         }}
       />
+      <div className='flex flex-row items-center gap-2'>
+        <input
+          type='text'
+          aria-label={t('stage2ManualExe')}
+          placeholder={t('stage2ManualExePlaceholder')}
+          className='w-96 px-2 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md'
+          value={manualExe}
+          onChange={(e) => setManualExe(e.target.value)}
+        />
+        <Button text={t('stage2AddManualGame')} width={'auto'} onClick={() => addManual('whitelist')} />
+      </div>
       <div className='flex flex-row gap-1'>
         <div className='flex flex-col gap-2'>
           {settings !== undefined &&

@@ -1,4 +1,5 @@
 import Card from '../components/Card';
+import ScreenshotCard from '../components/ScreenshotCard';
 import React, {Dispatch, SetStateAction, useEffect, useState} from 'react';
 import {VirtuosoGrid} from 'react-virtuoso';
 import {postMessage} from '../helpers/messenger';
@@ -134,7 +135,22 @@ export const VideosPage: React.FC<Props> = ({
                 : 'gap-x-8 grid grid-flow-row grid-cols-1 pr-8' // TODO, make this look better
             }
             itemClassName={'shadow-lg h-90 md:w-auto cursor-pointer m-auto my-4'}
-            itemContent={(index) => (
+            itemContent={(index) =>
+              videoType === 'Screenshots' ? (
+                <ScreenshotCard
+                  key={videos[index].fileName}
+                  game={videos[index].game}
+                  fileName={videos[index].fileName}
+                  folder={videos[index].folder}
+                  thumb={videos[index].thumbnail}
+                  date={videos[index].date}
+                  size={videos[index].size}
+                  width={videos[index].metadata.screenshot?.width}
+                  height={videos[index].metadata.screenshot?.height}
+                  checked={checkedVideos[index]}
+                  onChange={(e) => onVideoSelected(e, index)}
+                />
+              ) : (
               <Card
                 key={videos[index].fileName}
                 game={videos[index].game}
@@ -169,10 +185,12 @@ export const VideosPage: React.FC<Props> = ({
                 }
                 thumb={videos[index].thumbnail}
                 autoClip={videos[index].metadata.autoClip}
+                clipInfo={videos[index].metadata.clip}
                 checked={checkedVideos[index]}
                 onChange={(e) => onVideoSelected(e, index)}
               />
-            )}
+              )
+            }
           />
         </div>
       ) : (

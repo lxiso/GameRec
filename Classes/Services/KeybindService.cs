@@ -1,4 +1,3 @@
-using RePlays.Classes.Services.Keybinds;
 using RePlays.Utils;
 using SharpHook;
 using SharpHook.Data;
@@ -8,28 +7,45 @@ using System.Linq;
 
 namespace RePlays.Services {
     public static class KeybindService {
-        private static readonly List<Keybind> keybinds = [];
         private static readonly HashSet<string> pressedKeys = [];
         private static readonly HashSet<string> cachePressedKeys = [];
         static SimpleGlobalHook globalHook;
 
         public static string EditId { get; internal set; }
 
+        // false when the hook could not start (a Wayland session, or no permission to read the input):
+        // the settings page says so instead of showing shortcuts that never fire
+        public static bool HookRunning { get; private set; }
+        public static string HookError { get; private set; }
+
         public static void Start() {
             Logger.WriteLine("Starting KeybindService...");
 
             //Create keybinds
-            keybinds.Add(new BookmarkKeybind());
-            keybinds.Add(new RecordingKeybind());
+            HotkeyRegistry.Reload();
 
             //Create hook
-            UioHookProvider.Instance.KeyTypedEnabled = false;
-            globalHook = new SimpleGlobalHook(UioHookProvider.Instance);
-            globalHook.KeyPressed += OnKeyPressed;
-            globalHook.KeyReleased += OnKeyReleased;
-            globalHook.MousePressed += OnMousePressed;
-            globalHook.MouseReleased += OnMouseReleased;
-            globalHook.RunAsync(GlobalHookType.All, true);
+            try {
+                UioHookProvider.Instance.KeyTypedEnabled = false;
+                globalHook = new SimpleGlobalHook(UioHookProvider.Instance);
+                globalHook.KeyPressed += OnKeyPressed;
+                globalHook.KeyReleased += OnKeyReleased;
+                globalHook.MousePressed += OnMousePressed;
+                globalHook.MouseReleased += OnMouseReleased;
+                globalHook.RunAsync(GlobalHookType.All, true).ContinueWith(t => {
+                    if (t.IsFaulted) {
+                        HookRunning = false;
+                        HookError = t.Exception?.GetBaseException().Message;
+                        Logger.WriteLine("The global keyboard hook stopped: " + HookError);
+                    }
+                });
+                HookRunning = true;
+            }
+            catch (System.Exception e) {
+                HookRunning = false;
+                HookError = e.Message;
+                Logger.WriteLine("The global keyboard hook could not start, shortcuts are unavailable: " + e.Message);
+            }
         }
 
         private static void OnKeyPressed(object? sender, KeyboardHookEventArgs e) {
@@ -66,13 +82,21 @@ namespace RePlays.Services {
         }
 
         private static void OnInputPressed(string keyCode) {
-            pressedKeys.Add(keyCode);
+            bool isNew = pressedKeys.Add(keyCode);
             if (EditId == null) {
-                foreach (Keybind h in keybinds) {
-                    if (pressedKeys.IsSupersetOf(h.Keys) &&
-                        !pressedKeys.SetEquals(cachePressedKeys) && !SettingsService.Settings.keybindSettings[h.Id].disabled) {
-                        h.Action();
-                        Logger.WriteLine($"Key: [{string.Join(",", h.Keys)}], Action: [{h.Id}]");
+                // the most specific chord that this press completes fires, and only that one (F9 does not
+                // also fire when Ctrl+F9 is pressed). A key that is held and repeats does not fire again
+                if (isNew) {
+                    foreach (var binding in HotkeyRegistry.Matching(pressedKeys, keyCode)) {
+                        var action = HotkeyRegistry.ActionFor(binding.Id);
+                        if (action == null) continue;
+                        Logger.WriteLine($"Key: [{string.Join(",", binding.Keys)}], Action: [{binding.Id}]");
+                        try {
+                            action.Action();
+                        }
+                        catch (System.Exception e) {
+                            Logger.WriteLine($"The action {binding.Id} failed: {e}");
+                        }
                     }
                 }
             }
@@ -86,15 +110,16 @@ namespace RePlays.Services {
 
         private static void OnInputReleased(string keyCode) {
             if (EditId != null) {
-                int hkIndex = keybinds.FindIndex(h => h.Id == EditId);
-                if (hkIndex == -1) {
-                    Logger.WriteLine($"Error, could not find keybind action: {EditId}");
+                string editing = EditId;
+                EditId = null;
+                Logger.WriteLine($"Exiting keybind edit mode.");
+                if (HotkeyRegistry.ApplyEdit(editing, pressedKeys.ToArray())) {
+                    WebMessage.SendMessage(Functions.GetUserSettings());
                 }
                 else {
-                    keybinds[hkIndex].SetKeybind(pressedKeys.Select(p => p.ToString()).ToArray());
+                    // refused: the interface shows what is saved again
+                    WebMessage.SendMessage(Functions.GetUserSettings());
                 }
-                Logger.WriteLine($"Exiting keybind edit mode.");
-                EditId = null;
             }
             pressedKeys.Remove(keyCode);
             cachePressedKeys.Remove(keyCode);
@@ -103,7 +128,7 @@ namespace RePlays.Services {
         public static void Stop() {
             Logger.WriteLine("Stopping KeybindService...");
 
-            keybinds.Clear();
+            if (globalHook == null) return;
             globalHook.KeyPressed -= OnKeyPressed;
             globalHook.KeyReleased -= OnKeyReleased;
             globalHook.MousePressed -= OnMousePressed;

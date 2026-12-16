@@ -275,7 +275,8 @@ namespace RePlays.Utils {
         }
 
         public static VideoList GetAllVideos(string game, string sortBy, bool isVideoList, bool isRePlaysWebView = false) {
-            var videoExtensions = new[] { ".mp4", ".mkv", ".mov", ".flv" };
+            // .png is only there for the screenshots (-shot): a png that is not one is skipped below
+            var videoExtensions = new[] { ".mp4", ".mkv", ".mov", ".flv", ".png" };
             List<FileInfo> allfiles = [];
             switch (sortBy) {
                 case "Latest":
@@ -316,6 +317,7 @@ namespace RePlays.Utils {
                 sortBy = sortBy,
                 sessions = [],
                 clips = [],
+                screenshots = [],
                 corrupted = []
             };
 
@@ -323,6 +325,37 @@ namespace RePlays.Utils {
 
             foreach (FileInfo file in allfiles) {
                 var fileWithoutExt = Path.GetFileNameWithoutExtension(file.FullName);
+
+                // a screenshot: a png named -shot, in the folder of its game. It has no duration and nothing to
+                // probe, so it is listed without ffprobe and apart from the videos
+                if (file.Extension.Equals(".png")) {
+                    if (!fileWithoutExt.EndsWith("-shot") || !file.Exists) continue;
+                    string shotGame = Path.GetFileName(Path.GetDirectoryName(file.FullName));
+                    if (shotGame == ".thumbs" || shotGame == ".staging") continue;
+                    if (!videoList.games.Contains(shotGame)) videoList.games.Add(shotGame);
+                    if (!game.Equals(shotGame) && !game.Equals("All Games")) continue;
+                    var shotThumb = GetOrCreateScreenshotThumbnail(file.FullName);
+                    if (!File.Exists(shotThumb)) continue;
+                    Video shot = new() {
+                        size = file.Length,
+                        metadata = GetOrCreateScreenshotMetadata(file.FullName),
+                        date = file.CreationTime,
+                        fileName = Path.GetFileName(file.FullName),
+                        game = shotGame,
+                        thumbnail = Path.GetFileName(shotThumb),
+#if DEBUG && WINDOWS
+                        folder = "http://localhost:3001/",
+#else
+                        folder = isRePlaysWebView
+                            ? "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file.FullName), "..")).Replace("\\", "/")
+                            : "http://localhost:3001/",
+#endif
+                    };
+                    videoList.screenshots.Add(shot);
+                    videoList.screenshotsSize += shot.size;
+                    continue;
+                }
+
                 if (!(fileWithoutExt.EndsWith("-ses") || fileWithoutExt.EndsWith("-man") || fileWithoutExt.EndsWith("-clp")) || !file.Exists) continue;
                 if (RecordingService.IsRecording && RecordingService.GetCurrentSession().VideoSavePath.Equals(file.FullName)) continue;
 
@@ -557,6 +590,65 @@ namespace RePlays.Utils {
             }
         }
 
+        // screenshots keep their metadata like the videos do (.thumbs/<name>.metadata) but are never probed:
+        // an image has no duration or frame rate to read
+        public static VideoMetadata GetOrCreateScreenshotMetadata(string imagePath) {
+            lock (_metafileLock) {
+                string thumbsDir = Path.Combine(Path.GetDirectoryName(imagePath), ".thumbs/");
+                string metadataPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(imagePath) + ".metadata");
+                if (File.Exists(metadataPath)) {
+                    try {
+                        var existing = JsonSerializer.Deserialize<VideoMetadata>(File.ReadAllText(metadataPath));
+                        existing.filePath = metadataPath;
+                        return existing;
+                    }
+                    catch (Exception ex) {
+                        Logger.WriteLine($"Error deserializing screenshot metadata for '{Path.GetFileName(imagePath)}': {ex.Message}");
+                    }
+                }
+                if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
+                var metadata = new VideoMetadata {
+                    filePath = metadataPath,
+                    screenshot = new ScreenshotInfo {
+                        game = Path.GetFileName(Path.GetDirectoryName(imagePath)),
+                        takenAt = File.GetCreationTime(imagePath),
+                    },
+                };
+                File.WriteAllText(metadataPath, JsonSerializer.Serialize(metadata));
+                return metadata;
+            }
+        }
+
+        public static void UpdateScreenshotMetadata(string imagePath, ScreenshotInfo info) {
+            lock (_metafileLock) {
+                var metadata = GetOrCreateScreenshotMetadata(imagePath);
+                metadata.screenshot = info;
+                File.WriteAllText(metadata.filePath, JsonSerializer.Serialize(metadata));
+            }
+        }
+
+        // a small jpg next to the metadata, so the library does not decode full size pictures for its grid
+        public static string GetOrCreateScreenshotThumbnail(string imagePath) {
+            string thumbsDir = Path.Combine(Path.GetDirectoryName(imagePath), ".thumbs/");
+            string thumbnailPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(imagePath) + ".jpg");
+            if (File.Exists(thumbnailPath)) return thumbnailPath;
+            if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
+
+            var startInfo = new ProcessStartInfo {
+                CreateNoWindow = true,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                FileName = Path.Join(GetFFmpegFolder(), "ffmpeg"),
+            };
+            foreach (string a in new[] { "-v", "error", "-y", "-i", imagePath, "-vf", "scale=640:-2", "-frames:v", "1", thumbnailPath }) startInfo.ArgumentList.Add(a);
+            using var process = Process.Start(startInfo);
+            string details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
+            process.WaitForExit();
+            if (!File.Exists(thumbnailPath)) Logger.WriteLine($"Failed to create the thumbnail of {imagePath}, details: {details}");
+            return thumbnailPath;
+        }
+
         public static VideoMetadata UpdateMetadata(string videoPath, Action<VideoMetadata> update) {
             lock (_metafileLock) {
                 var metadata = GetOrCreateMetadata(videoPath);
@@ -728,6 +820,26 @@ namespace RePlays.Utils {
                     string tempPath = Path.Combine(destDirName, subdir.Name);
                     DirectoryCopy(subdir.FullName, tempPath, copySubDirs);
                 }
+            }
+        }
+
+        // the replays that were saved to be cut and never were (the app closed or crashed in between).
+        // At startup nothing is recording, so nothing in the staging folder is still needed
+        public static void PurgeStaging() {
+            try {
+                string staging = Path.Combine(GetPlaysFolder(), RePlays.Recorders.LibObsRecorder.StagingFolder);
+                if (!Directory.Exists(staging)) return;
+                foreach (string file in Directory.GetFiles(staging)) {
+                    try {
+                        File.Delete(file);
+                    }
+                    catch (Exception e) {
+                        Logger.WriteLine($"Failed to delete staged replay {file} : {e.Message}");
+                    }
+                }
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Failed to purge the staging folder: " + e.Message);
             }
         }
 

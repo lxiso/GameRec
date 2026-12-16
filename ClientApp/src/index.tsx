@@ -58,8 +58,60 @@ declare global {
       bookmarks?: { type: BookmarkType; time: number; source?: string; eventId?: string }[];
       // only on clips made by the automatic highlights
       autoClip?: AutoClipInfo;
+      // only on clips cut by a shortcut, and on the full replay kept when that cut failed
+      clip?: ClipInfo;
+      // who was captured while this was recorded, when it changed during the recording
+      sourceSegments?: { t: number; kind: string; game: string }[];
+      capture?: { encoder: string; codec: string; res: string; fps: number; backend: string; source?: string };
+      // only on screenshots
+      screenshot?: { game: string; takenAt: string; width: number; height: number; source?: string };
     };
     folder: string;
+  }
+  interface ClipInfo {
+    requestedSeconds: number;
+    actualSeconds: number;
+    trimmed: boolean;
+    trimFailed: boolean;
+    shortened: boolean;
+    reason?: string | null;
+    method?: string | null;
+    shortcutId: string;
+    pressedAt: string;
+  }
+  interface ClipHotkey {
+    id: string;
+    label: string;
+    // 0 is the whole buffer
+    seconds: number;
+    keys: string[];
+    disabled: boolean;
+  }
+  interface ProfileOverrides {
+    recordingMode?: string;
+    useReplayBuffer?: boolean;
+    replayBufferDuration?: number;
+    replayBufferSize?: number;
+    replayBufferSizeMode?: string;
+    encoder?: string;
+    rateControl?: string;
+    resolution?: number;
+    frameRate?: number;
+    bitRate?: number;
+    cqLevel?: number;
+    captureGameAudio?: boolean;
+    captureHdr?: boolean;
+    sourceMode?: string;
+    focusLossPolicy?: string;
+    captureOverlays?: boolean;
+    bufferBackend?: string;
+    bookmarkSavesClip?: boolean;
+    clipHotkeys?: ClipHotkey[];
+    keybinds?: { [action: string]: { keys: string[]; disabled: boolean } };
+  }
+  interface GameProfile {
+    overrides: ProfileOverrides;
+    matchExe?: string;
   }
   interface AutoClipInfo {
     requestedBefore: number;
@@ -128,6 +180,9 @@ declare global {
   }
   // userSettings
   interface UserSettings {
+    schemaVersion?: number;
+    clipHotkeys?: ClipHotkey[];
+    gameProfiles?: { [gameTitle: string]: GameProfile };
     generalSettings: GeneralSettings;
     captureSettings: CaptureSettings;
     clipSettings: ClipSettings;
@@ -192,6 +247,15 @@ declare global {
     replayBufferSize: number;
     captureGameAudio: boolean;
     captureHdr: boolean;
+    sourceMode?: string;
+    idleCapture?: string;
+    transitionToGame?: boolean;
+    focusLossPolicy?: string;
+    captureOverlays?: boolean;
+    replayBufferSizeMode?: string;
+    bufferBackend?: string;
+    bookmarkSavesClip?: boolean;
+    experimental?: string[];
   }
 
   interface ClipSettings {
@@ -242,6 +306,8 @@ declare global {
   interface KeybindSettings {
     StartStopRecording: CustomKeybind;
     CreateBookmark: CustomKeybind;
+    // the actions of the features that are on (screenshot, switching the capture)
+    [action: string]: CustomKeybind;
   }
   interface CustomKeybind {
     disabled: boolean;

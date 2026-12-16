@@ -18,7 +18,8 @@ namespace RePlays.Services {
             if ((secondsSinceEpoch - latestBookmarkKeyPress >= 2) || !bookmark.type.Equals(Bookmark.BookmarkType.Manual)) {
                 latestBookmarkKeyPress = secondsSinceEpoch;
 
-                if (bookmark.type.Equals(Bookmark.BookmarkType.Manual) && HighlightService.ReplayBufferRecording) {
+                bool savesClip = ProfileService.Current.bookmarkSavesClip;
+                if (bookmark.type.Equals(Bookmark.BookmarkType.Manual) && HighlightService.ReplayBufferRecording && savesClip) {
                     // a replay buffer save goes through the highlight queue, which holds it until
                     // its file is confirmed and its markers written. The hotkey's marker travels
                     // with that request instead of the shared list
@@ -37,7 +38,10 @@ namespace RePlays.Services {
 
                 if (bookmark.type.Equals(Bookmark.BookmarkType.Manual)) {
                     Functions.PlaySound(Functions.GetResourcesFolder() + "bookmark.wav");
-                    RecordingService.ActiveRecorder.TrySaveReplayBufferAndBookmarks();
+                    // with the replay buffer on and the profile saying the bookmark is only a marker, nothing
+                    // is saved: the marker waits for the next clip
+                    if (!(HighlightService.ReplayBufferRecording && !savesClip))
+                        RecordingService.ActiveRecorder.TrySaveReplayBufferAndBookmarks();
                 }
             }
         }

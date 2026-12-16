@@ -11,6 +11,8 @@ namespace RePlays.Highlights {
         GameClosed,
         Restart,
         Stopped,
+        // the capture switched to another game or source: what is waiting is saved first, and the recording goes on
+        SourceSwitch,
     }
 
     // the window actually used for a group: the requested one reduced until it fits the replay
@@ -160,6 +162,7 @@ namespace RePlays.Highlights {
             FlushReason.GameClosed => "game_closed",
             FlushReason.Restart => "restart",
             FlushReason.Stopped => "recording_stopped",
+            FlushReason.SourceSwitch => "source_switch",
             _ => "post_roll_cut",
         };
     }

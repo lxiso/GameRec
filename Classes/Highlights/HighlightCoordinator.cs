@@ -79,7 +79,7 @@ namespace RePlays.Highlights {
     // that saves the replay buffer, the auto clips and the manual hotkey alike, goes through one
     // queue and holds it until the new file is confirmed and its metadata written, so a save never
     // starts while another one is still being finished
-    public sealed class HighlightCoordinator {
+    public sealed partial class HighlightCoordinator {
         private readonly IHighlightHost host;
         private readonly HighlightScheduler scheduler = new();
         private readonly object sync = new();
@@ -100,7 +100,7 @@ namespace RePlays.Highlights {
         }
 
         public bool HasPending {
-            get { lock (sync) return scheduler.HasPending || manualPending.Count > 0; }
+            get { lock (sync) return scheduler.HasPending || manualPending.Count > 0 || clipPending.Count > 0; }
         }
 
         public bool IsEnabledFor(string game, string type) {
@@ -170,14 +170,20 @@ namespace RePlays.Highlights {
             try {
                 IReadOnlyList<EventGroup> groups;
                 List<ManualRequest> requests;
+                List<ClipPress> clips;
                 lock (sync) {
                     if (closeIntake) closed = true;
                     groups = scheduler.TakeAllGroups();
                     // a press that is registered counts even if its own save has not started
                     requests = manualPending.ToList();
                     manualPending.Clear();
+                    clips = clipPending.ToList();
+                    clipPending.Clear();
                 }
-                return await SaveNowAsync(groups, reason, requests);
+                bool saved = await SaveNowAsync(groups, reason, requests);
+                // the clip shortcuts of the same moment are cut from a save of their own
+                if (clips.Count > 0) saved |= await SaveClipsAsync(clips);
+                return saved;
             }
             finally {
                 queue.Release();
@@ -244,6 +250,7 @@ namespace RePlays.Highlights {
                 scheduler.ResetDedup();
                 recent.Clear();
                 carry.Clear();
+                clipPending.Clear();
                 closed = false;
             }
         }

@@ -14,6 +14,8 @@ namespace RePlays.Utils {
         public long sessionsSize { get; set; }
         public List<Video> clips { get; set; }
         public long clipsSize { get; set; }
+        public List<Video> screenshots { get; set; }
+        public long screenshotsSize { get; set; }
         public List<Video> corrupted { get; set; }
     }
 
@@ -47,6 +49,51 @@ namespace RePlays.Utils {
         // only present on clips made by the auto highlights; older files simply do not have it
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public AutoClipInfo autoClip { get; set; }
+        // the clips cut by a shortcut (stage 2): what was asked for and what the file measures
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ClipInfo clip { get; set; }
+        // who was being captured while this video was recorded, when it changed during the recording
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<RePlays.Capture.SourceSegment> sourceSegments { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public CaptureInfo capture { get; set; }
+        // only on screenshots
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public ScreenshotInfo screenshot { get; set; }
+    }
+
+    public class ClipInfo {
+        public double requestedSeconds { get; set; }
+        public double actualSeconds { get; set; }
+        public bool trimmed { get; set; }
+        // the cut failed and this is the whole replay that was kept instead of a clip
+        public bool trimFailed { get; set; }
+        // the buffer held less than the shortcut asked for
+        public bool shortened { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string reason { get; set; }
+        // copy, reencode or as_is: how the cut was made
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string method { get; set; }
+        public string shortcutId { get; set; }
+        public DateTime pressedAt { get; set; }
+    }
+
+    public class CaptureInfo {
+        public string encoder { get; set; }
+        public string codec { get; set; }
+        public string res { get; set; }
+        public int fps { get; set; }
+        public string backend { get; set; }
+        public string source { get; set; }
+    }
+
+    public class ScreenshotInfo {
+        public string game { get; set; }
+        public DateTime takenAt { get; set; }
+        public int width { get; set; }
+        public int height { get; set; }
+        public string source { get; set; }
     }
 
     public class VideoSortSettings {
@@ -243,6 +290,29 @@ namespace RePlays.Utils {
 
         private bool _captureHdr = false;
         public bool captureHdr { get { return _captureHdr; } set { _captureHdr = value; } }
+
+        // stage 2. Every default below reproduces what the recorder did before the field existed
+
+        // game (what it always was), window or monitor; what can be chosen is decided by the platform
+        public string sourceMode { get; set; } = "game";
+        // off, or desktop: capture the primary monitor when the app starts and no game is running
+        public string idleCapture { get; set; } = "off";
+        // a game that starts while the desktop is captured takes over without restarting the output
+        public bool transitionToGame { get; set; } = true;
+        // keep (what it always did) or monitor
+        public string focusLossPolicy { get; set; } = "keep";
+        // include the overlays of other programs (Steam, Discord) in the game capture, where the
+        // source has the property to do it
+        public bool captureOverlays { get; set; } = true;
+        // manual keeps replayBufferSize as it is; auto sizes the buffer to hold the longest shortcut
+        public string replayBufferSizeMode { get; set; } = "manual";
+        // ram. disk is only accepted once its measurement is approved (see ReplayBackendGate)
+        public string bufferBackend { get; set; } = "ram";
+        // F8 also saves a clip (what it always did); false leaves only the marker of the session
+        public bool bookmarkSavesClip { get; set; } = true;
+        // features that exist but were not run against real hardware by the people who wrote them.
+        // Names: windowCapture, sceneSwitch, screenshot. Nothing here is offered in the interface
+        public List<string> experimental { get; set; } = new();
     }
 
     public class ClipSettings {

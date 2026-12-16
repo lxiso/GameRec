@@ -1,8 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tests for the rules of the auto highlights. The sources under Classes/Highlights have no
-       dependency on the rest of the app (no libobs, no WebView), so they are compiled into the test
-       assembly directly instead of referencing the self-contained WinExe project -->
+  <!-- Tests for the rules of the auto highlights and of the capture stage. The sources under
+       Classes/Highlights and Classes/Capture have no dependency on the rest of the app (no libobs, no
+       WebView, no Velopack), so they are compiled into the test assembly directly instead of referencing
+       the self-contained WinExe project -->
   <PropertyGroup>
     <TargetFramework>net8.0</TargetFramework>
     <Nullable>disable</Nullable>
@@ -13,6 +14,12 @@
 
   <ItemGroup>
     <Compile Include="..\..\Classes\Highlights\*.cs" LinkBase="Highlights" />
+    <Compile Include="..\..\Classes\Capture\*.cs" LinkBase="Capture" />
+  </ItemGroup>
+
+  <!-- settings files as older versions wrote them, for the migration tests -->
+  <ItemGroup>
+    <None Include="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

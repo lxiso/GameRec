@@ -12,6 +12,7 @@ import KeyBind from './Settings/Keybind';
 import { postMessage } from '../helpers/messenger';
 import { Clip } from './Settings/Clip';
 import Highlights from './Settings/Highlights';
+import ProfilePanel from '../components/ProfilePanel';
 
 type SettingsParams = {
   page: string;
@@ -109,6 +110,7 @@ export const Settings: React.FC<Props> = ({ userSettings, setUserSettings }) => 
               </Route>
               <Route exact path='/settings/capture'>
                 <Capture updateSettings={updateSettings} settings={userSettings?.captureSettings} device={userSettings?.generalSettings?.device} />
+                <ProfilePanel userSettings={userSettings} updateSettings={updateSettings} />
               </Route>
               <Route exact path='/settings/clip'>
                 <Clip updateSettings={updateSettings} settings={userSettings?.clipSettings} device={userSettings?.generalSettings?.device}/>
@@ -123,7 +125,7 @@ export const Settings: React.FC<Props> = ({ userSettings, setUserSettings }) => 
                 />
               </Route>
               <Route exact path='/settings/keybinds'>
-                <KeyBind updateSettings={updateSettings} settings={userSettings?.keybindSettings} />
+                <KeyBind updateSettings={updateSettings} userSettings={userSettings} />
               </Route>
               <Route exact path='/settings/upload'>
                 <Upload updateSettings={updateSettings} settings={userSettings?.uploadSettings} />

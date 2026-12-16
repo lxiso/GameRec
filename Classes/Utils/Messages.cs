@@ -1,10 +1,12 @@
-﻿using RePlays.Classes.Utils;
+using RePlays.Capture;
+using RePlays.Classes.Utils;
 using RePlays.Recorders;
 using RePlays.Services;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Net.WebSockets;
 using System.Text;
@@ -123,6 +125,16 @@ namespace RePlays.Utils {
                 _makePublic = value;
             }
         }
+    }
+
+    public class CapabilityRequest {
+        public string game { get; set; }
+    }
+
+    public class AddProgramManual {
+        public string list { get; set; }
+        public string exe { get; set; }
+        public string name { get; set; }
     }
 
     public class RemoveProgram {
@@ -250,6 +262,38 @@ namespace RePlays.Utils {
                             videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView
                         ));
                         SendMessage(t);
+                    }
+                    break;
+                case "GetCapabilities": {
+                        // what this machine and this scope (global or a game) can offer, for the settings page
+                        string scope = null;
+                        try {
+                            scope = JsonSerializer.Deserialize<CapabilityRequest>(webMessage.data)?.game;
+                        }
+                        catch (JsonException) { }
+                        SendMessage(CapabilityApi.Build(string.IsNullOrWhiteSpace(scope) || scope == "global" ? null : scope));
+                    }
+                    break;
+                case "AddProgramManual": {
+                        // a program added by its path or its name, with no dialog and without it running; the
+                        // same entry as the file dialog makes, so it works on every platform
+                        AddProgramManual data = JsonSerializer.Deserialize<AddProgramManual>(webMessage.data);
+                        string entry = ExecutableMatcher.ToEntry(data?.exe);
+                        if (entry.Length == 0) break;
+                        switch (data.list) {
+                            case "blacklist":
+                                if (!Settings.detectionSettings.blacklist.Contains(entry)) Settings.detectionSettings.blacklist.Add(entry);
+                                break;
+                            case "whitelist":
+                                if (!Settings.detectionSettings.whitelist.Any(w => w.gameExe == entry))
+                                    Settings.detectionSettings.whitelist.Add(new CustomGame(entry, string.IsNullOrWhiteSpace(data.name) ? ExecutableMatcher.DisplayName(entry) : data.name));
+                                break;
+                            default:
+                                break;
+                        }
+                        Logger.WriteLine($"Added {entry} to {data.list}");
+                        SaveSettings();
+                        SendMessage(GetUserSettings());
                     }
                     break;
                 case "EnterEditKeybind": {
