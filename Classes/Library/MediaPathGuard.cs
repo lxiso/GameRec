@@ -40,11 +40,21 @@ namespace RePlays.Library {
             }
             bool isDirectory = (attributes & FileAttributes.Directory) != 0;
             FileSystemInfo info = isDirectory ? new DirectoryInfo(fullPath) : new FileInfo(fullPath);
-            // LinkTarget is read from the link itself, it does not follow it. Any other reparse point on a
-            // directory is refused as well: only the cloud placeholders of files (OneDrive) are known to be
-            // harmless, and those are files
-            if (info.LinkTarget != null) return PathEntryKind.Link;
-            if (isDirectory && (attributes & FileAttributes.ReparsePoint) != 0) return PathEntryKind.Link;
+            return Classify(attributes, info.LinkTarget != null);
+        }
+
+        // a link by its target, or any reparse point at all (see above)
+        public static PathEntryKind Classify(FileAttributes attributes, bool hasLinkTarget) {
+            bool isDirectory = (attributes & FileAttributes.Directory) != 0;
+            return ClassifyCore(attributes, hasLinkTarget, isDirectory);
+        }
+
+        static PathEntryKind ClassifyCore(FileAttributes attributes, bool hasLinkTarget, bool isDirectory) {
+            // LinkTarget is read from the link itself, it does not follow it. Every other reparse point, of a directory
+            // or of a file, is refused as well: nothing here tells a harmless one (a cloud placeholder) from one that
+            // takes the path somewhere else, and refusing is the side that loses nothing
+            if (hasLinkTarget) return PathEntryKind.Link;
+            if ((attributes & FileAttributes.ReparsePoint) != 0) return PathEntryKind.Link;
             return isDirectory ? PathEntryKind.Directory : PathEntryKind.File;
         }
 
@@ -129,6 +139,18 @@ namespace RePlays.Library {
 
         // the path of a file the app knows by its full path (a session found by the scan): it must be under the root
         // and pass every rule a relative path does
+        public static PathRejection TryResolveFull(string root, string fullPath, out GuardedPath guarded, out string detail, IPathInspector inspector = null, bool? windows = null) {
+            guarded = null;
+            detail = null;
+            if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(fullPath)) return Reject(PathRejection.Empty, "empty path", out detail);
+            bool win = windows ?? OperatingSystem.IsWindows();
+            string rootFull = TrimEnd(Path.GetFullPath(root));
+            string full = Path.GetFullPath(fullPath);
+            var cmp = win ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!full.StartsWith(rootFull + Path.DirectorySeparatorChar, cmp)) return Reject(PathRejection.OutsideRoot, "path is outside the root", out detail);
+            return TryResolve(root, full.Substring(rootFull.Length + 1).Replace(Path.DirectorySeparatorChar, '/'), out guarded, out detail, inspector, win);
+        }
+
         public static GuardedPath ResolveFull(string root, string fullPath, IPathInspector inspector = null, bool? windows = null) {
             bool win = windows ?? OperatingSystem.IsWindows();
             if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(fullPath))

@@ -39,7 +39,7 @@ namespace RePlays.Classes.Utils {
 #else
             string webRootDir = Path.Join(Functions.GetSolutionPath(), "/ClientApp/build/");
 #endif
-            if (!Path.Exists(webRootDir)) webRootDir = Functions.GetPlaysFolder();
+            webRootDir = WebRootPolicy.Choose(webRootDir, Path.Exists, WebRootPolicy.EmptyDirectory(Functions.GetCfgFolder()));
 
             server = WebHost.CreateDefaultBuilder([$"--urls=http://localhost:{Port}/"])
                 .Configure(app => {

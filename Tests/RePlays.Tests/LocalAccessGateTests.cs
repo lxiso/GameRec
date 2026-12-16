@@ -28,12 +28,17 @@ namespace RePlays.Tests {
         public string LastMessage;
         readonly WebApplication app;
 
-        public GateServer() {
+        // interfaceMissing: the interface build is not there and the server falls back as WebServer.Start does
+        public GateServer(bool interfaceMissing = false) {
             Directory.CreateDirectory(Path.Combine(PlaysFolder, "Game"));
             File.WriteAllBytes(Path.Combine(PlaysFolder, "Game", "a-ses.mp4"), Enumerable.Range(0, 1000).Select(i => (byte)(i % 251)).ToArray());
             Gate = new LocalAccessGate(LocalAccessGate.NewToken(), LocalAccessGate.DefaultOrigins(3001));
 
-            var builder = WebApplication.CreateBuilder();
+            string empty = PlaysFolder + "-empty";
+            Directory.CreateDirectory(empty);
+            var builder = interfaceMissing
+                ? WebApplication.CreateBuilder(new WebApplicationOptions { WebRootPath = WebRootPolicy.Choose(Path.Combine(PlaysFolder, "no-build-here"), Directory.Exists, empty) })
+                : WebApplication.CreateBuilder();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             builder.Logging.ClearProviders();
             app = builder.Build();
@@ -43,6 +48,7 @@ namespace RePlays.Tests {
                 RequestPath = Gate.MediaRequestPath,
                 FileProvider = new PhysicalFileProvider(PlaysFolder),
             });
+            if (interfaceMissing) app.UseFileServer();
             app.UseWebSockets();
             app.Use(async (context, next) => {
                 if (context.Request.Path == "/ws" && context.WebSockets.IsWebSocketRequest) {
@@ -204,6 +210,30 @@ namespace RePlays.Tests {
             await using var server = new GateServer();
             string url = server.Gate.MediaRequestPath + "/Game/a-ses.mp4";
             Assert.Equal(HttpStatusCode.Forbidden, await server.Get(url, r => r.Headers.Add("Origin", "https://evil.example")));
+        }
+
+        [Fact]
+        public async Task With_the_interface_build_missing_the_recordings_are_still_not_served_without_the_token() {
+            await using var server = new GateServer(interfaceMissing: true);
+            Assert.NotEqual(HttpStatusCode.OK, await server.Get("/Game/a-ses.mp4"));
+            Assert.NotEqual(HttpStatusCode.OK, await server.Get("/a-ses.mp4"));
+            Assert.Equal(HttpStatusCode.OK, await server.Get(server.Gate.MediaRequestPath + "/Game/a-ses.mp4"));
+        }
+
+        [Fact]
+        public void The_fallback_web_root_is_an_empty_folder_never_the_recordings() {
+            string plays = Path.Combine(Path.GetTempPath(), "replays-wr-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(plays);
+            try {
+                string empty = WebRootPolicy.EmptyDirectory(plays);
+                Assert.Equal(empty, WebRootPolicy.Choose(Path.Combine(plays, "missing"), Directory.Exists, empty));
+                Assert.NotEqual(plays, empty);
+                Assert.Empty(Directory.GetFileSystemEntries(empty));
+                Assert.Equal(plays, WebRootPolicy.Choose(plays, Directory.Exists, empty));
+            }
+            finally {
+                Directory.Delete(plays, true);
+            }
         }
 
         [Fact]

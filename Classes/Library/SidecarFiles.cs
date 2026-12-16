@@ -72,7 +72,7 @@ namespace RePlays.Library {
         // bytes were kept. False when nothing was written; the file that was there is then as it was
         public static bool Write(IFileOps fs, string path, string content, Func<string, bool> isValid, Action<string> log = null) {
             var state = Inspect(fs, path, isValid, out string existing);
-            if (state == SidecarState.Invalid && !string.IsNullOrWhiteSpace(existing ?? "x")) {
+            if (state == SidecarState.Invalid) {
                 if (!PreserveCorrupt(fs, path, log)) return false;
             }
             return SettingsFiles.WriteAtomic(fs, path, content, log);

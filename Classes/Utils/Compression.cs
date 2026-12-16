@@ -97,8 +97,7 @@ namespace RePlays.Utils {
 
             try {
                 // the video is replaced by its compressed copy: checked again, a link could have appeared while it ran
-                File.Delete(original.Revalidate().FullPath);
-                File.Move(compressed.Revalidate().FullPath, filePathOriginal);
+                MediaReplacer.Replace(original, compressed, RePlays.Capture.DiskFileOps.Instance);
             }
             catch (Exception ex) {
                 Logger.WriteLine($"Error: {ex.Message}");

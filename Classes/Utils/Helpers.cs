@@ -504,7 +504,8 @@ namespace RePlays.Utils {
 
             if (thumbnailPath != null) return thumbnailPath;
             else thumbnailPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(videoPath) + ".jpg");
-            if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
+            // .thumbs may be a link to a folder outside the recordings: nothing is created or written through it
+            if (!GuardedSidecar.EnsureDirectory(GetPlaysFolder(), thumbsDir, line => Logger.WriteLine(line))) return thumbnailPath;
 
             if (duration == 0) {
                 if (!File.Exists(metadataPath)) {
@@ -524,6 +525,7 @@ namespace RePlays.Utils {
                 FileName = Path.Join(GetFFmpegFolder(), "ffmpeg"),
             };
             AddArguments(startInfo, FfmpegArgs.Thumbnail(videoPath, duration / 2, thumbnailPath));
+            if (!GuardedSidecar.TryResolve(GetPlaysFolder(), thumbnailPath, out _, line => Logger.WriteLine(line))) return thumbnailPath;
 
             var process = new Process {
                 StartInfo = startInfo
@@ -557,7 +559,7 @@ namespace RePlays.Utils {
         // every write of a .metadata goes through here: whole or not at all, and a sidecar that cannot be read is
         // copied to .metadata.corrupt before it is replaced (and not replaced when the copy fails)
         static bool WriteSidecar(string metadataPath, VideoMetadata metadata) {
-            return SidecarFiles.Write(DiskFileOps.Instance, metadataPath, JsonSerializer.Serialize(metadata), IsValidSidecar, line => Logger.WriteLine(line));
+            return GuardedSidecar.Write(GetPlaysFolder(), metadataPath, JsonSerializer.Serialize(metadata), IsValidSidecar, DiskFileOps.Instance, line => Logger.WriteLine(line));
         }
 
         public static VideoMetadata GetMetadata(string videoPath) {
@@ -605,8 +607,6 @@ namespace RePlays.Utils {
 
                 metadata = new VideoMetadata();
 
-                if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
-
                 metadata.duration = IsBeingRecorded(videoPath) ? 0 : GetVideoDuration(videoPath);
                 metadata.fps = metadata.duration > 0 ? GetVideoFps(videoPath) : 0;
                 metadata.filePath = metadataPath;
@@ -633,7 +633,6 @@ namespace RePlays.Utils {
                         Logger.WriteLine($"Error deserializing screenshot metadata for '{Path.GetFileName(imagePath)}': {ex.Message}");
                     }
                 }
-                if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
                 var metadata = new VideoMetadata {
                     filePath = metadataPath,
                     screenshot = new ScreenshotInfo {
@@ -659,7 +658,8 @@ namespace RePlays.Utils {
             string thumbsDir = Path.Combine(Path.GetDirectoryName(imagePath), ".thumbs/");
             string thumbnailPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(imagePath) + ".jpg");
             if (File.Exists(thumbnailPath)) return thumbnailPath;
-            if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
+            if (!GuardedSidecar.EnsureDirectory(GetPlaysFolder(), thumbsDir, line => Logger.WriteLine(line))) return thumbnailPath;
+            if (!GuardedSidecar.TryResolve(GetPlaysFolder(), thumbnailPath, out _, line => Logger.WriteLine(line))) return thumbnailPath;
 
             var startInfo = new ProcessStartInfo {
                 CreateNoWindow = true,

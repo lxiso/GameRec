@@ -155,13 +155,24 @@ namespace RePlays.Tests {
             Assert.Single(fs.Files);
         }
 
-        [Fact]
-        public void An_empty_sidecar_is_replaced_and_there_is_nothing_to_keep() {
+        [Theory]
+        [InlineData("")]
+        [InlineData("   ")]
+        public void An_empty_sidecar_is_kept_too_before_it_is_replaced(string content) {
             var fs = new MemoryFs();
-            fs.Files[Path1] = "  ";
+            fs.Files[Path1] = content;
             Assert.True(SidecarFiles.Write(fs, Path1, Good, IsValid));
             Assert.Equal(Good, fs.Files[Path1]);
-            Assert.False(fs.Files.ContainsKey(Path1 + ".corrupt"));
+            Assert.Equal(content, fs.Files[Path1 + ".corrupt"]);
+        }
+
+        [Fact]
+        public void An_empty_sidecar_that_cannot_be_kept_is_not_replaced() {
+            var fs = new MemoryFs();
+            fs.Files[Path1] = "";
+            fs.FailCopyTo.Add(Path1 + ".corrupt");
+            Assert.False(SidecarFiles.Write(fs, Path1, Good, IsValid));
+            Assert.Equal("", fs.Files[Path1]);
         }
 
         // ---- the write is atomic
