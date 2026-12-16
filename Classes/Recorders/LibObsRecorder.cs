@@ -346,8 +346,13 @@ namespace RePlays.Recorders {
 
             audioEncoders.TryAdd("combined", obs_audio_encoder_create(audioEncoderId, "combined", IntPtr.Zero, 0, IntPtr.Zero));
             obs_encoder_set_audio(audioEncoders["combined"], obs_get_audio());
+#if WINDOWS
             if (captureSettings.captureGameAudio && !session.IsIdle) CreateAudioApplicationSource(new AudioApplication(session.GameTitle, recordWindow));
             else SetupAudioSources();
+#else
+            if (captureSettings.captureGameAudio && !session.IsIdle) Logger.WriteLine("Game-only audio capture is unavailable on Linux; using configured audio devices.");
+            SetupAudioSources();
+#endif
             if (!await SetupVideoSources(recordWindow, session.Pid, session.ForceDisplayCapture)) return false;
             SetupOutput(session.VideoSavePath);
             if (CaptureCapabilityNote(out string note)) Logger.WriteLine(note);
@@ -504,12 +509,14 @@ namespace RePlays.Recorders {
                 if (videoSourceId == "game_capture" && ProfileService.HasExperimental("captureOverlays")) {
                     obs_data_set_bool(videoSourceSettings, "capture_overlays", captureSettings.captureOverlays);
                 }
+#if WINDOWS
                 if (captureSettings.captureHdr) {
                     if (WindowService.IsHdrEnabled(windowHandle)) {
                         Logger.WriteLine("HDR is enabled, setting HDR colorspace for game_capture source");
                         obs_data_set_string(videoSourceSettings, "rgb10a2_space", "2100pq");
                     }
                 }
+#endif
                 videoSources.TryAdd("gameplay", obs_source_create(videoSourceId, "gameplay", videoSourceSettings, IntPtr.Zero));
                 obs_data_release(videoSourceSettings);
 
@@ -600,6 +607,7 @@ namespace RePlays.Recorders {
         }
 
         private void CreateAudioApplicationSource(AudioApplication application) {
+#if WINDOWS
             string id = "(application) " + application.name;
             IntPtr settings = obs_data_create();
             obs_data_set_string(settings, "window", application.windowClassNameId);
@@ -613,6 +621,9 @@ namespace RePlays.Recorders {
             }
             else
                 Logger.WriteLine($"[Warning] Exceeding 6 audio sources ({audioSources.Count}), cannot add another track (max = 6)");
+#else
+            Logger.WriteLine($"Application audio capture is unavailable on Linux: {application.name}");
+#endif
         }
 
         private void CreateAudioDeviceSource(AudioDevice device) {
@@ -1206,9 +1217,11 @@ namespace RePlays.Recorders {
                 range = video_range_type.VIDEO_RANGE_DEFAULT,
                 scale_type = obs_scale_type.OBS_SCALE_BILINEAR,
             };
+#if WINDOWS
             if (captureSettings.captureHdr) {
                 if (WindowService.IsHdrEnabled(windowHandle)) obs_set_video_levels(300, 1000);
             }
+#endif
             int resetVideoCode = obs_reset_video(ref ovi);
             if (resetVideoCode != 0) {
                 throw new Exception("error on libobs reset video: " + ((VideoResetError)resetVideoCode).ToString());

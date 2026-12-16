@@ -173,7 +173,11 @@ namespace RePlays.Utils {
 
         public static string GetFFmpegFolder() {
 #if !WINDOWS
+#if DEBUG
             string ffmpegFolder = Path.Join(GetSolutionPath(), @"ClientApp/node_modules/ffmpeg-ffprobe-static/");
+#else
+            string ffmpegFolder = GetStartupPath();
+#endif
             if (File.Exists(Path.Join(ffmpegFolder, "ffmpeg")) && File.Exists(Path.Join(ffmpegFolder, "ffprobe"))) {
 #else
             string ffmpegFolder = GetStartupPath();
@@ -974,33 +978,34 @@ namespace RePlays.Utils {
 
         public static string? GetGpuManufacturer() {
 #if !WINDOWS
-                try {
-                    ProcessStartInfo psi = new ProcessStartInfo {
-                        FileName = "lspci",
-                        Arguments = "-nn | grep VGA",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using (Process proc = new Process { StartInfo = psi }) {
-                        proc.Start();
-                        string output = proc.StandardOutput.ReadToEnd();
-                        proc.WaitForExit();
-                        if (output.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) {
-                            return "NVIDIA";
-                        }
-                        else if (output.Contains("AMD", StringComparison.OrdinalIgnoreCase) || output.Contains("ATI", StringComparison.OrdinalIgnoreCase)) {
-                            return "AMD";
-                        }
-                        else if (output.Contains("Intel", StringComparison.OrdinalIgnoreCase)) {
-                            return "Intel";
-                        }
+            try {
+                ProcessStartInfo psi = new ProcessStartInfo {
+                    FileName = "lspci",
+                    Arguments = "-nn",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using (Process proc = new Process { StartInfo = psi }) {
+                    proc.Start();
+                    string output = proc.StandardOutput.ReadToEnd();
+                    proc.WaitForExit();
+                    foreach (string line in output.Split('\n')) {
+                        if (!line.Contains("VGA", StringComparison.OrdinalIgnoreCase)
+                            && !line.Contains("3D controller", StringComparison.OrdinalIgnoreCase)
+                            && !line.Contains("Display controller", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (line.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) return "NVIDIA";
+                        if (line.Contains("AMD", StringComparison.OrdinalIgnoreCase)
+                            || line.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase)
+                            || line.Contains("ATI", StringComparison.OrdinalIgnoreCase)) return "AMD";
+                        if (line.Contains("Intel", StringComparison.OrdinalIgnoreCase)) return "Intel";
                     }
                 }
-                catch (Exception ex) {
-                    Logger.WriteLine($"Error detecting GPU type on Linux: {ex.Message}");
-                }
-                return null;
+            }
+            catch (Exception ex) {
+                Logger.WriteLine($"Error detecting GPU type on Linux: {ex.Message}");
+            }
+            return null;
 #else
             try {
                 using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController")) {
