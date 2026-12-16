@@ -23,6 +23,8 @@ namespace RePlays.Library {
         public List<ListedMedia> Clips { get; set; } = new();
         public List<ListedMedia> Screenshots { get; set; } = new();
         public List<ListedMedia> Corrupted { get; set; } = new();
+        // every media of the three lists, in the order asked for
+        public List<ListedMedia> Ordered { get; set; } = new();
         public long SessionsSize { get; set; }
         public long ClipsSize { get; set; }
         public long ScreenshotsSize { get; set; }
@@ -32,12 +34,13 @@ namespace RePlays.Library {
         public const string AllGames = "All Games";
 
         // null for a sort the listing does not know, as it has always been
-        public static ListedLibrary Build(IEnumerable<MediaRecord> records, string rootFolderName, string game, string sortBy, Func<MediaRecord, bool> isBeingRecorded = null) {
+        public static ListedLibrary Build(IEnumerable<MediaRecord> records, IEnumerable<LibraryRoot> roots, string rootFolderName, string game, string sortBy, Func<MediaRecord, bool> isBeingRecorded = null) {
             if (sortBy != "Latest" && sortBy != "Oldest" && sortBy != "Smallest" && sortBy != "Largest") return null;
 
             // missing and offline items are not listed (they will have their own filter); the order has a tie-break on the
             // id, so two files with the same date do not swap places between two calls
-            var visible = records.Where(r => r.State == ItemState.Ok && r.Kind != MediaKind.Import).ToList();
+            var rootList = roots.ToList();
+            var visible = records.Where(r => Availability.Effective(r, rootList) == ItemState.Ok && r.Kind != MediaKind.Import).ToList();
             IEnumerable<MediaRecord> ordered = sortBy switch {
                 "Latest" => visible.OrderByDescending(r => r.CapturedAtUtc).ThenBy(r => r.Id, StringComparer.Ordinal),
                 "Oldest" => visible.OrderBy(r => r.CapturedAtUtc).ThenBy(r => r.Id, StringComparer.Ordinal),
@@ -64,6 +67,7 @@ namespace RePlays.Library {
                     DurationSec = record.DurationSec,
                     State = record.State,
                 };
+                list.Ordered.Add(media);
                 switch (media.Kind) {
                     case MediaKind.Screenshot:
                         list.Screenshots.Add(media);

@@ -294,134 +294,77 @@ namespace RePlays.Utils {
             return JsonSerializer.Serialize(webMessage);
         }
 
+        // the lists of the interface, read from the library index. When the index cannot be used the listing is made
+        // as it always was (GetAllVideosLegacy), so that a problem in the index shows up in the log and not as an empty library
         public static VideoList GetAllVideos(string game, string sortBy, bool isVideoList, bool isRePlaysWebView = false) {
-            // .png is only there for the screenshots (-shot): a png that is not one is skipped below
-            var videoExtensions = new[] { ".mp4", ".mkv", ".mov", ".flv", ".png" };
-            List<FileInfo> allfiles = [];
-            switch (sortBy) {
-                case "Latest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderByDescending(file => file.CreationTime)
-                        .ToList();
-                    break;
-                case "Oldest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderBy(file => file.CreationTime)
-                        .ToList();
-                    break;
-                case "Smallest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderBy(file => file.Length)
-                        .ToList();
-                    break;
-                case "Largest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderByDescending(file => file.Length)
-                        .ToList();
-                    break;
-                default:
-                    return null;
-            }
-
-            VideoList videoList = new() {
-                game = game,
-                games = [],
-                sortBy = sortBy,
-                sessions = [],
-                clips = [],
-                screenshots = [],
-                corrupted = []
-            };
-
-            Logger.WriteLine($"Found '{allfiles.Count}' video files in {GetPlaysFolder()}");
-
-            foreach (FileInfo file in allfiles) {
-                var fileWithoutExt = Path.GetFileNameWithoutExtension(file.FullName);
-
-                // a screenshot: a png named -shot, in the folder of its game. It has no duration and nothing to
-                // probe, so it is listed without ffprobe and apart from the videos
-                if (file.Extension.Equals(".png")) {
-                    if (!fileWithoutExt.EndsWith("-shot") || !file.Exists) continue;
-                    string shotGame = Path.GetFileName(Path.GetDirectoryName(file.FullName));
-                    if (shotGame == ".thumbs" || shotGame == ".staging") continue;
-                    if (!videoList.games.Contains(shotGame)) videoList.games.Add(shotGame);
-                    if (!game.Equals(shotGame) && !game.Equals("All Games")) continue;
-                    var shotThumb = GetOrCreateScreenshotThumbnail(file.FullName);
-                    if (!File.Exists(shotThumb)) continue;
-                    Video shot = new() {
-                        size = file.Length,
-                        metadata = GetOrCreateScreenshotMetadata(file.FullName),
-                        date = file.CreationTime,
-                        fileName = Path.GetFileName(file.FullName),
-                        game = shotGame,
-                        thumbnail = Path.GetFileName(shotThumb),
-#if DEBUG && WINDOWS
-                        folder = RePlays.Classes.Utils.WebServer.MediaBaseUrl,
-#else
-                        folder = isRePlaysWebView
-                            ? "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file.FullName), "..")).Replace("\\", "/")
-                            : RePlays.Classes.Utils.WebServer.MediaBaseUrl,
-#endif
-                    };
-                    videoList.screenshots.Add(shot);
-                    videoList.screenshotsSize += shot.size;
-                    continue;
+            if (UseLibraryIndex) {
+                try {
+                    return GetLibraryFacade().Build(game, sortBy, isRePlaysWebView);
                 }
+                catch (Exception e) {
+                    Logger.WriteLine($"The library index could not be used, listing from the disk: {e}");
+                }
+            }
+            return GetAllVideosLegacy(game, sortBy, isVideoList, isRePlaysWebView);
+        }
 
-                if (!(fileWithoutExt.EndsWith("-ses") || fileWithoutExt.EndsWith("-man") || fileWithoutExt.EndsWith("-clp")) || !file.Exists) continue;
-                if (RecordingService.IsRecording && RecordingService.GetCurrentSession().VideoSavePath.Equals(file.FullName)) continue;
+        // the way back: the listing made by walking the disk on every call
+        public static bool UseLibraryIndex = true;
 
-                Video video = new() {
-                    size = file.Length,
-                    metadata = GetOrCreateMetadata(file.FullName),
-                    date = file.CreationTime,
-                    fileName = Path.GetFileName(file.FullName),
-                    game = Path.GetFileName(Path.GetDirectoryName(file.FullName)),
+        public static VideoList GetAllVideosLegacy(string game, string sortBy, bool isVideoList, bool isRePlaysWebView = false) {
+            return LegacyListing.Build(GetListingServices(), game, sortBy, isRePlaysWebView);
+        }
+
+        sealed class RealProbe : IMediaProbe {
+            public double Duration(string videoPath) => GetVideoDuration(videoPath);
+            public double Fps(string videoPath) => GetVideoFps(videoPath);
+        }
+
+        sealed class RealThumbnails : IThumbnailMaker {
+            public string VideoThumbnail(string videoPath, double duration) => GetOrCreateThumbnail(videoPath, duration);
+            public string ScreenshotThumbnail(string imagePath) => GetOrCreateScreenshotThumbnail(imagePath);
+        }
+
+        static readonly object listingLock = new();
+        static ListingServices listingServices;
+        static LibraryFacade libraryFacade;
+
+        static MediaMetadataService Metadata {
+            get {
+                GetListingServices();
+                return listingServices.Metadata;
+            }
+        }
+
+        static ListingServices GetListingServices() {
+            lock (listingLock) {
+                return listingServices ??= new ListingServices {
+                    PlaysFolder = GetPlaysFolder,
+                    IsBeingRecorded = IsBeingRecorded,
+                    Metadata = new MediaMetadataService(GetPlaysFolder, new RealProbe(), IsBeingRecorded, DiskFileOps.Instance, line => Logger.WriteLine(line)),
+                    Thumbnails = new RealThumbnails(),
+                    FolderUrl = FolderUrlOf,
+                    Log = line => Logger.WriteLine(line),
                 };
-
-#if DEBUG && WINDOWS
-                video.folder = RePlays.Classes.Utils.WebServer.MediaBaseUrl;
-#else
-                if (isRePlaysWebView)
-                    video.folder = "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file.FullName), "..")).Replace("\\", "/");
-                else
-                    video.folder = RePlays.Classes.Utils.WebServer.MediaBaseUrl;
-#endif
-
-                if (!videoList.games.Contains(video.game)) videoList.games.Add(video.game);
-
-                if (!game.Equals(Path.GetFileName(Path.GetDirectoryName(file.FullName))) && !game.Equals("All Games")) continue;
-
-                var thumb = GetOrCreateThumbnail(file.FullName, video.metadata.duration);
-                if (!File.Exists(thumb)) continue;
-                video.thumbnail = Path.GetFileName(thumb);
-
-                if (fileWithoutExt.EndsWith("-ses") || fileWithoutExt.EndsWith("-man")) {
-                    videoList.sessions.Add(video);
-                    videoList.sessionsSize += video.size;
-                }
-                else {
-                    videoList.clips.Add(video);
-                    videoList.clipsSize += video.size;
-                }
-
-                if (video.metadata.duration == 0) {
-                    videoList.corrupted.Add(video);
-                }
             }
-            Logger.WriteLine($"Parsed '{videoList.sessions.Count + videoList.clips.Count}' video files. Sessions: {videoList.sessions.Count}, Clips: {videoList.clips.Count}, Corrupted: {videoList.corrupted.Count}.");
+        }
 
-            videoList.games.Sort();
+        static LibraryFacade GetLibraryFacade() {
+            lock (listingLock) {
+                return libraryFacade ??= new LibraryFacade(new JsonJournalStore(Path.Combine(GetCfgFolder(), "library"), DiskFileOps.Instance, null, line => Logger.WriteLine(line)), GetListingServices());
+            }
+        }
 
-            return videoList;
+        // where the interface fetches the files of a video from: the web server, or the files themselves when the
+        // interface is the webview of the application
+        static string FolderUrlOf(string fileFullName, bool isRePlaysWebView) {
+#if DEBUG && WINDOWS
+            return RePlays.Classes.Utils.WebServer.MediaBaseUrl;
+#else
+            return isRePlaysWebView
+                ? "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(fileFullName), "..")).Replace("\\", "/")
+                : RePlays.Classes.Utils.WebServer.MediaBaseUrl;
+#endif
         }
 
         public static double GetVideoDuration(string videoPath) {
@@ -545,36 +488,8 @@ namespace RePlays.Utils {
             return thumbnailPath;
         }
 
-        private static readonly object _metafileLock = new();
-
-        static bool IsValidSidecar(string text) {
-            try {
-                return JsonSerializer.Deserialize<VideoMetadata>(text) != null;
-            }
-            catch (Exception) {
-                return false;
-            }
-        }
-
-        // every write of a .metadata goes through here: whole or not at all, and a sidecar that cannot be read is
-        // copied to .metadata.corrupt before it is replaced (and not replaced when the copy fails)
-        static bool WriteSidecar(string metadataPath, VideoMetadata metadata) {
-            return GuardedSidecar.Write(GetPlaysFolder(), metadataPath, JsonSerializer.Serialize(metadata), IsValidSidecar, DiskFileOps.Instance, line => Logger.WriteLine(line));
-        }
-
-        public static VideoMetadata GetMetadata(string videoPath) {
-            lock (_metafileLock) {
-                string thumbsDir = Path.Combine(Path.GetDirectoryName(videoPath), ".thumbs/");
-                string metadataPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(videoPath) + ".metadata");
-
-                // a sidecar that cannot be read is never deleted: it may be all that is left of what the user wrote, and
-                // whatever has to replace it keeps its bytes first (see WriteSidecar)
-                var metadata = SidecarFiles.Read(DiskFileOps.Instance, metadataPath, text => JsonSerializer.Deserialize<VideoMetadata>(text),
-                    line => Logger.WriteLine($"Video metadata of '{Path.GetFileName(videoPath)}': {line}"));
-                if (metadata != null) metadata.filePath = metadataPath;
-                return metadata;
-            }
-        }
+        // the .metadata of a video: see MediaMetadataService, which holds the rules (and is tested on its own)
+        public static VideoMetadata GetMetadata(string videoPath) => Metadata.Get(videoPath);
 
         // Probing the file the recorder is still writing yields no duration (mp4 has
         // no moov atom yet) or a partial one, so it must wait until the recording stops.
@@ -583,75 +498,13 @@ namespace RePlays.Utils {
                 string.Equals(RecordingService.GetCurrentSession()?.VideoSavePath, videoPath, StringComparison.OrdinalIgnoreCase);
         }
 
-        public static VideoMetadata GetOrCreateMetadata(string videoPath) {
-            lock (_metafileLock) {
-                string thumbsDir = Path.Combine(Path.GetDirectoryName(videoPath), ".thumbs/");
-                string metadataPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(videoPath) + ".metadata");
-                var metadata = GetMetadata(videoPath);
-
-                if (metadata != null) {
-                    // a metadata created while its video was still recording has no
-                    // duration yet, and one created before fps was tracked has no fps -
-                    // fill them in once the file is finished
-                    if ((metadata.duration == 0 || metadata.fps == 0) && !IsBeingRecorded(videoPath)) {
-                        var probedDuration = metadata.duration > 0 ? metadata.duration : GetVideoDuration(videoPath);
-                        var probedFps = probedDuration > 0 ? GetVideoFps(videoPath) : 0;
-                        if (probedDuration != metadata.duration || probedFps != metadata.fps) {
-                            metadata.duration = probedDuration;
-                            metadata.fps = probedFps;
-                            WriteSidecar(metadataPath, metadata);
-                        }
-                    }
-                    return metadata;
-                }
-
-                metadata = new VideoMetadata();
-
-                metadata.duration = IsBeingRecorded(videoPath) ? 0 : GetVideoDuration(videoPath);
-                metadata.fps = metadata.duration > 0 ? GetVideoFps(videoPath) : 0;
-                metadata.filePath = metadataPath;
-
-                Logger.WriteLine($"Created video metadata for '{Path.GetFileName(videoPath)}'");
-                WriteSidecar(metadataPath, metadata);
-                return metadata;
-            }
-        }
+        public static VideoMetadata GetOrCreateMetadata(string videoPath) => Metadata.GetOrCreate(videoPath);
 
         // screenshots keep their metadata like the videos do (.thumbs/<name>.metadata) but are never probed:
         // an image has no duration or frame rate to read
-        public static VideoMetadata GetOrCreateScreenshotMetadata(string imagePath) {
-            lock (_metafileLock) {
-                string thumbsDir = Path.Combine(Path.GetDirectoryName(imagePath), ".thumbs/");
-                string metadataPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(imagePath) + ".metadata");
-                if (File.Exists(metadataPath)) {
-                    try {
-                        var existing = JsonSerializer.Deserialize<VideoMetadata>(File.ReadAllText(metadataPath));
-                        existing.filePath = metadataPath;
-                        return existing;
-                    }
-                    catch (Exception ex) {
-                        Logger.WriteLine($"Error deserializing screenshot metadata for '{Path.GetFileName(imagePath)}': {ex.Message}");
-                    }
-                }
-                var metadata = new VideoMetadata {
-                    filePath = metadataPath,
-                    screenshot = new ScreenshotInfo {
-                        game = Path.GetFileName(Path.GetDirectoryName(imagePath)),
-                        takenAt = File.GetCreationTime(imagePath),
-                    },
-                };
-                WriteSidecar(metadataPath, metadata);
-                return metadata;
-            }
-        }
+        public static VideoMetadata GetOrCreateScreenshotMetadata(string imagePath) => Metadata.GetOrCreateScreenshot(imagePath);
 
-        public static void UpdateScreenshotMetadata(string imagePath, ScreenshotInfo info) {
-            lock (_metafileLock) {
-                var metadata = GetOrCreateScreenshotMetadata(imagePath);
-                metadata.screenshot = info;
-                WriteSidecar(metadata.filePath, metadata);
-            }
-        }
+        public static void UpdateScreenshotMetadata(string imagePath, ScreenshotInfo info) => Metadata.UpdateScreenshot(imagePath, info);
 
         // a small jpg next to the metadata, so the library does not decode full size pictures for its grid
         public static string GetOrCreateScreenshotThumbnail(string imagePath) {
@@ -676,14 +529,7 @@ namespace RePlays.Utils {
             return thumbnailPath;
         }
 
-        public static VideoMetadata UpdateMetadata(string videoPath, Action<VideoMetadata> update) {
-            lock (_metafileLock) {
-                var metadata = GetOrCreateMetadata(videoPath);
-                update(metadata);
-                WriteSidecar(metadata.filePath, metadata);
-                return metadata;
-            }
-        }
+        public static VideoMetadata UpdateMetadata(string videoPath, Action<VideoMetadata> update) => Metadata.Update(videoPath, update);
 
         // a video and its thumbnail and metadata. Only what is inside the recording folder, with no link on the way
         // to it, is deleted: anything else throws a MediaPathException and nothing is touched

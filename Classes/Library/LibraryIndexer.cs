@@ -57,6 +57,37 @@ namespace RePlays.Library {
             return peek;
         }
 
+        static string Normalize(string path) => System.IO.Path.GetFullPath(path).TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
+
+        // the recordings folder is not the one the library was made for (the user chose another, or the drive was gone and the
+        // default was used): everything in the old one is kept, as a root of its own that is only ever read. It is not
+        // the library's any more, so nothing in it is ever a candidate for the cleanup
+        public static bool DemoteMainRootIfMoved(JsonJournalStore store, string currentPath, DateTime nowUtc, Action<string> log = null) {
+            var main = store.FindRoot(MainRootId);
+            if (main == null || string.IsNullOrEmpty(main.Path)) return false;
+            string current = Normalize(currentPath);
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (string.Equals(main.Path, current, cmp)) return false;
+
+            string id = "old_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            log?.Invoke($"The recordings folder changed, what was in the old one is kept as the read-only root {id}");
+            var ops = new List<JournalOp> {
+                JournalOp.ForRoot(new LibraryRoot { Id = id, Kind = RootKind.External, State = RootState.Online, Path = main.Path, LastScanUtc = main.LastScanUtc }),
+            };
+            foreach (var item in store.Items.Where(i => i.RootId == MainRootId)) {
+                item.RootId = id;
+                item.Origin = MediaOrigin.Imported;
+                item.Kind = MediaKind.Import;
+                item.KindOverride = null;
+                ops.Add(JournalOp.Upsert(item));
+            }
+            main.Path = current;
+            main.LastScanUtc = null;
+            ops.Add(JournalOp.ForRoot(main));
+            store.ApplyBatch(ops);
+            return true;
+        }
+
         static bool IsMediaId(string text) => text != null && text.Length == 32 && text.All(Uri.IsHexDigit);
 
         // the first run over a library that already exists: the root is registered and every file is indexed. Run again it
@@ -82,6 +113,7 @@ namespace RePlays.Library {
                 if (root.State != RootState.Offline) {
                     root = root.Clone();
                     root.State = RootState.Offline;
+                    root.Path ??= System.IO.Path.GetFullPath(rootPath);
                     store.Apply(JournalOp.ForRoot(root));
                 }
                 return result;
@@ -155,6 +187,7 @@ namespace RePlays.Library {
 
             root = root.Clone();
             root.State = RootState.Online;
+            root.Path = rootFull;
             if (scan.Complete) root.LastScanUtc = nowUtc;
             pending.Add(JournalOp.ForRoot(root));
             Flush();

@@ -391,7 +391,7 @@ namespace RePlays.Tests {
         // ---- the listing read from the index
 
         static ListedLibrary Listing(JsonJournalStore store, string game = "All Games", string sort = "Latest", Func<MediaRecord, bool> recording = null) =>
-            LibraryListing.Build(store.Items, "Plays", game, sort, recording);
+            LibraryListing.Build(store.Items, store.Roots, "Plays", game, sort, recording);
 
         [Fact]
         public void The_listing_from_the_index_has_the_lists_games_and_sizes_of_the_legacy_one() {

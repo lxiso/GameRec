@@ -84,22 +84,4 @@ namespace RePlays.Services {
             }
         }
     }
-
-    public class Bookmark {
-        public enum BookmarkType {
-            Manual,
-            Kill,
-            Death,
-            Assist
-        }
-        public BookmarkType type { get; set; }
-        public double time { get; set; }
-        // "auto" for markers placed by the auto highlights, "manual" for the hotkey and for
-        // clips made in the player. Absent in files written before they were tracked
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string source { get; set; }
-        // the game's own identity of the event, used to avoid marking it twice
-        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-        public string eventId { get; set; }
-    }
 }

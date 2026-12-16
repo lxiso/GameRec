@@ -14,6 +14,8 @@ namespace RePlays.Library {
         public RootKind Kind { get; set; }
         public RootState State { get; set; } = RootState.Online;
         public DateTime? LastScanUtc { get; set; }
+        // the folder this root is, as it was when it was last looked at
+        public string Path { get; set; }
 
         public LibraryRoot Clone() => (LibraryRoot)MemberwiseClone();
     }
