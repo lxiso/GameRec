@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace RePlays.Library {
+    public enum ItemState { Ok, Offline, Missing, Unreadable, Incoming }
+    public enum ProbeState { Pending, Done, Failed }
+    public enum RootState { Online, Offline }
+
+    public sealed class LibraryRoot {
+        public string Id { get; set; }
+        public RootKind Kind { get; set; }
+        public RootState State { get; set; } = RootState.Online;
+        public DateTime? LastScanUtc { get; set; }
+    }
+
+    // what the library knows about one file. Identified by Id, never by path: Rel is where it is now
+    public sealed class MediaRecord {
+        public string Id { get; set; }
+        public string RootId { get; set; }
+        public string Rel { get; set; }
+        public MediaKind Kind { get; set; }
+        public MediaKind? KindOverride { get; set; }
+        // null: the name of the folder it is in
+        public string Game { get; set; }
+        public string Title { get; set; }
+        public List<string> Tags { get; set; } = new();
+        public bool Favorite { get; set; }
+        public DateTime CapturedAtUtc { get; set; }
+        public long SizeBytes { get; set; }
+        public DateTime MtimeUtc { get; set; }
+        public string Fp { get; set; }
+        public double? DurationSec { get; set; }
+        public double? Fps { get; set; }
+        public MediaOrigin Origin { get; set; } = MediaOrigin.Recorded;
+        public string ImportMode { get; set; }
+        public ItemState State { get; set; } = ItemState.Ok;
+        public DateTime StateSinceUtc { get; set; }
+        public string ParentId { get; set; }
+        public DateTime AddedAtUtc { get; set; }
+        public ProbeState Probe { get; set; } = ProbeState.Pending;
+        // set when the sidecar next to the file could not be read: it is left as it is and said here
+        public string SidecarIssue { get; set; }
+
+        public MediaRecord Clone() {
+            var copy = (MediaRecord)MemberwiseClone();
+            copy.Tags = new List<string>(Tags ?? new List<string>());
+            return copy;
+        }
+    }
+
+    public sealed class LibraryState {
+        public const int CurrentSchemaVersion = 1;
+        public int SchemaVersion { get; set; } = CurrentSchemaVersion;
+        // the number of the last operation in this snapshot: the journal operations at or below it are already in it
+        public long Revision { get; set; }
+        public List<LibraryRoot> Roots { get; set; } = new();
+        public List<MediaRecord> Items { get; set; } = new();
+        public Dictionary<string, string> Meta { get; set; } = new();
+    }
+
+    public sealed class JournalOp {
+        public const string UpsertItem = "upsertItem";
+        public const string RemoveItem = "removeItem";
+        public const string UpsertRoot = "upsertRoot";
+        public const string SetMeta = "setMeta";
+
+        public long Seq { get; set; }
+        public string Op { get; set; }
+        public MediaRecord Item { get; set; }
+        public LibraryRoot Root { get; set; }
+        public string Id { get; set; }
+        public string Key { get; set; }
+        public string Value { get; set; }
+
+        public static JournalOp Upsert(MediaRecord item) => new() { Op = UpsertItem, Item = item };
+        public static JournalOp Remove(string id) => new() { Op = RemoveItem, Id = id };
+        public static JournalOp ForRoot(LibraryRoot root) => new() { Op = UpsertRoot, Root = root };
+        public static JournalOp Meta(string key, string value) => new() { Op = SetMeta, Key = key, Value = value };
+    }
+
+    public static class LibraryJson {
+        public static readonly JsonSerializerOptions Options = Make();
+
+        static JsonSerializerOptions Make() {
+            var options = new JsonSerializerOptions {
+                PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+                DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+                WriteIndented = false,
+            };
+            options.Converters.Add(new JsonStringEnumConverter(JsonNamingPolicy.CamelCase));
+            return options;
+        }
+    }
+}
