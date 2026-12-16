@@ -1,11 +1,24 @@
 import Card from '../components/Card';
 import ScreenshotCard from '../components/ScreenshotCard';
-import React, {Dispatch, SetStateAction, useEffect, useState} from 'react';
+import React, {Dispatch, SetStateAction, useEffect, useMemo, useRef, useState} from 'react';
 import {VirtuosoGrid} from 'react-virtuoso';
 import {postMessage} from '../helpers/messenger';
 import VideoSortControls from '../components/VideoSortControls';
 import VideoDeleteControls from '../components/VideoDeleteControls';
 import {fetchAndUpdateLatestLeagueVersionIfNeeded} from '../integrations/league';
+import {useTranslation} from 'react-i18next';
+import LibraryToolbar from '../components/LibraryToolbar';
+import TimelineRail from '../components/TimelineRail';
+import {
+  isFiltering,
+  itemToVideo,
+  pruneSelection,
+  rangeKeys,
+  toggleKey,
+  useLibraryQuery,
+  videoKey,
+  LibraryFilters,
+} from '../helpers/library';
 
 interface Props {
   videoType: string;
@@ -23,29 +36,43 @@ export const VideosPage: React.FC<Props> = ({
   gameList,
   game,
   sortBy,
-  videos,
+  videos: legacyVideos,
   size,
   scrollPos,
   setScrollPos,
 }) => {
-  const [checkedVideos, setCheckedVideos] = useState(
-    Array(videos != null ? videos.length : 0).fill(false),
-  );
-  const [checkedLength, setCheckedLength] = useState(0);
+  const {t} = useTranslation();
+  // what is selected is a set of keys (game/file), not a position in a list: the list changes under the user (a new
+  // clip, a search) and a position then points at another video
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const anchor = useRef<string | null>(null);
   const [videoView, setVideoView] = useState('grid');
   const [customScrollParent, setCustomScrollParent] = useState<HTMLElement | null>(null);
+
+  const [text, setText] = useState('');
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [month, setMonth] = useState<LibraryFilters['month']>(null);
+  const filters: LibraryFilters = {tab: videoType, game, sortBy, text, favoritesOnly, month};
+  const filtering = isFiltering(filters);
+  // the lists the application pushes are shown as they come; once the user filters, the library is asked and its answer
+  // is shown. The query also runs when not filtering, for the timeline
+  const library = useLibraryQuery(filters, legacyVideos, filtering ? undefined : 1);
+  const videos: Video[] | null = useMemo(
+    () => (filtering ? (library.loading && library.items.length === 0 ? null : library.items.map(itemToVideo)) : legacyVideos),
+    [filtering, library.loading, library.items, legacyVideos],
+  );
 
   useEffect(() => {
     if (
       videoType === 'Sessions' &&
-      videos != null &&
+      legacyVideos != null &&
       localStorage.getItem('videoMetadata') !== null
     ) {
       // this purges videoMetadata of sessions that do not exist anymore
       let json = localStorage.getItem('videoMetadata') || '{}';
       let videoMetadata = JSON.parse(json);
       let updatedVideoMetadata: any = {};
-      videos.forEach((video) => {
+      legacyVideos.forEach((video) => {
         if (videoMetadata[`/${video.fileName}`] !== undefined) {
           updatedVideoMetadata[`/${video.fileName}`] = videoMetadata[`/${video.fileName}`];
         }
@@ -54,7 +81,7 @@ export const VideosPage: React.FC<Props> = ({
       localStorage.setItem('videoMetadata', JSON.stringify(updatedVideoMetadata));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [videos]);
+  }, [legacyVideos]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -64,31 +91,46 @@ export const VideosPage: React.FC<Props> = ({
   }, [customScrollParent]);
 
   useEffect(() => {
-    const hasLeagueOfLegends = videos?.some((video) => video.game === 'League of Legends');
+    const hasLeagueOfLegends = legacyVideos?.some((video) => video.game === 'League of Legends');
     if (hasLeagueOfLegends) {
       fetchAndUpdateLatestLeagueVersionIfNeeded();
     }
+  }, [legacyVideos]);
+
+  // whatever is no longer in the list is no longer selected
+  useEffect(() => {
+    if (videos != null) setSelected((current) => pruneSelection(current, videos.map(videoKey)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videos]);
 
-  function onVideoSelected(e: React.ChangeEvent<HTMLInputElement>, index: number) {
-    console.log((e.target as HTMLInputElement).checked);
-
-    if ((e.target as HTMLInputElement).checked && !checkedVideos[index])
-      checkedVideos[index] = true;
-    else if (!(e.target as HTMLInputElement).checked && checkedVideos[index])
-      checkedVideos[index] = false;
-
-    setCheckedLength(checkedVideos.filter((x) => x === true).length);
+  function onVideoSelected(e: React.ChangeEvent<HTMLInputElement>, video: Video) {
+    const key = videoKey(video);
+    const on = (e.target as HTMLInputElement).checked;
+    const shift = (e.nativeEvent as MouseEvent).shiftKey === true;
+    if (shift && on && videos != null) {
+      // shift-click selects everything from the last one chosen
+      const range = rangeKeys(videos.map(videoKey), anchor.current, key);
+      setSelected((current) => {
+        const next = new Set(current);
+        range.forEach((k) => next.add(k));
+        return next;
+      });
+    } else {
+      setSelected((current) => toggleKey(current, key, on));
+    }
+    anchor.current = key;
   }
 
   function onVideoDelete() {
-    var filePaths: string[] = [];
-    checkedVideos.forEach((video, i) => {
-      if (video === true) filePaths.push(`${videos[i].game}/${videos[i].fileName}`);
-    });
-    setCheckedVideos(Array(videos.length).fill(false));
-    setCheckedLength(0);
-    postMessage('Delete', { filePaths });
+    const filePaths = Array.from(selected);
+    setSelected(new Set());
+    postMessage('Delete', {filePaths});
+  }
+
+  function clearFilters() {
+    setText('');
+    setFavoritesOnly(false);
+    setMonth(null);
   }
 
   return (
@@ -102,21 +144,33 @@ export const VideosPage: React.FC<Props> = ({
           size={size}
           setVideoView={setVideoView}
         />
-        {checkedLength > 0 && (
+        <LibraryToolbar
+          text={text}
+          favoritesOnly={favoritesOnly}
+          filtering={filtering}
+          onText={setText}
+          onFavoritesOnly={setFavoritesOnly}
+          onClear={clearFilters}
+        />
+        <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
+        {selected.size > 0 && (
           <VideoDeleteControls
-            length={checkedLength}
-            selectAll={() => {
-              setCheckedVideos(Array(videos.length).fill(true));
-              setCheckedLength(videos.length);
-            }}
-            unSelectAll={() => {
-              setCheckedVideos(Array(videos.length).fill(false));
-              setCheckedLength(0);
-            }}
+            length={selected.size}
+            selectAll={() => setSelected(new Set((videos ?? []).map(videoKey)))}
+            unSelectAll={() => setSelected(new Set())}
             deleteSelected={() => onVideoDelete()}
           />
         )}
       </div>
+
+      {videos != null && videos.length === 0 && filtering && (
+        <div className='flex flex-col items-center justify-center h-full gap-2' role='status'>
+          <span>{text.trim() !== '' ? t('libraryNoResults', {text: text.trim()}) : t('libraryNoResultsFilters')}</span>
+          <button type='button' className='underline' onClick={clearFilters}>
+            {t('libraryClearFilters')}
+          </button>
+        </div>
+      )}
 
       {videos != null ? (
         <div
@@ -128,6 +182,7 @@ export const VideosPage: React.FC<Props> = ({
             //@ts-ignore
             customScrollParent={customScrollParent}
             totalCount={videos.length}
+            endReached={() => filtering && library.loadMore()}
             overscan={4}
             listClassName={
               videoView === 'grid'
@@ -147,8 +202,8 @@ export const VideosPage: React.FC<Props> = ({
                   size={videos[index].size}
                   width={videos[index].metadata.screenshot?.width}
                   height={videos[index].metadata.screenshot?.height}
-                  checked={checkedVideos[index]}
-                  onChange={(e) => onVideoSelected(e, index)}
+                  checked={selected.has(videoKey(videos[index]))}
+                  onChange={(e) => onVideoSelected(e, videos[index])}
                 />
               ) : (
               <Card
@@ -186,8 +241,8 @@ export const VideosPage: React.FC<Props> = ({
                 thumb={videos[index].thumbnail}
                 autoClip={videos[index].metadata.autoClip}
                 clipInfo={videos[index].metadata.clip}
-                checked={checkedVideos[index]}
-                onChange={(e) => onVideoSelected(e, index)}
+                checked={selected.has(videoKey(videos[index]))}
+                onChange={(e) => onVideoSelected(e, videos[index])}
               />
               )
             }

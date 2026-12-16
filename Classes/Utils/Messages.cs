@@ -265,6 +265,14 @@ namespace RePlays.Utils {
                         SendMessage(t);
                     }
                     break;
+                case "LibraryQuery": {
+                        // the interface asks for a page of the library; the answer carries the id of the request so that an
+                        // old answer can be told from the latest one
+                        var query = JsonSerializer.Deserialize<LibraryQuery>(webMessage.data, LibraryJson.Options);
+                        var page = await Task.Run(() => QueryLibrary(query, isReplaysWebView));
+                        SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryPage", data = LibraryService.Serialize(page) }));
+                    }
+                    break;
                 case "GetCapabilities": {
                         // what this machine and this scope (global or a game) can offer, for the settings page
                         string scope = null;

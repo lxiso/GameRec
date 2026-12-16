@@ -85,6 +85,12 @@ namespace RePlays.Library {
             }
         }
 
+        public IReadOnlyList<LibraryAlbum> Albums {
+            get {
+                lock (gate) return state.Albums.Select(a => a.Clone()).ToList();
+            }
+        }
+
         public int Count {
             get {
                 lock (gate) return items.Count;
@@ -182,6 +188,7 @@ namespace RePlays.Library {
             Value = op.Value,
             Item = op.Item?.Clone(),
             Root = op.Root?.Clone(),
+            Album = op.Album?.Clone(),
         };
 
         // writes the state as the new snapshot (keeping the one it replaces as the backup) and empties the journal. When
@@ -221,6 +228,7 @@ namespace RePlays.Library {
                 if (read == null) return null;
                 read.Items ??= new List<MediaRecord>();
                 read.Roots ??= new List<LibraryRoot>();
+                read.Albums ??= new List<LibraryAlbum>();
                 read.Meta ??= new Dictionary<string, string>();
                 return read;
             }
@@ -321,6 +329,15 @@ namespace RePlays.Library {
                         target.Roots.RemoveAll(r => r.Id == op.Root.Id);
                         target.Roots.Add(op.Root);
                     }
+                    break;
+                case JournalOp.UpsertAlbum:
+                    if (op.Album != null && !string.IsNullOrEmpty(op.Album.Id)) {
+                        target.Albums.RemoveAll(a => a.Id == op.Album.Id);
+                        target.Albums.Add(op.Album);
+                    }
+                    break;
+                case JournalOp.RemoveAlbum:
+                    if (op.Id != null) target.Albums.RemoveAll(a => a.Id == op.Id);
                     break;
                 case JournalOp.SetMeta:
                     if (op.Key != null) target.Meta[op.Key] = op.Value;

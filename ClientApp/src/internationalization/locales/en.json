@@ -270,6 +270,13 @@
     "stage2CardShort": "Short",
     "stage2CardShortHint": "The buffer held less than asked ({{requested}}s asked, {{actual}}s saved)",
     "stage2CardTrimFailed": "Cut failed",
-    "stage2CardTrimFailedHint": "The clip could not be cut to the right length: this is the whole replay"
+    "stage2CardTrimFailedHint": "The clip could not be cut to the right length: this is the whole replay",
+    "librarySearchLabel": "Search the library",
+    "librarySearchPlaceholder": "Search title, game, tag (tag:x game:\"y\" kind:clip is:fav)",
+    "libraryFavoritesOnly": "Favorites only",
+    "libraryClearFilters": "Clear filters",
+    "libraryTimeline": "Timeline",
+    "libraryNoResults": "No results for \"{{text}}\"",
+    "libraryNoResultsFilters": "Nothing matches the filters"
   }
 }

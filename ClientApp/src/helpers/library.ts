@@ -1,0 +1,223 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { addEventListener, postMessage, removeEventListener } from './messenger';
+
+// what the host (Classes/Library/LibraryQueryEngine.cs) answers to a LibraryQuery
+export interface LibraryItem {
+  id: string;
+  kind: string;
+  game: string;
+  title?: string | null;
+  fileName: string;
+  capturedAt: string;
+  size: number;
+  durationSec?: number | null;
+  fps?: number | null;
+  favorite: boolean;
+  tags: string[];
+  state: string;
+  rootId: string;
+  external: boolean;
+  origin: string;
+  parentId?: string | null;
+  inAlbums: number;
+  badges: string[];
+  group?: string | null;
+  thumbnail?: string | null;
+  folder?: string | null;
+  metadata?: Video['metadata'] | null;
+}
+
+export interface LibraryFacets {
+  years: Record<string, Record<string, number>>;
+  games: Record<string, number>;
+  kinds: Record<string, number>;
+}
+
+export interface LibraryPage {
+  requestId: string;
+  items: LibraryItem[];
+  total: number;
+  revision: number;
+  facets: LibraryFacets;
+  totals: { count: number; bytes: number };
+}
+
+export interface LibraryFilters {
+  tab: string; // Sessions | Clips | Screenshots
+  game: string; // "All Games" or a game
+  sortBy: string; // Latest | Oldest | Smallest | Largest
+  text: string;
+  favoritesOnly: boolean;
+  month: { year: number; month: number } | null;
+}
+
+export const PAGE_SIZE = 200;
+
+// the tabs are presets of the kinds
+export const TAB_KINDS: Record<string, string[]> = {
+  Sessions: ['Session'],
+  Clips: ['Clip', 'Replay', 'AutoClip'],
+  Screenshots: ['Screenshot'],
+};
+
+export function sortFor(sortBy: string): { by: string; dir: string } {
+  switch (sortBy) {
+    case 'Oldest':
+      return { by: 'capturedAt', dir: 'asc' };
+    case 'Smallest':
+      return { by: 'size', dir: 'asc' };
+    case 'Largest':
+      return { by: 'size', dir: 'desc' };
+    default:
+      return { by: 'capturedAt', dir: 'desc' };
+  }
+}
+
+// the first instant of a month and of the next one, as UTC, taken in the user's time zone (the timeline counts by the
+// local date, so a selected month holds what the timeline counted in it)
+export function monthRange(year: number, month: number): { from: string; to: string } {
+  return {
+    from: new Date(year, month - 1, 1, 0, 0, 0, 0).toISOString(),
+    to: new Date(year, month, 1, 0, 0, 0, 0).toISOString(),
+  };
+}
+
+// has the user asked for anything the old lists cannot answer
+export function isFiltering(f: LibraryFilters): boolean {
+  return f.text.trim() !== '' || f.favoritesOnly || f.month !== null;
+}
+
+export function buildQuery(f: LibraryFilters, requestId: string, offset: number, limit: number) {
+  const range = f.month ? monthRange(f.month.year, f.month.month) : null;
+  return {
+    requestId,
+    text: f.text.trim() === '' ? undefined : f.text.trim(),
+    games: f.game === 'All Games' ? undefined : [f.game],
+    kinds: TAB_KINDS[f.tab],
+    favoritesOnly: f.favoritesOnly,
+    sort: sortFor(f.sortBy),
+    from: range?.from,
+    to: range?.to,
+    offset,
+    limit,
+  };
+}
+
+// the item as the cards have always taken it
+export function itemToVideo(item: LibraryItem): Video {
+  return {
+    game: item.game,
+    fileName: item.fileName,
+    size: item.size,
+    date: item.capturedAt,
+    thumbnail: item.thumbnail ?? '',
+    folder: item.folder ?? '',
+    metadata: item.metadata ?? { duration: item.durationSec ?? 0, fps: item.fps ?? undefined },
+  };
+}
+
+// what the interface and the host call a video until the library has ids in every message
+export function videoKey(v: { game: string; fileName: string }): string {
+  return `${v.game}/${v.fileName}`;
+}
+
+export function toggleKey(selected: ReadonlySet<string>, key: string, on: boolean): Set<string> {
+  const next = new Set(selected);
+  if (on) next.add(key);
+  else next.delete(key);
+  return next;
+}
+
+// from the anchor to the target, both included, in the order the list is shown (shift-click)
+export function rangeKeys(orderedKeys: string[], anchor: string | null, target: string): string[] {
+  const to = orderedKeys.indexOf(target);
+  if (to < 0) return [];
+  const from = anchor === null ? to : orderedKeys.indexOf(anchor);
+  if (from < 0) return [target];
+  return orderedKeys.slice(Math.min(from, to), Math.max(from, to) + 1);
+}
+
+// the selection after the list changed: what is no longer in it is no longer selected
+export function pruneSelection(selected: ReadonlySet<string>, keys: string[]): Set<string> {
+  const present = new Set(keys);
+  const next = new Set<string>();
+  selected.forEach((key) => present.has(key) && next.add(key));
+  return next.size === selected.size ? (selected as Set<string>) : next;
+}
+
+// pages come back in any order and an old one can arrive after a newer: only the answer to the latest request is kept
+export function acceptPage(latestRequestId: string, page: LibraryPage): boolean {
+  return page.requestId === latestRequestId;
+}
+
+export interface LibraryQueryResult {
+  items: LibraryItem[];
+  total: number;
+  facets: LibraryFacets | null;
+  loading: boolean;
+  loadMore: () => void;
+}
+
+// asks the host for the first page whenever the filters (or `refreshKey`: the library changed) change, and for the next
+// ones when the interface reaches the end of what it has
+export function useLibraryQuery(filters: LibraryFilters, refreshKey: unknown, limitFirst = PAGE_SIZE): LibraryQueryResult {
+  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [total, setTotal] = useState(0);
+  const [facets, setFacets] = useState<LibraryFacets | null>(null);
+  const [loading, setLoading] = useState(true);
+  const latest = useRef('');
+  const counter = useRef(0);
+  const offsetRef = useRef(0);
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
+  const lastLimit = useRef(limitFirst);
+
+  const send = useCallback((offset: number, limit: number) => {
+    const requestId = `q${++counter.current}`;
+    latest.current = requestId;
+    setLoading(true);
+    postMessage('LibraryQuery', buildQuery(filtersRef.current, requestId, offset, limit));
+  }, []);
+
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const data = (event as Webview2Event).data;
+      if (data?.message !== 'LibraryPage') return;
+      let page: LibraryPage;
+      try {
+        page = JSON.parse(data.data) as LibraryPage;
+      } catch (e) {
+        console.error('bad library page', e);
+        return;
+      }
+      if (!acceptPage(latest.current, page)) return;
+      // decided now: the updater runs later, when the offset has already moved
+      const first = offsetRef.current === 0;
+      setItems((previous) => (first ? page.items : previous.concat(page.items)));
+      offsetRef.current += page.items.length;
+      setTotal(page.total);
+      setFacets(page.facets);
+      setLoading(false);
+    };
+    addEventListener('message', handler);
+    return () => removeEventListener('message', handler);
+  }, []);
+
+  const key = JSON.stringify([filters.tab, filters.game, filters.sortBy, filters.text, filters.favoritesOnly, filters.month]);
+  useEffect(() => {
+    offsetRef.current = 0;
+    // going from the one item that is asked for the timeline to a real page: what is there is not the answer
+    if (lastLimit.current !== limitFirst) setItems([]);
+    lastLimit.current = limitFirst;
+    send(0, limitFirst);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key, refreshKey, limitFirst]);
+
+  const loadMore = useCallback(() => {
+    if (offsetRef.current === 0 && items.length === 0) return;
+    if (items.length >= total) return;
+    send(offsetRef.current, PAGE_SIZE);
+  }, [items.length, total, send]);
+
+  return { items, total, facets, loading, loadMore };
+}

@@ -349,6 +349,17 @@ namespace RePlays.Utils {
             }
         }
 
+        static LibraryService libraryService;
+
+        // what the interface asks of the library (queries, and the operations of the next steps)
+        public static LibraryService GetLibraryService() {
+            lock (listingLock) {
+                return libraryService ??= new LibraryService(GetLibraryFacade(), GetListingServices());
+            }
+        }
+
+        public static LibraryPage QueryLibrary(LibraryQuery query, bool isRePlaysWebView) => GetLibraryService().Query(query, isRePlaysWebView);
+
         static LibraryFacade GetLibraryFacade() {
             lock (listingLock) {
                 return libraryFacade ??= new LibraryFacade(new JsonJournalStore(Path.Combine(GetCfgFolder(), "library"), DiskFileOps.Instance, null, line => Logger.WriteLine(line)), GetListingServices());

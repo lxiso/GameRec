@@ -73,6 +73,7 @@ namespace RePlays.Library {
         public long Revision { get; set; }
         public List<LibraryRoot> Roots { get; set; } = new();
         public List<MediaRecord> Items { get; set; } = new();
+        public List<LibraryAlbum> Albums { get; set; } = new();
         public Dictionary<string, string> Meta { get; set; } = new();
     }
 
@@ -81,11 +82,14 @@ namespace RePlays.Library {
         public const string RemoveItem = "removeItem";
         public const string UpsertRoot = "upsertRoot";
         public const string SetMeta = "setMeta";
+        public const string UpsertAlbum = "upsertAlbum";
+        public const string RemoveAlbum = "removeAlbum";
 
         public long Seq { get; set; }
         public string Op { get; set; }
         public MediaRecord Item { get; set; }
         public LibraryRoot Root { get; set; }
+        public LibraryAlbum Album { get; set; }
         public string Id { get; set; }
         public string Key { get; set; }
         public string Value { get; set; }
@@ -93,6 +97,8 @@ namespace RePlays.Library {
         public static JournalOp Upsert(MediaRecord item) => new() { Op = UpsertItem, Item = item };
         public static JournalOp Remove(string id) => new() { Op = RemoveItem, Id = id };
         public static JournalOp ForRoot(LibraryRoot root) => new() { Op = UpsertRoot, Root = root };
+        public static JournalOp ForAlbum(LibraryAlbum album) => new() { Op = UpsertAlbum, Album = album };
+        public static JournalOp RemoveAlbumOp(string id) => new() { Op = RemoveAlbum, Id = id };
         public static JournalOp Meta(string key, string value) => new() { Op = SetMeta, Key = key, Value = value };
     }
 

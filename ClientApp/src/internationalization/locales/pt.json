@@ -250,6 +250,13 @@
     "stage2CardShort": "Curto",
     "stage2CardShortHint": "O buffer tinha menos que o pedido ({{requested}}s pedidos, {{actual}}s salvos)",
     "stage2CardTrimFailed": "Corte falhou",
-    "stage2CardTrimFailedHint": "O clipe não pôde ser cortado na duração certa: este é o replay inteiro"
+    "stage2CardTrimFailedHint": "O clipe não pôde ser cortado na duração certa: este é o replay inteiro",
+    "librarySearchLabel": "Buscar na biblioteca",
+    "librarySearchPlaceholder": "Buscar título, jogo, tag (tag:x game:\"y\" kind:clip is:fav)",
+    "libraryFavoritesOnly": "Somente favoritos",
+    "libraryClearFilters": "Limpar filtros",
+    "libraryTimeline": "Linha do tempo",
+    "libraryNoResults": "Nenhum resultado para \"{{text}}\"",
+    "libraryNoResultsFilters": "Nada corresponde aos filtros"
   }
 }
