@@ -23,6 +23,8 @@ namespace RePlays.Library {
         public int Restored { get; set; }
         public int Unchanged { get; set; }
         public int SidecarIssues { get; set; }
+        // known items that were not seen, in a folder that could not be read to the end: left as they were
+        public int Uncertain { get; set; }
         public bool RootOffline { get; set; }
         public bool AlreadyDone { get; set; }
     }
@@ -61,24 +63,24 @@ namespace RePlays.Library {
         // does nothing; interrupted (cancelled between two batches, a crash) it picks up where it was, since a file that
         // is in the index is not looked at again
         public static ReconcileResult V0ToV1(JsonJournalStore store, string rootPath, DateTime nowUtc, TimeZoneInfo local, IFileOps fs = null,
-            Action<string> log = null, CancellationToken cancel = default, Action<int> onBatch = null) {
+            Action<string> log = null, CancellationToken cancel = default, Action<int> onBatch = null, ScanSeams seams = null) {
             if (store.MetaValue(MigrationKey) == MigrationDone) return new ReconcileResult { AlreadyDone = true };
-            var result = Reconcile(store, MainRootId, RootKind.Library, rootPath, nowUtc, local, fs, log, cancel, onBatch);
+            var result = Reconcile(store, MainRootId, RootKind.Library, rootPath, nowUtc, local, fs, log, cancel, onBatch, seams);
             if (!result.RootOffline) store.Apply(JournalOp.Meta(MigrationKey, MigrationDone));
             return result;
         }
 
         public static ReconcileResult Reconcile(JsonJournalStore store, string rootId, RootKind rootKind, string rootPath, DateTime nowUtc, TimeZoneInfo local,
-            IFileOps fs = null, Action<string> log = null, CancellationToken cancel = default, Action<int> onBatch = null) {
+            IFileOps fs = null, Action<string> log = null, CancellationToken cancel = default, Action<int> onBatch = null, ScanSeams seams = null) {
             fs ??= DiskFileOps.Instance;
             var result = new ReconcileResult();
             var root = store.FindRoot(rootId) ?? new LibraryRoot { Id = rootId, Kind = rootKind };
 
-            if (!LibraryScanner.TryScan(rootPath, out var scanned, log)) {
+            if (!LibraryScanner.TryScan(rootPath, out var scan, log, seams)) {
                 // the folder is not there (a drive that is not connected): nothing in it is gone, so nothing is marked
                 result.RootOffline = true;
                 if (root.State != RootState.Offline) {
-                    root = Copy(root);
+                    root = root.Clone();
                     root.State = RootState.Offline;
                     store.Apply(JournalOp.ForRoot(root));
                 }
@@ -104,7 +106,7 @@ namespace RePlays.Library {
                 cancel.ThrowIfCancellationRequested();
             }
 
-            foreach (var entry in scanned) {
+            foreach (var entry in scan.Entries) {
                 seen.Add(entry.Rel);
                 if (known.TryGetValue(entry.Rel, out var existing)) {
                     bool same = existing.SizeBytes == entry.Size && existing.MtimeUtc == entry.MtimeUtc;
@@ -138,6 +140,11 @@ namespace RePlays.Library {
 
             foreach (var item in known.Values) {
                 if (seen.Contains(item.Rel) || item.State == ItemState.Missing) continue;
+                // not seen where the scan could not see: that is not the same as gone
+                if (!scan.CoversPath(item.Rel)) {
+                    result.Uncertain++;
+                    continue;
+                }
                 var gone = item.Clone();
                 gone.State = ItemState.Missing;
                 gone.StateSinceUtc = nowUtc;
@@ -146,9 +153,9 @@ namespace RePlays.Library {
                 if (pending.Count >= BatchSize) Flush();
             }
 
-            root = Copy(root);
+            root = root.Clone();
             root.State = RootState.Online;
-            root.LastScanUtc = nowUtc;
+            if (scan.Complete) root.LastScanUtc = nowUtc;
             pending.Add(JournalOp.ForRoot(root));
             Flush();
             return result;
@@ -187,7 +194,5 @@ namespace RePlays.Library {
                 SidecarIssue = issue ? "invalid" : null,
             };
         }
-
-        static LibraryRoot Copy(LibraryRoot root) => new() { Id = root.Id, Kind = root.Kind, State = root.State, LastScanUtc = root.LastScanUtc };
     }
 }

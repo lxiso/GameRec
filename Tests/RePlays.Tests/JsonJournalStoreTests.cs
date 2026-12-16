@@ -48,7 +48,7 @@ namespace RePlays.Tests {
             Assert.Equal(["b"], again.Items.Select(i => i.Id).ToArray());
             Assert.Equal(2, again.Find("b").SizeBytes);
             Assert.Equal("v", again.MetaValue("k"));
-            Assert.Equal(4, again.State.Revision);
+            Assert.Equal(4, again.Revision);
             Assert.Equal(4, again.Report.JournalOpsApplied);
         }
 
@@ -125,7 +125,8 @@ namespace RePlays.Tests {
 
             var again = New();
             Assert.True(again.Report.RecoveredFromBackup);
-            Assert.False(again.Report.NeedsRebuild);
+            // the backup is the snapshot before the last one: whatever came after it is read back from the disk
+            Assert.True(again.Report.NeedsRebuild);
             Assert.Equal(["a"], again.Items.Select(i => i.Id).ToArray());
             Assert.NotNull(again.Report.CorruptSnapshotKeptAs);
             Assert.Equal(damaged, File.ReadAllBytes(again.Report.CorruptSnapshotKeptAs));
@@ -237,7 +238,7 @@ namespace RePlays.Tests {
             Directory.CreateDirectory(Journal);
             Assert.ThrowsAny<Exception>(() => store.Apply(JournalOp.Upsert(Item("b", "G/b-ses.mp4"))));
             Assert.Null(store.Find("b"));
-            Assert.Equal(1, store.State.Revision);
+            Assert.Equal(1, store.Revision);
         }
 
         [Fact]

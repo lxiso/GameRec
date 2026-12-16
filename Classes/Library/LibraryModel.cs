@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -13,6 +14,19 @@ namespace RePlays.Library {
         public RootKind Kind { get; set; }
         public RootState State { get; set; } = RootState.Online;
         public DateTime? LastScanUtc { get; set; }
+
+        public LibraryRoot Clone() => (LibraryRoot)MemberwiseClone();
+    }
+
+    public static class Availability {
+        // what an item is, seen from the interface: an item whose root is offline is offline whatever the item itself says
+        // (the item is not rewritten when the volume goes: one line for the root instead of one for each item), and
+        // it is not available for anything that acts on the file, the cleanup included
+        public static ItemState Effective(MediaRecord item, IEnumerable<LibraryRoot> roots) {
+            if (item.State != ItemState.Ok) return item.State;
+            var root = roots.FirstOrDefault(r => r.Id == item.RootId);
+            return root == null || root.State == RootState.Offline ? ItemState.Offline : ItemState.Ok;
+        }
     }
 
     // what the library knows about one file. Identified by Id, never by path: Rel is where it is now

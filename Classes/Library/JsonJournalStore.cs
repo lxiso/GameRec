@@ -12,15 +12,23 @@ namespace RePlays.Library {
         // the snapshot could not be read: where it was kept, and what the state was rebuilt from
         public string CorruptSnapshotKeptAs { get; set; }
         public bool RecoveredFromBackup { get; set; }
-        // nothing could be read and the state is empty: the caller rebuilds it from the disk
+        // what the state may be missing: the caller brings it back in line with the disk (a reconcile) and compacts
         public bool NeedsRebuild { get; set; }
         public int JournalOpsApplied { get; set; }
         public int JournalLinesDiscarded { get; set; }
+        // the last line was cut short (a power failure while writing): that operation was never acknowledged
+        public bool JournalTailCut { get; set; }
+        // a line in the middle could not be read, or operations are missing between two that were
+        public bool JournalDamaged { get; set; }
+        public bool JournalSequenceGap { get; set; }
+        // the journal as it was found, kept before anything was dropped from it
+        public string JournalKeptAs { get; set; }
     }
 
     // the library's own state: a snapshot and, after it, a journal with one operation per line. The snapshot is written
-    // whole (atomically) and the one before it is kept; the journal is appended and flushed. A line cut short by a power
-    // failure is dropped; a snapshot that cannot be read is kept aside, never deleted
+    // whole (atomically) and the one before it is kept; the journal is appended and flushed. What cannot be read is kept
+    // aside under another name before it is dropped from the live file, never deleted. What the store holds is not
+    // handed out: reads give copies, and the only way to change it is Apply, which writes the journal first
     public sealed class JsonJournalStore {
         public const string SnapshotName = "library.json";
         public const string BackupName = "library.json.bak";
@@ -33,10 +41,12 @@ namespace RePlays.Library {
         readonly Func<DateTime> clock;
         readonly Action<string> log;
         readonly object gate = new();
+        LibraryState state = new();
         Dictionary<string, MediaRecord> items = new();
         int journalLines;
+        // the live journal does not end on a line break (it could not be rewritten): the next write starts one
+        bool needsLeadingNewline;
 
-        public LibraryState State { get; private set; } = new();
         public StoreLoadReport Report { get; private set; } = new();
 
         public JsonJournalStore(string directory, IFileOps fs = null, Func<DateTime> clock = null, Action<string> log = null) {
@@ -50,22 +60,47 @@ namespace RePlays.Library {
         string BackupPath => Path.Combine(directory, BackupName);
         string JournalPath => Path.Combine(directory, JournalName);
 
-        public IReadOnlyCollection<MediaRecord> Items {
+        public long Revision {
             get {
-                lock (gate) return items.Values.ToList();
+                lock (gate) return state.Revision;
+            }
+        }
+
+        public int SchemaVersion {
+            get {
+                lock (gate) return state.SchemaVersion;
+            }
+        }
+
+        // copies: changing one changes nothing in the store
+        public IReadOnlyList<MediaRecord> Items {
+            get {
+                lock (gate) return items.Values.Select(i => i.Clone()).ToList();
+            }
+        }
+
+        public IReadOnlyList<LibraryRoot> Roots {
+            get {
+                lock (gate) return state.Roots.Select(r => r.Clone()).ToList();
+            }
+        }
+
+        public int Count {
+            get {
+                lock (gate) return items.Count;
             }
         }
 
         public MediaRecord Find(string id) {
-            lock (gate) return items.TryGetValue(id, out var item) ? item : null;
+            lock (gate) return items.TryGetValue(id, out var item) ? item.Clone() : null;
         }
 
         public string MetaValue(string key) {
-            lock (gate) return State.Meta.TryGetValue(key, out var value) ? value : null;
+            lock (gate) return state.Meta.TryGetValue(key, out var value) ? value : null;
         }
 
         public LibraryRoot FindRoot(string id) {
-            lock (gate) return State.Roots.FirstOrDefault(r => r.Id == id);
+            lock (gate) return state.Roots.FirstOrDefault(r => r.Id == id)?.Clone();
         }
 
         public StoreLoadReport Load() {
@@ -79,6 +114,7 @@ namespace RePlays.Library {
                     if (fs.Exists(BackupPath)) {
                         loaded = TryReadSnapshot(BackupPath, out _);
                         report.RecoveredFromBackup = loaded != null;
+                        report.NeedsRebuild = true;
                     }
                 }
                 else if (loaded == null) {
@@ -89,6 +125,7 @@ namespace RePlays.Library {
                     log?.Invoke($"The library snapshot could not be read ({(unreadable ? "unreadable" : "invalid")}), it was kept as {aside}");
                     loaded = TryReadSnapshot(BackupPath, out _);
                     report.RecoveredFromBackup = loaded != null;
+                    report.NeedsRebuild = true;
                 }
                 if (loaded == null) {
                     loaded = new LibraryState();
@@ -96,8 +133,8 @@ namespace RePlays.Library {
                     report.NeedsRebuild = !report.SnapshotMissing;
                 }
 
-                State = loaded;
-                items = State.Items.Where(i => !string.IsNullOrEmpty(i.Id)).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.Last());
+                state = loaded;
+                items = state.Items.Where(i => !string.IsNullOrEmpty(i.Id)).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.Last());
                 ReplayJournal(report);
                 Report = report;
                 if (journalLines > CompactAtLines || JournalSize() > CompactAtBytes) Compact();
@@ -113,8 +150,10 @@ namespace RePlays.Library {
             lock (gate) {
                 var text = new StringBuilder();
                 var accepted = new List<JournalOp>();
-                long revision = State.Revision;
-                foreach (var op in ops) {
+                long revision = state.Revision;
+                foreach (var source in ops) {
+                    // the store keeps its own copy: what the caller does with its object afterwards changes nothing here
+                    var op = CopyOf(source);
                     op.Seq = ++revision;
                     text.Append(JsonSerializer.Serialize(op, LibraryJson.Options)).Append('\n');
                     accepted.Add(op);
@@ -124,15 +163,26 @@ namespace RePlays.Library {
                 // written before it is applied: what the state holds is always in the journal, and when the write fails
                 // the state is as it was
                 using (var stream = new FileStream(JournalPath, FileMode.Append, FileAccess.Write, FileShare.Read)) {
-                    byte[] bytes = new UTF8Encoding(false).GetBytes(text.ToString());
+                    byte[] bytes = new UTF8Encoding(false).GetBytes((needsLeadingNewline ? "\n" : "") + text);
                     stream.Write(bytes, 0, bytes.Length);
                     stream.Flush(true);
                 }
-                State.Revision = revision;
+                needsLeadingNewline = false;
+                state.Revision = revision;
                 journalLines += accepted.Count;
-                foreach (var op in accepted) Apply(op, State);
+                foreach (var op in accepted) Apply(op, state);
             }
         }
+
+        static JournalOp CopyOf(JournalOp op) => new() {
+            Seq = op.Seq,
+            Op = op.Op,
+            Id = op.Id,
+            Key = op.Key,
+            Value = op.Value,
+            Item = op.Item?.Clone(),
+            Root = op.Root?.Clone(),
+        };
 
         // writes the state as the new snapshot (keeping the one it replaces as the backup) and empties the journal. When
         // the snapshot cannot be written the journal stays: nothing is lost
@@ -147,11 +197,12 @@ namespace RePlays.Library {
                         log?.Invoke($"Could not keep the previous library snapshot as a backup: {e.Message}");
                     }
                 }
-                State.Items = items.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
-                string json = JsonSerializer.Serialize(State, LibraryJson.Options);
+                state.Items = items.Values.OrderBy(i => i.Id, StringComparer.Ordinal).ToList();
+                string json = JsonSerializer.Serialize(state, LibraryJson.Options);
                 if (!SettingsFiles.WriteAtomic(fs, SnapshotPath, json, line => log?.Invoke(line))) return false;
                 try {
                     if (fs.Exists(JournalPath)) fs.Delete(JournalPath);
+                    needsLeadingNewline = false;
                 }
                 catch (Exception e) {
                     // harmless: the operations in it are already in the snapshot and are skipped by their numbers
@@ -166,12 +217,12 @@ namespace RePlays.Library {
             unreadable = false;
             if (!fs.Exists(path)) return null;
             try {
-                var state = JsonSerializer.Deserialize<LibraryState>(fs.ReadAllText(path), LibraryJson.Options);
-                if (state == null) return null;
-                state.Items ??= new List<MediaRecord>();
-                state.Roots ??= new List<LibraryRoot>();
-                state.Meta ??= new Dictionary<string, string>();
-                return state;
+                var read = JsonSerializer.Deserialize<LibraryState>(fs.ReadAllText(path), LibraryJson.Options);
+                if (read == null) return null;
+                read.Items ??= new List<MediaRecord>();
+                read.Roots ??= new List<LibraryRoot>();
+                read.Meta ??= new Dictionary<string, string>();
+                return read;
             }
             catch (Exception e) {
                 unreadable = e is IOException or UnauthorizedAccessException;
@@ -181,6 +232,7 @@ namespace RePlays.Library {
 
         void ReplayJournal(StoreLoadReport report) {
             journalLines = 0;
+            needsLeadingNewline = false;
             if (!fs.Exists(JournalPath)) return;
             string text;
             try {
@@ -188,11 +240,15 @@ namespace RePlays.Library {
             }
             catch (Exception e) {
                 log?.Invoke($"Could not read the library journal: {e.Message}");
+                report.JournalDamaged = true;
+                report.NeedsRebuild = true;
                 return;
             }
             bool endsWithNewline = text.EndsWith('\n');
             string[] lines = text.Split('\n');
+            int lastContent = Array.FindLastIndex(lines, l => l.TrimEnd('\r').Length > 0);
             var good = new List<string>();
+            long expected = state.Revision + 1;
             for (int i = 0; i < lines.Length; i++) {
                 string line = lines[i].TrimEnd('\r');
                 if (line.Length == 0) continue;
@@ -201,27 +257,58 @@ namespace RePlays.Library {
                     op = JsonSerializer.Deserialize<JournalOp>(line, LibraryJson.Options);
                 }
                 catch (JsonException) {
-                    // a line cut short by a power failure (the last one), or damaged
+                    // cut short, or damaged
                 }
                 if (op == null || string.IsNullOrEmpty(op.Op)) {
                     report.JournalLinesDiscarded++;
+                    if (i == lastContent && !endsWithNewline) report.JournalTailCut = true;
+                    else report.JournalDamaged = true;
                     continue;
                 }
                 good.Add(line);
-                if (op.Seq <= State.Revision) continue; // already in the snapshot
-                Apply(op, State);
-                State.Revision = op.Seq;
+                if (op.Seq <= state.Revision) continue; // already in the snapshot
+                // numbers that are not consecutive mean an operation is missing in between
+                if (op.Seq != expected) report.JournalSequenceGap = true;
+                expected = op.Seq + 1;
+                Apply(op, state);
+                state.Revision = op.Seq;
                 report.JournalOpsApplied++;
             }
             journalLines = good.Count;
-            if (report.JournalLinesDiscarded > 0 || !endsWithNewline) {
-                log?.Invoke($"The library journal had {report.JournalLinesDiscarded} line(s) that could not be read, they were dropped");
-                // what is kept is written back whole, so that the next operation does not start in the middle of a line
-                SettingsFiles.WriteAtomic(fs, JournalPath, good.Count == 0 ? "" : string.Join("\n", good) + "\n", l => log?.Invoke(l));
+            if (report.JournalDamaged || report.JournalSequenceGap) report.NeedsRebuild = true;
+            if (report.JournalLinesDiscarded == 0 && endsWithNewline) return;
+
+            log?.Invoke($"The library journal had {report.JournalLinesDiscarded} line(s) that could not be read");
+            // the journal as it was is kept before the live one is rewritten without those lines. When it cannot be
+            // kept the live one is left as it is (the damage stays in it until the next compaction) and the next
+            // operation starts on a new line
+            string keptAs = KeepJournal();
+            if (keptAs == null) {
+                needsLeadingNewline = !endsWithNewline;
+                return;
             }
+            report.JournalKeptAs = keptAs;
+            if (!SettingsFiles.WriteAtomic(fs, JournalPath, good.Count == 0 ? "" : string.Join("\n", good) + "\n", l => log?.Invoke(l))) needsLeadingNewline = !endsWithNewline;
         }
 
-        void Apply(JournalOp op, LibraryState state) {
+        string KeepJournal() {
+            string baseName = SettingsMigration.CorruptFileName(JournalPath, clock());
+            for (int i = 0; i < 100; i++) {
+                string aside = baseName + (i == 0 ? "" : "." + i);
+                if (fs.Exists(aside)) continue;
+                try {
+                    fs.Copy(JournalPath, aside, overwrite: false);
+                    return aside;
+                }
+                catch (Exception e) {
+                    log?.Invoke($"Could not keep the library journal as {aside}: {e.Message}");
+                    return null;
+                }
+            }
+            return null;
+        }
+
+        void Apply(JournalOp op, LibraryState target) {
             switch (op.Op) {
                 case JournalOp.UpsertItem:
                     if (op.Item != null && !string.IsNullOrEmpty(op.Item.Id)) items[op.Item.Id] = op.Item;
@@ -231,12 +318,12 @@ namespace RePlays.Library {
                     break;
                 case JournalOp.UpsertRoot:
                     if (op.Root != null) {
-                        state.Roots.RemoveAll(r => r.Id == op.Root.Id);
-                        state.Roots.Add(op.Root);
+                        target.Roots.RemoveAll(r => r.Id == op.Root.Id);
+                        target.Roots.Add(op.Root);
                     }
                     break;
                 case JournalOp.SetMeta:
-                    if (op.Key != null) state.Meta[op.Key] = op.Value;
+                    if (op.Key != null) target.Meta[op.Key] = op.Value;
                     break;
             }
         }
