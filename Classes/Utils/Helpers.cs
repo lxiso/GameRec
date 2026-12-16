@@ -1,3 +1,5 @@
+using RePlays.Capture;
+using RePlays.Library;
 using RePlays.Recorders;
 using RePlays.Services;
 using System;
@@ -67,12 +69,26 @@ namespace RePlays.Utils {
         public static string GetRePlaysURI() {
 #if DEBUG 
             if (GetProgramArgs().Any("--use-build-ui".Contains)) {
-                return "file://" + GetSolutionPath() + "/ClientApp/build/index.html";
+                return "file://" + GetSolutionPath() + "/ClientApp/build/index.html" + WebSocketTokenQuery();
             }
-            return "http://localhost:3000/#/";
+            return "http://localhost:3000/" + WebSocketTokenQuery() + "#/";
 #else
-            return "file://" + GetStartupPath() + "/ClientApp/build/index.html";
+            return "file://" + GetStartupPath() + "/ClientApp/build/index.html" + WebSocketTokenQuery();
 #endif
+        }
+
+        // the interface that talks through the local web socket gets the token of the run in the address it is loaded
+        // from, and keeps it in memory. The Windows release talks through the native messages and has no use for it
+        static string WebSocketTokenQuery() {
+#if WINDOWS && !DEBUG
+            return "";
+#else
+            return "?t=" + RePlays.Classes.Utils.WebServer.Token;
+#endif
+        }
+
+        static void AddArguments(ProcessStartInfo startInfo, IEnumerable<string> arguments) {
+            foreach (string argument in arguments) startInfo.ArgumentList.Add(argument);
         }
 
         public static string GetPlaysLtcFolder() {
@@ -348,11 +364,11 @@ namespace RePlays.Utils {
                         game = shotGame,
                         thumbnail = Path.GetFileName(shotThumb),
 #if DEBUG && WINDOWS
-                        folder = "http://localhost:3001/",
+                        folder = RePlays.Classes.Utils.WebServer.MediaBaseUrl,
 #else
                         folder = isRePlaysWebView
                             ? "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file.FullName), "..")).Replace("\\", "/")
-                            : "http://localhost:3001/",
+                            : RePlays.Classes.Utils.WebServer.MediaBaseUrl,
 #endif
                     };
                     videoList.screenshots.Add(shot);
@@ -372,12 +388,12 @@ namespace RePlays.Utils {
                 };
 
 #if DEBUG && WINDOWS
-                video.folder = "http://localhost:3001/"; // if not using web server: https://videos.replays.app/
+                video.folder = RePlays.Classes.Utils.WebServer.MediaBaseUrl;
 #else
                 if (isRePlaysWebView)
                     video.folder = "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file.FullName), "..")).Replace("\\", "/");
                 else
-                    video.folder = "http://localhost:3001/";
+                    video.folder = RePlays.Classes.Utils.WebServer.MediaBaseUrl;
 #endif
 
                 if (!videoList.games.Contains(video.game)) videoList.games.Add(video.game);
@@ -415,8 +431,8 @@ namespace RePlays.Utils {
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-                Arguments = string.Format("-i \"{0}\" -show_entries format=duration -v quiet -of csv=\"p = 0\"", videoPath),
             };
+            AddArguments(startInfo, FfmpegArgs.Duration(videoPath));
 
             var process = new Process {
                 StartInfo = startInfo
@@ -432,7 +448,7 @@ namespace RePlays.Utils {
             catch (Exception e) {
                 // if exception happens, usually means video is not valid?
                 Logger.WriteLine($"Issue retrieving duration of video? exception: '{e.Message}'");
-                Logger.WriteLine($"arguments: {startInfo.Arguments}");
+                Logger.WriteLine($"arguments: {string.Join(' ', startInfo.ArgumentList)}");
                 Logger.WriteLine($"reason: {stdout + stderr}");
                 duration = 0;
             }
@@ -449,8 +465,8 @@ namespace RePlays.Utils {
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-                Arguments = string.Format("-i \"{0}\" -select_streams v:0 -show_entries stream=avg_frame_rate -v quiet -of csv=\"p = 0\"", videoPath),
             };
+            AddArguments(startInfo, FfmpegArgs.Fps(videoPath));
 
             var process = new Process {
                 StartInfo = startInfo
@@ -469,7 +485,7 @@ namespace RePlays.Utils {
             }
             catch (Exception e) {
                 Logger.WriteLine($"Issue retrieving fps of video? exception: '{e.Message}'");
-                Logger.WriteLine($"arguments: {startInfo.Arguments}");
+                Logger.WriteLine($"arguments: {string.Join(' ', startInfo.ArgumentList)}");
                 Logger.WriteLine($"reason: {stdout + stderr}");
                 fps = 0;
             }
@@ -506,9 +522,8 @@ namespace RePlays.Utils {
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffmpeg"),
-                Arguments = string.Format("-ss {0} -y -i \"{1}\" -vframes 1 -s 1024x576 \"{2}\"",
-                    (duration / 2).ToString(CultureInfo.InvariantCulture), videoPath, thumbnailPath),
             };
+            AddArguments(startInfo, FfmpegArgs.Thumbnail(videoPath, duration / 2, thumbnailPath));
 
             var process = new Process {
                 StartInfo = startInfo
@@ -517,7 +532,7 @@ namespace RePlays.Utils {
             var details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
 
             if (!File.Exists(thumbnailPath)) {
-                Logger.WriteLine(startInfo.Arguments);
+                Logger.WriteLine(string.Join(' ', startInfo.ArgumentList));
                 Logger.WriteLine($"Failed to create thumbnail {thumbnailPath}, details: {details}");
             }
             else Logger.WriteLine($"Created new thumbnail: {thumbnailPath}");
@@ -530,24 +545,32 @@ namespace RePlays.Utils {
 
         private static readonly object _metafileLock = new();
 
+        static bool IsValidSidecar(string text) {
+            try {
+                return JsonSerializer.Deserialize<VideoMetadata>(text) != null;
+            }
+            catch (Exception) {
+                return false;
+            }
+        }
+
+        // every write of a .metadata goes through here: whole or not at all, and a sidecar that cannot be read is
+        // copied to .metadata.corrupt before it is replaced (and not replaced when the copy fails)
+        static bool WriteSidecar(string metadataPath, VideoMetadata metadata) {
+            return SidecarFiles.Write(DiskFileOps.Instance, metadataPath, JsonSerializer.Serialize(metadata), IsValidSidecar, line => Logger.WriteLine(line));
+        }
+
         public static VideoMetadata GetMetadata(string videoPath) {
             lock (_metafileLock) {
                 string thumbsDir = Path.Combine(Path.GetDirectoryName(videoPath), ".thumbs/");
                 string metadataPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(videoPath) + ".metadata");
 
-                if (File.Exists(metadataPath)) {
-                    try {
-                        var metadata = JsonSerializer.Deserialize<VideoMetadata>(File.ReadAllText(metadataPath));
-                        metadata.filePath = metadataPath;
-                        return metadata;
-                    }
-                    catch (Exception ex) {
-                        Logger.WriteLine($"Error deserializing video metadata for '{Path.GetFileName(videoPath)}': {ex.Message}");
-                        File.Delete(metadataPath);
-                        return null;
-                    }
-                }
-                return null;
+                // a sidecar that cannot be read is never deleted: it may be all that is left of what the user wrote, and
+                // whatever has to replace it keeps its bytes first (see WriteSidecar)
+                var metadata = SidecarFiles.Read(DiskFileOps.Instance, metadataPath, text => JsonSerializer.Deserialize<VideoMetadata>(text),
+                    line => Logger.WriteLine($"Video metadata of '{Path.GetFileName(videoPath)}': {line}"));
+                if (metadata != null) metadata.filePath = metadataPath;
+                return metadata;
             }
         }
 
@@ -574,7 +597,7 @@ namespace RePlays.Utils {
                         if (probedDuration != metadata.duration || probedFps != metadata.fps) {
                             metadata.duration = probedDuration;
                             metadata.fps = probedFps;
-                            File.WriteAllText(metadataPath, JsonSerializer.Serialize(metadata));
+                            WriteSidecar(metadataPath, metadata);
                         }
                     }
                     return metadata;
@@ -589,7 +612,7 @@ namespace RePlays.Utils {
                 metadata.filePath = metadataPath;
 
                 Logger.WriteLine($"Created video metadata for '{Path.GetFileName(videoPath)}'");
-                File.WriteAllText(metadataPath, JsonSerializer.Serialize(metadata));
+                WriteSidecar(metadataPath, metadata);
                 return metadata;
             }
         }
@@ -618,7 +641,7 @@ namespace RePlays.Utils {
                         takenAt = File.GetCreationTime(imagePath),
                     },
                 };
-                File.WriteAllText(metadataPath, JsonSerializer.Serialize(metadata));
+                WriteSidecar(metadataPath, metadata);
                 return metadata;
             }
         }
@@ -627,7 +650,7 @@ namespace RePlays.Utils {
             lock (_metafileLock) {
                 var metadata = GetOrCreateScreenshotMetadata(imagePath);
                 metadata.screenshot = info;
-                File.WriteAllText(metadata.filePath, JsonSerializer.Serialize(metadata));
+                WriteSidecar(metadata.filePath, metadata);
             }
         }
 
@@ -657,26 +680,24 @@ namespace RePlays.Utils {
             lock (_metafileLock) {
                 var metadata = GetOrCreateMetadata(videoPath);
                 update(metadata);
-                File.WriteAllText(metadata.filePath, JsonSerializer.Serialize(metadata));
+                WriteSidecar(metadata.filePath, metadata);
                 return metadata;
             }
         }
 
+        // a video and its thumbnail and metadata. Only what is inside the recording folder, with no link on the way
+        // to it, is deleted: anything else throws a MediaPathException and nothing is touched
         public static void DeleteVideo(string filePath) {
-            var metaPath = Path.Join(Path.GetDirectoryName(filePath), ".thumbs/");
-            string[] metaFileExtensions = new string[] { ".png", ".jpg", ".webp", ".metadata" };
-            IEnumerable<string> metaFilesToDelete = metaFileExtensions.SelectMany(ext => Directory.GetFiles(metaPath, Path.GetFileNameWithoutExtension(filePath) + ext));
+            DeleteVideo(MediaPathGuard.ResolveFull(GetPlaysFolder(), filePath));
+        }
 
-            Logger.WriteLine($"Deleting file: {filePath}");
-            File.Delete(filePath);
-            foreach (string metaFile in metaFilesToDelete) {
-                Logger.WriteLine($"Deleting file: {metaFile}");
-                File.Delete(metaFile);
-            }
+        public static void DeleteVideo(GuardedPath media) {
+            MediaDeleter.Delete(media, DiskFileOps.Instance, line => Logger.WriteLine(line));
         }
 
         public static string CreateClip(string game, string videoPath, ClipSegment[] clipSegments, int index = 0, int progress = 0, string uuid = null) {
-            string inputFile = Path.Join(GetPlaysFolder(), videoPath).Replace("\\", "/");
+            // the interface says which video, the path it sends is not trusted
+            string inputFile = MediaPathGuard.ResolveOrThrow(GetPlaysFolder(), videoPath.Replace('\\', '/')).FullPath.Replace("\\", "/");
             string outputFile = Path.Combine(Path.GetDirectoryName(inputFile), DateTime.Now.ToString("yyyy_MM_dd_HH_mm_ss") + "-clp.mp4");
 
             var startInfo = new ProcessStartInfo {
@@ -712,25 +733,12 @@ namespace RePlays.Utils {
             }
 
             if (clipSegments.Length > 1 && index == clipSegments.Length) {
-                startInfo.Arguments =
-                "-v warning -hide_banner -stats " +
-                "-f concat -safe 0 " +
-                $"-i \"{Path.Join(GetTempFolder(), "list.txt").Replace("\\", "/")}\" " +
-                $"{codecArgs} " +
-                $"\"{outputFile}\"";
-                Logger.WriteLine(startInfo.Arguments);
+                AddArguments(startInfo, FfmpegArgs.ConcatClips(Path.Join(GetTempFolder(), "list.txt").Replace("\\", "/"), codecArgs, outputFile));
             }
             else {
-                startInfo.Arguments =
-                "-v warning -hide_banner -stats " +
-                "-ss " + clipSegments[index].start.ToString(CultureInfo.InvariantCulture) + " " +
-                "-i \"" + inputFile + "\" " +
-                "-t " + clipSegments[index].duration.ToString(CultureInfo.InvariantCulture) + " " +
-                $"{codecArgs} " +
-                "-avoid_negative_ts make_zero -fflags +genpts -y " +
-                $"\"{outputFile}\"";
-                Logger.WriteLine(startInfo.Arguments);
+                AddArguments(startInfo, FfmpegArgs.CutClip(inputFile, clipSegments[index].start, clipSegments[index].duration, codecArgs, outputFile));
             }
+            Logger.WriteLine(string.Join(' ', startInfo.ArgumentList));
 
             var process = new Process {
                 StartInfo = startInfo
@@ -768,8 +776,8 @@ namespace RePlays.Utils {
                 RedirectStandardOutput = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-                Arguments = $"-v error -i \"{outputFile}\""
             };
+            AddArguments(verifyClip, FfmpegArgs.Verify(outputFile));
 
             using var verifyClipProcess = Process.Start(verifyClip);
             string output = verifyClipProcess.StandardOutput.ReadToEnd();

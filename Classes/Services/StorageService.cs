@@ -38,7 +38,7 @@ namespace RePlays.Services {
 
                 string filePath = Path.Join(SettingsService.Settings.storageSettings.videoSaveDir.Replace("\\", "/"), session.game, "/", session.fileName);
                 if (File.Exists(filePath)) {
-                    DeleteVideo(filePath);
+                    if (!TryDeleteSession(filePath)) continue;
                     Logger.WriteLine(filePath + " deleted due to being over spaceLimit");
                     bytesAlreadyDeleted += session.size;
                 }
@@ -53,13 +53,25 @@ namespace RePlays.Services {
                 if (maxAgeInDays < (DateTime.Now - session.date).TotalDays) {
                     string filePath = Path.Join(SettingsService.Settings.storageSettings.videoSaveDir.Replace("\\", "/"), session.game, "/", session.fileName);
                     if (File.Exists(filePath)) {
-                        DeleteVideo(filePath);
-                        Logger.WriteLine(filePath + " deleted due to being over maxAge");
+                        if (TryDeleteSession(filePath)) Logger.WriteLine(filePath + " deleted due to being over maxAge");
                     }
                 }
                 else {
                     return;
                 }
+            }
+        }
+
+        // a session that cannot be deleted (outside the recording folder, behind a link, in use) is left where it is and
+        // the cleanup goes on with the next one
+        static bool TryDeleteSession(string filePath) {
+            try {
+                DeleteVideo(filePath);
+                return true;
+            }
+            catch (Exception e) {
+                Logger.WriteLine($"Cleanup did not delete {filePath}: {e.Message}");
+                return false;
             }
         }
 

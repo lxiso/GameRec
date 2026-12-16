@@ -15,6 +15,14 @@
   <ItemGroup>
     <Compile Include="..\..\Classes\Highlights\*.cs" LinkBase="Highlights" />
     <Compile Include="..\..\Classes\Capture\*.cs" LinkBase="Capture" />
+    <!-- stage 3: the guard of the paths that come from the interface, the sidecar and ffmpeg argument rules, and the
+         gate of the local web server (the latter is the only one that needs ASP.NET, hence the framework reference) -->
+    <Compile Include="..\..\Classes\Library\*.cs" LinkBase="Library" />
+    <Compile Include="..\..\Classes\Web\*.cs" LinkBase="Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <!-- settings files as older versions wrote them, for the migration tests -->

@@ -1,4 +1,5 @@
-﻿using System;
+﻿using RePlays.Library;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
@@ -8,15 +9,24 @@ using static RePlays.Utils.Functions;
 namespace RePlays.Utils {
     public static class Compression {
         static Dictionary<int, double> fileTime = new Dictionary<int, double>();
-        public static void CompressFile(string filePath, CompressClip data) {
+        // next to the video, same extension. (it used to be the file name with ".mp4" or ".mkv" replaced, which for any
+        // other extension was the video itself)
+        public static string CompressedRelative(string relative) {
+            string extension = Path.GetExtension(relative);
+            return relative.Substring(0, relative.Length - extension.Length) + "-compressed" + extension;
+        }
+
+        public static void CompressFile(GuardedPath media, CompressClip data) {
+            var compressed = MediaPathGuard.ResolveOrThrow(media.Root, CompressedRelative(media.Relative));
+            string filePath = media.FullPath;
             ProcessStartInfo startInfo = new ProcessStartInfo {
                 FileName = Path.Join(GetFFmpegFolder(), "ffmpeg"),
-                Arguments = string.Format("-i \"{0}\" -vcodec libx264 -preset \"{1}\" \"{2}\"", filePath, data.quality, filePath.Replace(".mkv", "-compressed.mkv").Replace(".mp4", "-compressed.mp4")),
                 UseShellExecute = false,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true,
             };
+            foreach (string argument in FfmpegArgs.Compress(filePath, data.quality, compressed.FullPath)) startInfo.ArgumentList.Add(argument);
 
             Process process = new Process {
                 StartInfo = startInfo,
@@ -26,7 +36,7 @@ namespace RePlays.Utils {
             process.OutputDataReceived += (s, e) => ffmpeg_input(e.Data, process, data.game);
             process.ErrorDataReceived += (s, e) => ffmpeg_input(e.Data, process, data.game);
             process.Start();
-            process.Exited += async (sender, e) => await p_ExitedAsync(sender, e, filePath, process);
+            process.Exited += async (sender, e) => await p_ExitedAsync(sender, e, media, compressed, process);
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
@@ -54,11 +64,12 @@ namespace RePlays.Utils {
             }
         }
 
-        static async Task p_ExitedAsync(object sender, EventArgs e, string filePathOriginal, Process process) {
+        static async Task p_ExitedAsync(object sender, EventArgs e, GuardedPath original, GuardedPath compressed, Process process) {
             WebMessage.DestroyToast(process.Id.ToString());
             process.Kill();
 
-            string filePathCompressed = filePathOriginal.Replace(".mp4", "-compressed.mp4");
+            string filePathOriginal = original.FullPath;
+            string filePathCompressed = compressed.FullPath;
 
             long originalFileSize = new FileInfo(filePathOriginal).Length;
             long compressedFileSize = new FileInfo(filePathCompressed).Length;
@@ -69,8 +80,8 @@ namespace RePlays.Utils {
                 RedirectStandardOutput = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-                Arguments = $"-v error -i \"{compressedFileSize}\""
             };
+            foreach (string argument in FfmpegArgs.Verify(filePathCompressed)) startInfo.ArgumentList.Add(argument);
 
             using var verifyProcess = Process.Start(startInfo);
             string output = verifyProcess.StandardOutput.ReadToEnd();
@@ -80,13 +91,14 @@ namespace RePlays.Utils {
             if (compressedFileSize > originalFileSize || compressedFileSize == 0 || !string.IsNullOrWhiteSpace(output)) {
                 if (compressedFileSize == 0 || !string.IsNullOrWhiteSpace(output)) WebMessage.DisplayModal("Failed to compress the file", "Error", "warning");
                 if (compressedFileSize > originalFileSize) WebMessage.DisplayModal("The compressed file turned out to be larger than the original file. We will keep the original file.", "Compression size", "warning");
-                File.Delete(filePathCompressed);
+                File.Delete(compressed.Revalidate().FullPath);
                 return;
             }
 
             try {
-                File.Delete(filePathOriginal);
-                File.Move(filePathCompressed, filePathOriginal);
+                // the video is replaced by its compressed copy: checked again, a link could have appeared while it ran
+                File.Delete(original.Revalidate().FullPath);
+                File.Move(compressed.Revalidate().FullPath, filePathOriginal);
             }
             catch (Exception ex) {
                 Logger.WriteLine($"Error: {ex.Message}");

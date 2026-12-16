@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using RePlays.Utils;
+using RePlays.Web;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -18,6 +19,16 @@ namespace RePlays.Classes.Utils {
         static IWebHost server;
         static bool isRunning;
         static List<WebSocket> activeSockets = [];
+        const int Port = 3001;
+
+        // made on every run and kept in memory only. The interface gets it when it is loaded (GetRePlaysURI), the web
+        // socket and the media need it to be served (see LocalAccessGate)
+        static readonly LocalAccessGate gate = new(LocalAccessGate.NewToken(), LocalAccessGate.DefaultOrigins(Port));
+
+        public static string Token => gate.Token;
+
+        // where the video files and thumbnails are served from. The interface puts the game and the file name after it
+        public static string MediaBaseUrl => $"http://localhost:{Port}{gate.MediaRequestPath}";
 
         public static void Start() {
             if (isRunning) {
@@ -30,11 +41,15 @@ namespace RePlays.Classes.Utils {
 #endif
             if (!Path.Exists(webRootDir)) webRootDir = Functions.GetPlaysFolder();
 
-            server = WebHost.CreateDefaultBuilder(["--urls=http://localhost:3001/"])
+            server = WebHost.CreateDefaultBuilder([$"--urls=http://localhost:{Port}/"])
                 .Configure(app => {
-                    // Serve videos
+                    // nothing under /ws or /media is served to a request that does not have the token
+                    app.Use(LocalAccessGate.Middleware(gate));
+
+                    // Serve videos, under a path that holds the token
                     app.UseStaticFiles(new StaticFileOptions {
                         ServeUnknownFileTypes = true,
+                        RequestPath = gate.MediaRequestPath,
                         FileProvider = new PhysicalFileProvider(Functions.GetPlaysFolder()),
                     });
 

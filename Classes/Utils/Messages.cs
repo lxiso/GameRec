@@ -1,5 +1,6 @@
 using RePlays.Capture;
 using RePlays.Classes.Utils;
+using RePlays.Library;
 using RePlays.Recorders;
 using RePlays.Services;
 using System;
@@ -331,35 +332,47 @@ namespace RePlays.Utils {
                     break;
 #endif
                 case "ShowFolder": {
-                        var path = webMessage.data.Replace("\"", "").Replace("\\\\", "\\");
-                        Logger.WriteLine(path);
-#if WINDOWS
-                        Process.Start("explorer.exe", path.Replace('/', '\\'));
-#else
-                        Process.Start("xdg-open", path);
-#endif
+                        // a link, or one of the folders of the settings: it is not a way to start anything else
+                        var target = ExternalOpenPolicy.ClassifyFolderOrLink(ExternalOpenPolicy.ReadJsonString(webMessage.data), new[] {
+                            Settings.storageSettings.videoSaveDir,
+                            Settings.storageSettings.tempSaveDir,
+                            Settings.uploadSettings?.localFolderSettings?.dir,
+                        });
+                        if (target.Kind == OpenTargetKind.Refused) {
+                            Logger.WriteLine("ShowFolder: refused, it is neither a link nor a folder of the settings");
+                            break;
+                        }
+                        Logger.WriteLine(target.Value);
+                        OpenWithSystem(target);
                     }
                     break;
                 case "OpenLink": {
-                        Process browserProcess = new();
-                        browserProcess.StartInfo.UseShellExecute = true;
-                        browserProcess.StartInfo.FileName = webMessage.data;
-                        browserProcess.Start();
+                        var target = ExternalOpenPolicy.ClassifyLink(ExternalOpenPolicy.ReadJsonString(webMessage.data));
+                        if (target.Kind != OpenTargetKind.Url) {
+                            Logger.WriteLine("OpenLink: refused, it is not an http or https link");
+                            break;
+                        }
+                        OpenWithSystem(target);
                     }
                     break;
                 case "CompressClip": {
                         CompressClip data = JsonSerializer.Deserialize<CompressClip>(webMessage.data);
-                        string filePath = Path.Join(GetPlaysFolder(), WebUtility.UrlDecode(data.filePath.Replace('\\', '/')));
-                        CompressFile(filePath, data);
+                        if (!TryResolveMedia(data.filePath, "CompressClip", out var media)) break;
+                        CompressFile(media, data);
                     }
                     break;
                 case "ShowInFolder": {
                         ShowInFolder data = JsonSerializer.Deserialize<ShowInFolder>(webMessage.data);
-                        var filePath = Path.Join(GetPlaysFolder(), WebUtility.UrlDecode(data.filePath.Replace('\\', '/')));
+                        if (!TryResolveMedia(data.filePath, "ShowInFolder", out var media)) break;
+                        var filePath = media.FullPath;
 #if WINDOWS
+                        // a Windows name cannot hold a quote, and the guard has seen to it
                         Process.Start("explorer.exe", string.Format("/select,\"{0}\"", filePath.Replace('/', '\\')));
 #else
-                        Process.Start("dolphin", $"--select \"{filePath}\"");
+                        var dolphin = new ProcessStartInfo("dolphin");
+                        dolphin.ArgumentList.Add("--select");
+                        dolphin.ArgumentList.Add(filePath);
+                        Process.Start(dolphin);
 #endif
                     }
                     break;
@@ -385,13 +398,19 @@ namespace RePlays.Utils {
                 case "Delete": {
                         Delete data = JsonSerializer.Deserialize<Delete>(webMessage.data);
                         foreach (var filePath in data.filePaths) {
-                            var realFilePath = Path.Join(GetPlaysFolder(), WebUtility.UrlDecode(filePath.Replace("\\", "/")));
+                            if (!TryResolveMedia(filePath, "Delete", out var media)) continue;
+                            var realFilePath = media.FullPath;
                             var successfulDelete = false;
                             var failedLoops = 0;
                             while (!successfulDelete) {
                                 try {
-                                    DeleteVideo(realFilePath);
+                                    DeleteVideo(media);
                                     successfulDelete = true;
+                                }
+                                catch (MediaPathException e) {
+                                    // it changed after it was resolved (a link where there was none): not retried
+                                    Logger.WriteLine($"Delete: refused, {e.Reason}: {e.Message}");
+                                    break;
                                 }
                                 catch (Exception e) {
                                     if (failedLoops == 5) {
@@ -410,6 +429,7 @@ namespace RePlays.Utils {
                     break;
                 case "CreateClips": {
                         CreateClips data = JsonSerializer.Deserialize<CreateClips>(webMessage.data);
+                        if (!TryResolveMedia(data.videoPath, "CreateClips", out _)) break;
                         var t = await Task.Run(() => CreateClip(
                             WebUtility.UrlDecode(data.game),
                             WebUtility.UrlDecode(data.videoPath),
@@ -427,7 +447,8 @@ namespace RePlays.Utils {
                     break;
                 case "UpdateBookmarks": {
                         UpdateBookmarks data = JsonSerializer.Deserialize<UpdateBookmarks>(webMessage.data);
-                        var filePath = Path.Join(GetPlaysFolder(), WebUtility.UrlDecode(data.videoPath));
+                        if (!TryResolveMedia(data.videoPath, "UpdateBookmarks", out var media)) break;
+                        var filePath = media.FullPath;
                         if (File.Exists(filePath)) {
                             UpdateMetadata(filePath, metadata => {
                                 if (data.merge) metadata.bookmarks.AddRange(data.bookmarks ?? new List<Bookmark>());
@@ -441,7 +462,8 @@ namespace RePlays.Utils {
                     break;
                 case "UploadVideo": {
                         UploadVideo data = JsonSerializer.Deserialize<UploadVideo>(webMessage.data);
-                        var filePath = Path.Join(GetPlaysFolder(), WebUtility.UrlDecode(data.file));
+                        if (!TryResolveMedia(data.file, "UploadVideo", out var media)) break;
+                        var filePath = media.FullPath;
                         if (File.Exists(filePath)) {
                             Logger.WriteLine($"Preparing to upload {filePath} to {data.destination}");
                             UploadService.Upload(data.destination, data.title, filePath, data.game, data.makePublic);
@@ -513,6 +535,32 @@ namespace RePlays.Utils {
             }
 
             return webMessage;
+        }
+
+        // a path from the interface, as a path inside the recording folder, or not at all. The interface is not trusted
+        // to say which file: a refused path is logged and the operation does not happen
+        static bool TryResolveMedia(string fromInterface, string operation, out GuardedPath media) {
+            var rejection = MediaPathGuard.TryResolve(GetPlaysFolder(), MediaPathGuard.NormalizeFromUi(fromInterface), out media, out string detail);
+            if (rejection == PathRejection.None) return true;
+            Logger.WriteLine($"{operation}: refused a path from the interface ({rejection}: {detail}): {fromInterface}");
+            return false;
+        }
+
+        static void OpenWithSystem(OpenTarget target) {
+            var startInfo = new ProcessStartInfo();
+            if (target.Kind == OpenTargetKind.Url) {
+                startInfo.UseShellExecute = true;
+                startInfo.FileName = target.Value;
+            }
+            else {
+#if WINDOWS
+                startInfo.FileName = "explorer.exe";
+#else
+                startInfo.FileName = "xdg-open";
+#endif
+                startInfo.ArgumentList.Add(target.Value);
+            }
+            Process.Start(startInfo);
         }
 
         public static async void DisplayModal(string context, string title = "Title", string icon = "none", long progress = 0, long progressMax = 0) {
