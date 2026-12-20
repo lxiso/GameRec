@@ -52,6 +52,8 @@ export interface LibraryFilters {
   text: string;
   favoritesOnly: boolean;
   month: { year: number; month: number } | null;
+  // the view of what is not found in its folder: hidden everywhere else
+  missingOnly?: boolean;
 }
 
 export const PAGE_SIZE = 200;
@@ -88,16 +90,31 @@ export function monthRange(year: number, month: number): { from: string; to: str
 
 // has the user asked for anything the old lists cannot answer
 export function isFiltering(f: LibraryFilters): boolean {
-  return f.text.trim() !== '' || f.favoritesOnly || f.month !== null;
+  return f.text.trim() !== '' || f.favoritesOnly || f.month !== null || f.missingOnly === true;
 }
 
-export function buildQuery(f: LibraryFilters, requestId: string, offset: number, limit: number) {
+// what a query asks besides the filters of the user
+export interface QueryOptions {
+  // the states of the items wanted (ok | offline | missing | unreadable); the host's default leaves out the missing
+  states?: string[];
+  // not only the kinds of the tab
+  allKinds?: boolean;
+  // keeps the requests of two queries on the page apart (the answers go to everyone who listens)
+  idPrefix?: string;
+  // a query that is not enabled asks nothing
+  enabled?: boolean;
+}
+
+export function buildQuery(f: LibraryFilters, requestId: string, offset: number, limit: number, options: QueryOptions = {}) {
   const range = f.month ? monthRange(f.month.year, f.month.month) : null;
+  const states = f.missingOnly ? ['missing'] : options.states;
   return {
     requestId,
     text: f.text.trim() === '' ? undefined : f.text.trim(),
     games: f.game === 'All Games' ? undefined : [f.game],
-    kinds: TAB_KINDS[f.tab],
+    // what is missing is looked for in every tab: where it was is not where the user will think of looking
+    kinds: f.missingOnly || options.allKinds ? undefined : TAB_KINDS[f.tab],
+    states,
     favoritesOnly: f.favoritesOnly,
     sort: sortFor(f.sortBy),
     from: range?.from,
@@ -105,6 +122,11 @@ export function buildQuery(f: LibraryFilters, requestId: string, offset: number,
     offset,
     limit,
   };
+}
+
+// what an item says when it cannot be played now; anything else (ok, or a state this version does not know) is "there"
+export function unavailableState(state: string | undefined | null): Video['state'] {
+  return state === 'offline' || state === 'missing' || state === 'unreadable' ? state : undefined;
 }
 
 // the item as the cards have always taken it
@@ -121,10 +143,43 @@ export function itemToVideo(item: LibraryItem): Video {
     tags: item.tags,
     imported: item.origin === 'imported' ? true : undefined,
     external: item.external ? true : undefined,
+    state: unavailableState(item.state),
     mediaUrl: item.mediaUrl ?? undefined,
     thumbUrl: item.thumbUrl ?? undefined,
     metadata: item.metadata ?? { duration: item.durationSec ?? 0, fps: item.fps ?? undefined },
   };
+}
+
+// the order the user asked for, for the lists that are put together here (the host orders the ones it sends)
+export function compareVideos(sortBy: string): (a: Video, b: Video) => number {
+  const time = (v: Video) => new Date(v.date).getTime() || 0;
+  switch (sortBy) {
+    case 'Oldest':
+      return (a, b) => time(a) - time(b);
+    case 'Smallest':
+      return (a, b) => a.size - b.size;
+    case 'Largest':
+      return (a, b) => b.size - a.size;
+    default:
+      return (a, b) => time(b) - time(a);
+  }
+}
+
+// the list the application pushed (what is there) with what the library knows is not available now (offline, unreadable), in
+// the order the user chose. The same media in both is shown once, as the library says it is: its answer is the one that
+// carries the state
+export function withUnavailable(there: Video[], unavailable: Video[], sortBy: string): Video[] {
+  if (unavailable.length === 0) return there;
+  const ids = new Set(unavailable.map(selectionKey));
+  const merged = there.filter((v) => !ids.has(selectionKey(v))).concat(unavailable);
+  // a stable sort keeps the order the host gave to what it ordered the same
+  return merged.sort(compareVideos(sortBy));
+}
+
+// a notice of a change in the library is news only when it is of a revision not seen yet (the same one can come twice, and an
+// old one after a newer)
+export function isNewRevision(seen: number, revision: unknown): revision is number {
+  return typeof revision === 'number' && Number.isFinite(revision) && revision > seen;
 }
 
 // what a selection holds: the identity of the media, which does not change when it is moved or renamed, and which two roots
@@ -177,7 +232,7 @@ export interface LibraryQueryResult {
 
 // asks the host for the first page whenever the filters (or `refreshKey`: the library changed) change, and for the next
 // ones when the interface reaches the end of what it has
-export function useLibraryQuery(filters: LibraryFilters, refreshKey: unknown, limitFirst = PAGE_SIZE): LibraryQueryResult {
+export function useLibraryQuery(filters: LibraryFilters, refreshKey: unknown, limitFirst = PAGE_SIZE, options: QueryOptions = {}): LibraryQueryResult {
   const [items, setItems] = useState<LibraryItem[]>([]);
   const [total, setTotal] = useState(0);
   const [facets, setFacets] = useState<LibraryFacets | null>(null);
@@ -188,13 +243,17 @@ export function useLibraryQuery(filters: LibraryFilters, refreshKey: unknown, li
   const filtersRef = useRef(filters);
   filtersRef.current = filters;
   const lastLimit = useRef(limitFirst);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const enabled = options.enabled !== false;
+  const prefix = options.idPrefix ?? 'q';
 
   const send = useCallback((offset: number, limit: number) => {
-    const requestId = `q${++counter.current}`;
+    const requestId = `${prefix}${++counter.current}`;
     latest.current = requestId;
     setLoading(true);
-    postMessage('LibraryQuery', buildQuery(filtersRef.current, requestId, offset, limit));
-  }, []);
+    postMessage('LibraryQuery', buildQuery(filtersRef.current, requestId, offset, limit, optionsRef.current));
+  }, [prefix]);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -220,15 +279,20 @@ export function useLibraryQuery(filters: LibraryFilters, refreshKey: unknown, li
     return () => removeEventListener('message', handler);
   }, []);
 
-  const key = JSON.stringify([filters.tab, filters.game, filters.sortBy, filters.text, filters.favoritesOnly, filters.month]);
+  const key = JSON.stringify([filters.tab, filters.game, filters.sortBy, filters.text, filters.favoritesOnly, filters.month, filters.missingOnly === true, options.states]);
   useEffect(() => {
+    if (!enabled) {
+      // what was asked and not answered yet is no longer wanted
+      latest.current = '';
+      return;
+    }
     offsetRef.current = 0;
     // going from the one item that is asked for the timeline to a real page: what is there is not the answer
     if (lastLimit.current !== limitFirst) setItems([]);
     lastLimit.current = limitFirst;
     send(0, limitFirst);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, refreshKey, limitFirst]);
+  }, [key, refreshKey, limitFirst, enabled]);
 
   const loadMore = useCallback(() => {
     if (offsetRef.current === 0 && items.length === 0) return;

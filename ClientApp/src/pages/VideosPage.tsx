@@ -11,6 +11,7 @@ import {idsOf, pathsOf, useLibraryMutations} from '../helpers/libraryMutate';
 import LibraryToolbar from '../components/LibraryToolbar';
 import {LowDiskNotice, PreviewList} from '../components/StoragePanel';
 import {useLibraryStorage} from '../helpers/libraryStorage';
+import {useAutoImportNews} from '../helpers/libraryAutoImport';
 import type {ProbeStatus} from '../helpers/libraryProbe';
 import TimelineRail from '../components/TimelineRail';
 import ImportDialog from '../components/ImportDialog';
@@ -22,6 +23,8 @@ import {
   toggleKey,
   useLibraryQuery,
   selectionKey,
+  withUnavailable,
+  PAGE_SIZE,
   LibraryFilters,
 } from '../helpers/library';
 
@@ -36,7 +39,13 @@ interface Props {
   setScrollPos: Dispatch<SetStateAction<number>>;
   // what the library is still making behind the list (probes, pictures)
   probe?: ProbeStatus;
+  // the last revision of the library the application heard of: the library is asked again when it changes
+  revision?: number;
+  // shows a toast of the application (the videos the watched folders brought in while this page is open)
+  notify?: (toast: ModalData) => void;
 }
+
+export const AUTO_IMPORT_TOAST_ID = 'LibraryAutoImport';
 
 export const VideosPage: React.FC<Props> = ({
   videoType,
@@ -48,6 +57,8 @@ export const VideosPage: React.FC<Props> = ({
   scrollPos,
   setScrollPos,
   probe,
+  revision = 0,
+  notify,
 }) => {
   const {t} = useTranslation();
   // what is selected is a set of keys (game/file), not a position in a list: the list changes under the user (a new
@@ -62,20 +73,50 @@ export const VideosPage: React.FC<Props> = ({
   const [text, setText] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [month, setMonth] = useState<LibraryFilters['month']>(null);
+  const [missingOnly, setMissingOnly] = useState(false);
   const [importing, setImporting] = useState(false);
   // emptying the trash or running the cleanup changes the space the warning is about
   useEffect(() => {
     if (mutations.result || storage.lastRun) storage.refresh();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mutations.result, storage.lastRun]);
-  const filters: LibraryFilters = {tab: videoType, game, sortBy, text, favoritesOnly, month};
+  // what the watched folders bring in by themselves while this page is open is told once, as a toast of the application
+  useAutoImportNews((total) => {
+    const parts = [];
+    if (total.imported > 0) parts.push(t('rootsArrivedImported', {count: total.imported}));
+    if (total.relinked > 0) parts.push(t('rootsArrivedRelinked', {count: total.relinked}));
+    // the same id: a new total replaces the toast instead of stacking another
+    notify?.({id: AUTO_IMPORT_TOAST_ID, title: parts.join(' '), progress: 0, progressMax: 0});
+  }, notify !== undefined);
+  const filters: LibraryFilters = {tab: videoType, game, sortBy, text, favoritesOnly, month, missingOnly};
   const filtering = isFiltering(filters);
   // the lists the application pushes are shown as they come; once the user filters, the library is asked and its answer
   // is shown. The query also runs when not filtering, for the timeline
-  const library = useLibraryQuery(filters, legacyVideos, filtering ? undefined : 1);
+  // the lists and the library are asked again when the application pushes new lists or hears that the library changed
+  const refresh = useMemo(() => ({legacyVideos, revision}), [legacyVideos, revision]);
+  const library = useLibraryQuery(filters, refresh, filtering ? undefined : 1);
+  // the pushed lists hold only what is there. What the library knows is not (its folder is offline, it cannot be read) is asked
+  // apart, and shown with them, with its badge. The missing are not: they have a view of their own
+  const askUnavailable = !filtering && videoType !== 'Screenshots';
+  const unavailable = useLibraryQuery(filters, refresh, PAGE_SIZE, {states: ['offline', 'unreadable'], idPrefix: 'u', enabled: askUnavailable});
+  // how many are missing, for the toggle: counted whatever the user searches, and not while the view of them is the page
+  const missingCount = useLibraryQuery({...filters, text: '', favoritesOnly: false, month: null, missingOnly: false}, refresh, 1, {
+    states: ['missing'],
+    allKinds: true,
+    idPrefix: 'x',
+    enabled: !missingOnly,
+  });
+  const unavailableVideos = useMemo(() => (askUnavailable ? unavailable.items.map(itemToVideo) : []), [askUnavailable, unavailable.items]);
   const videos: Video[] | null = useMemo(
-    () => (filtering ? (library.loading && library.items.length === 0 ? null : library.items.map(itemToVideo)) : legacyVideos),
-    [filtering, library.loading, library.items, legacyVideos],
+    () =>
+      filtering
+        ? library.loading && library.items.length === 0
+          ? null
+          : library.items.map(itemToVideo)
+        : legacyVideos == null
+          ? legacyVideos
+          : withUnavailable(legacyVideos, unavailableVideos, sortBy),
+    [filtering, library.loading, library.items, legacyVideos, unavailableVideos, sortBy],
   );
 
   useEffect(() => {
@@ -141,14 +182,18 @@ export const VideosPage: React.FC<Props> = ({
   // and the file is not touched. The two are asked for apart, each with its own answer
   const referenceKeys = new Set((videos ?? []).filter((v) => v.external).map(selectionKey));
   const selectedReferences = (videos ?? []).filter((v) => v.external && selected.has(selectionKey(v)));
+  // what is not there now cannot be sent to the trash either (there is nothing to move): it stays selected, for what can be done
+  // with it (a favorite, a tag, taking a reference out of the library)
+  const keptKeys = new Set((videos ?? []).filter((v) => v.external || v.state).map(selectionKey));
+  const deletableCount = (videos ?? []).filter((v) => !v.external && !v.state && selected.has(selectionKey(v))).length;
 
   function onVideoDelete() {
     // by identity where the library knows the media (it goes to the trash, in the recordings folder), by name only for what
     // has no id yet
-    const files = (videos ?? []).filter((v) => !v.external);
+    const files = (videos ?? []).filter((v) => !v.external && !v.state);
     const ids = idsOf(selected, files).ids;
     const filePaths = pathsOf(selected, files);
-    setSelected((current) => new Set([...current].filter((key) => referenceKeys.has(key))));
+    setSelected((current) => new Set([...current].filter((key) => keptKeys.has(key))));
     if (ids.length > 0) mutations.mutate('trash', ids);
     if (filePaths.length > 0) postMessage('Delete', {filePaths});
   }
@@ -163,6 +208,7 @@ export const VideosPage: React.FC<Props> = ({
     setText('');
     setFavoritesOnly(false);
     setMonth(null);
+    setMissingOnly(false);
   }
 
   return (
@@ -184,7 +230,15 @@ export const VideosPage: React.FC<Props> = ({
           onFavoritesOnly={setFavoritesOnly}
           onClear={clearFilters}
           onImport={() => setImporting(true)}
+          missingOnly={missingOnly}
+          onMissingOnly={setMissingOnly}
+          missingCount={missingOnly ? (library.loading ? null : library.total) : missingCount.loading ? null : missingCount.total}
         />
+        {missingOnly && (
+          <div role='status' className='text-sm text-gray-500'>
+            {t('libraryMissingView')}
+          </div>
+        )}
         {probe && probe.pending > 0 && (
           <div role='status' className='text-sm text-gray-500'>
             {t(probe.paused ? 'libraryProbePaused' : 'libraryProbeWorking', {count: probe.pending})}
@@ -226,6 +280,7 @@ export const VideosPage: React.FC<Props> = ({
             unSelectAll={() => setSelected(new Set())}
             deleteSelected={() => onVideoDelete()}
             referenceCount={selectedReferences.length}
+            deletableCount={deletableCount}
             onRemoveReferences={() => removeReferences(selectedReferences.map((v) => v.id!).filter(Boolean))}
             onFavorite={(value) => mutations.mutate(value ? 'favorite' : 'unfavorite', idsOf(selected, videos ?? []).ids)}
             onAddTag={(tag) => mutations.mutate('tagAdd', idsOf(selected, videos ?? []).ids, {tag})}
@@ -241,7 +296,13 @@ export const VideosPage: React.FC<Props> = ({
 
       {videos != null && videos.length === 0 && filtering && (
         <div className='flex flex-col items-center justify-center h-full gap-2' role='status'>
-          <span>{text.trim() !== '' ? t('libraryNoResults', {text: text.trim()}) : t('libraryNoResultsFilters')}</span>
+          <span>
+            {text.trim() !== ''
+              ? t('libraryNoResults', {text: text.trim()})
+              : missingOnly && !favoritesOnly && month === null
+                ? t('libraryMissingNone')
+                : t('libraryNoResultsFilters')}
+          </span>
           <button type='button' className='underline' onClick={clearFilters}>
             {t('libraryClearFilters')}
           </button>
@@ -320,6 +381,7 @@ export const VideosPage: React.FC<Props> = ({
                 imported={videos[index].imported}
                 mediaUrl={videos[index].mediaUrl}
                 thumbUrl={videos[index].thumbUrl}
+                state={videos[index].state}
                 onRemoveReference={() => removeReferences(videos[index].id ? [videos[index].id!] : [])}
                 autoClip={videos[index].metadata.autoClip}
                 clipInfo={videos[index].metadata.clip}

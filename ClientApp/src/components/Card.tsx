@@ -30,6 +30,9 @@ interface Props {
   imported?: boolean;
   mediaUrl?: string;
   thumbUrl?: string;
+  // not there now (offline: its folder is not reachable; missing: the file is gone from its folder; unreadable): shown with a
+  // badge, never opened, and nothing that needs the file is offered
+  state?: 'offline' | 'missing' | 'unreadable';
   // takes a reference out of the library (the file is not touched)
   onRemoveReference?: () => void;
   autoClip?: AutoClipInfo;
@@ -57,6 +60,7 @@ export const Card: React.FC<Props> = ({
   external,
   imported,
   thumbUrl,
+  state,
   onRemoveReference,
   autoClip,
   clipInfo,
@@ -70,6 +74,7 @@ export const Card: React.FC<Props> = ({
   const deadlockHeroIcon = useDeadlockHeroIcon(game, champion);
 
   const modalCtx = useContext(ModalContext);
+  const unavailable = state !== undefined;
   // loose equality: win is null in metadata without a result, undefined when absent
   const resultText = win == null ? null : (win ? 'Win' : 'Loss');
   const resultColor = win == null ? null : `text-${win ? 'green' : 'red'}-500`;
@@ -143,7 +148,7 @@ export const Card: React.FC<Props> = ({
               role='menu'
             >
               {/* compressing writes a file next to the video: not for a file that stays where the user keeps it */}
-              {!external && (
+              {!external && !unavailable && (
                 <div
                   className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
                   onClick={() => {
@@ -153,16 +158,19 @@ export const Card: React.FC<Props> = ({
                   {t('componentsCardItem01')}
                 </div>
               )}
-              <div
-                className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
-                onClick={() => {
-                  // by identity when the library knows the video: where a reference is, the interface does not say
-                  if (id) postMessage('LibraryShowInFolder', { id });
-                  else postMessage('ShowInFolder', { filePath: `${game}/${video}` });
-                }}
-              >
-                {t('componentsCardItem02')}
-              </div>
+              {/* there is no file to show while it is not there */}
+              {!unavailable && (
+                <div
+                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  onClick={() => {
+                    // by identity when the library knows the video: where a reference is, the interface does not say
+                    if (id) postMessage('LibraryShowInFolder', { id });
+                    else postMessage('ShowInFolder', { filePath: `${game}/${video}` });
+                  }}
+                >
+                  {t('componentsCardItem02')}
+                </div>
+              )}
               {external ? (
                 // the file is not deleted from here, only the library forgets it
                 <div
@@ -172,16 +180,18 @@ export const Card: React.FC<Props> = ({
                   {t('libraryRemoveFromLibrary')}
                 </div>
               ) : (
-                <div
-                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
-                  onClick={() => {
-                    postMessage('Delete', { filePaths: [`${game}/${video}`] });
-                  }}
-                >
-                  {t('componentsCardItem03')}
-                </div>
+                !unavailable && (
+                  <div
+                    className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                    onClick={() => {
+                      postMessage('Delete', { filePaths: [`${game}/${video}`] });
+                    }}
+                  >
+                    {t('componentsCardItem03')}
+                  </div>
+                )
               )}
-              {videoType === 'Clips' && !external && (
+              {videoType === 'Clips' && !external && !unavailable && (
                 <div
                   className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
                   onClick={() => {
@@ -196,14 +206,18 @@ export const Card: React.FC<Props> = ({
         </div>
       </div>
       <Link
-        className='rounded-lg'
+        className={'rounded-lg' + (unavailable ? ' opacity-60' : '')}
+        aria-disabled={unavailable ? true : undefined}
+        data-state={state}
         to={{
           pathname: `/player/${encodeURIComponent(game)}/${encodeURIComponent(video)}/${videoType}`,
           // two files with the same name in two folders are two videos: the player finds the one that was clicked by its id
           search: id ? `?id=${encodeURIComponent(id)}` : '',
         }}
-        onClick={() => {
-          console.log(folder);
+        onClick={(e) => {
+          // a file that is not there is not opened (the player would be given an address that leads nowhere)
+          if (unavailable) e.preventDefault();
+          else console.log(folder);
         }}
       >
         <div className='relative text-white w-full rounded-t-lg object-cover overflow-hidden items-center'>
@@ -292,6 +306,14 @@ export const Card: React.FC<Props> = ({
         </div>
         <div className='bg-white dark:bg-gray-900 text-gray-800 dark:text-white w-full rounded-b-lg p-4 text-xs font-medium'>
           {game}
+          {state && (
+            <span
+              className='ml-2 py-0.5 px-2 rounded-full border border-yellow-600 text-yellow-600 font-normal'
+              title={t(`libraryState_${state}_hint`)}
+            >
+              {t(`libraryState_${state}`)}
+            </span>
+          )}
           {imported && (
             <span
               className='ml-2 py-0.5 px-2 rounded-full border border-gray-500 font-normal'

@@ -10,11 +10,17 @@ interface Props {
   onClear: () => void;
   // opens the import dialog
   onImport?: () => void;
+  // the view of what is missing (files the library has but did not find in their folders): off by default, it is not in the list.
+  // Without the handler the toggle is not shown
+  missingOnly?: boolean;
+  onMissingOnly?: (value: boolean) => void;
+  // how many are missing, when known
+  missingCount?: number | null;
   debounceMs?: number;
 }
 
 // the search box and the filters of the library. What is typed is sent after a pause, not on every key
-export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering, onText, onFavoritesOnly, onClear, onImport, debounceMs = 200 }) => {
+export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering, onText, onFavoritesOnly, onClear, onImport, missingOnly = false, onMissingOnly, missingCount = null, debounceMs = 200 }) => {
   const { t } = useTranslation();
   const [typed, setTyped] = useState(text);
 
@@ -48,6 +54,12 @@ export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering
         <input type='checkbox' checked={favoritesOnly} onChange={(e) => onFavoritesOnly(e.target.checked)} />
         {t('libraryFavoritesOnly')}
       </label>
+      {onMissingOnly && (
+        <label className='flex items-center gap-2 cursor-pointer' title={t('libraryMissingHint')}>
+          <input type='checkbox' checked={missingOnly} onChange={(e) => onMissingOnly(e.target.checked)} />
+          {missingCount === null ? t('libraryMissingOnly') : t('libraryMissingOnlyCount', { count: missingCount })}
+        </label>
+      )}
       {onImport && (
         <button type='button' className='underline' onClick={onImport}>
           {t('importButton')}

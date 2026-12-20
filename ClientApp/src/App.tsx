@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import Logo from './logo.svg?react';
 import Player from './pages/Player';
 import VideosPage from './pages/VideosPage';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { HashRouter as Router, Route, Switch, Link } from 'react-router-dom';
 import { postMessage, addEventListener, removeEventListener } from './helpers/messenger';
 import ContextMenu from './components/ContextMenu';
@@ -14,6 +14,7 @@ import Toast from './components/Toast';
 import i18n from './internationalization/i18n';
 import { ContextMenuContext, ModalContext } from './Contexts';
 import { useLibraryProbe } from './helpers/libraryProbe';
+import { useLibraryChanged } from './helpers/libraryChanged';
 
 function App() {
   const { t } = useTranslation();
@@ -54,6 +55,27 @@ function App() {
   const [userSettings, setUserSettings] = useState<UserSettings>();
   // the probes and pictures the library makes behind the lists; when it has made something the lists are asked for again
   const probe = useLibraryProbe({ game, sortBy });
+  // the items of the library changed (a watched folder brought something in, a file went missing or a folder came back): the lists
+  // are asked for again wherever the user is, and the open list asks the library again
+  const libraryRevision = useLibraryChanged({ game, sortBy });
+  // a toast the application makes itself (not one the host sends): shown for a while, and replaced by one with the same id
+  const toastTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const notify = useCallback((toast: ModalData) => {
+    setToastList((arr) => {
+      const next = [...arr];
+      const at = next.findIndex((x) => x.id === toast.id);
+      if (at === -1) next.push(toast);
+      else next[at] = toast;
+      return next;
+    });
+    const id = toast.id ?? '';
+    clearTimeout(toastTimers.current[id]);
+    toastTimers.current[id] = setTimeout(() => {
+      delete toastTimers.current[id];
+      setToastList((arr) => arr.filter((x) => x.id !== id));
+    }, 8000);
+  }, []);
+  useEffect(() => () => Object.values(toastTimers.current).forEach(clearTimeout), []);
   // the damaged videos the user was told about: told again only when they are others (the lists are asked for again as the pictures come)
   const shownCorrupted = useRef('');
 
@@ -484,6 +506,8 @@ function App() {
                       <VideosPage
                         key={'Sessions'}
                         probe={probe}
+                        revision={libraryRevision}
+                        notify={notify}
                         videoType={'Sessions'}
                         gameList={gameList}
                         game={game}
@@ -499,6 +523,8 @@ function App() {
                       <VideosPage
                         key={'Clips'}
                         probe={probe}
+                        revision={libraryRevision}
+                        notify={notify}
                         videoType={'Clips'}
                         gameList={gameList}
                         game={game}
@@ -514,6 +540,8 @@ function App() {
                       <VideosPage
                         key={'Screenshots'}
                         probe={probe}
+                        revision={libraryRevision}
+                        notify={notify}
                         videoType={'Screenshots'}
                         gameList={gameList}
                         game={game}

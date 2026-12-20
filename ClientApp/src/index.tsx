@@ -81,6 +81,10 @@ declare global {
     // where the video and its picture are fetched from, when they are not under "folder". Used when present
     mediaUrl?: string;
     thumbUrl?: string;
+    // what the library says of the file when it cannot be played now: its folder is not there (offline), the file is not in its
+    // folder any more (missing), or it cannot be read (unreadable). Absent: it is there. The lists the application pushes hold only
+    // what is there; the others come from the library query
+    state?: 'offline' | 'missing' | 'unreadable';
   }
   interface ClipInfo {
     requestedSeconds: number;

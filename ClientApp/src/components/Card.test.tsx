@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const posted: { message: string; data: any }[] = [];
@@ -96,5 +96,54 @@ describe('the card of a file that stays where the user keeps it', () => {
     expect(screen.getByText('libraryImported')).toBeInTheDocument();
     expect(screen.getByText('componentsCardItem03')).toBeInTheDocument();
     expect(screen.queryByText('libraryRemoveFromLibrary')).toBeNull();
+  });
+});
+
+describe('the card of what is not there now', () => {
+  const states = ['offline', 'missing', 'unreadable'] as const;
+  const Where = () => <span data-testid='where'>{useLocation().pathname}</span>;
+  const renderWhere = (props: any) =>
+    render(
+      <MemoryRouter initialEntries={['/clips']}>
+        <Card game='G' video='v.mp4' videoType='Clips' folder='http://srv/media/T' thumb='t.jpg' onChange={() => {}} {...props} />
+        <Where />
+      </MemoryRouter>,
+    );
+
+  it.each(states)('says it is %s, with what that means', (state) => {
+    renderCard({ id: 'ref1', external: true, imported: true, state });
+    expect(screen.getByText(`libraryState_${state}`)).toHaveAttribute('title', `libraryState_${state}_hint`);
+  });
+
+  it.each(states)('does not open the player for what is %s, and does not offer what needs the file', (state) => {
+    renderWhere({ id: 'ref1', external: true, imported: true, state });
+    const link = document.querySelector('a')!;
+    expect(link).toHaveAttribute('aria-disabled', 'true');
+    // a click that is not turned away would go to the player
+    fireEvent.click(link);
+    expect(screen.getByTestId('where')).toHaveTextContent('/clips');
+    expect(screen.queryByText('componentsCardItem01')).toBeNull();
+    expect(screen.queryByText('componentsCardItem02')).toBeNull();
+    expect(screen.queryByText('componentsCardItem03')).toBeNull();
+    expect(screen.queryByText('componentsCardItem04')).toBeNull();
+    // what is left is only to take the reference out of the library
+    expect(screen.getByText('libraryRemoveFromLibrary')).toBeInTheDocument();
+  });
+
+  it('offers nothing destructive for a file of the library that is not there: there is nothing to delete', () => {
+    renderWhere({ id: 'local1', state: 'missing' });
+    expect(screen.queryByText('componentsCardItem03')).toBeNull();
+    expect(screen.queryByText('libraryRemoveFromLibrary')).toBeNull();
+    fireEvent.click(document.querySelector('a')!);
+    expect(screen.getByTestId('where')).toHaveTextContent('/clips');
+    expect(posted).toEqual([]);
+  });
+
+  it('has no badge and opens normally when it is there', () => {
+    renderWhere({ id: 'ref1', external: true, imported: true });
+    expect(screen.queryByText(/libraryState_/)).toBeNull();
+    expect(document.querySelector('a')).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(document.querySelector('a')!);
+    expect(screen.getByTestId('where')).toHaveTextContent('/player/G/v.mp4/Clips');
   });
 });

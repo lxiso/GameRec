@@ -11,6 +11,9 @@ interface Props {
   // what is selected that is a reference (a file that stays where it is: it can only be taken out of the library, never
   // deleted from here) and what is a file of the library. Without them everything selected is taken for the second
   referenceCount?: number;
+  // how many of the selected can be sent to the trash (a reference cannot, and neither can a file that is not there). Defaults to
+  // what is not a reference
+  deletableCount?: number;
   onRemoveReferences?: () => void;
   onFavorite: (value: boolean) => void;
   onAddTag: (tag: string) => void;
@@ -24,7 +27,7 @@ interface Props {
 
 // what can be done with the selected videos (it replaces VideoDeleteControls): favorite, tag, delete; and what came of the
 // last batch, with undo and "try the ones that failed again"
-export const SelectionBar: React.FC<Props> = ({ length, selectAll, unSelectAll, deleteSelected, referenceCount = 0, onRemoveReferences, onFavorite, onAddTag, busy, progress, result, onUndo, onRetry, onDismiss }) => {
+export const SelectionBar: React.FC<Props> = ({ length, selectAll, unSelectAll, deleteSelected, referenceCount = 0, deletableCount, onRemoveReferences, onFavorite, onAddTag, busy, progress, result, onUndo, onRetry, onDismiss }) => {
   const { t } = useTranslation();
   const [tag, setTag] = useState('');
   const summary = result ? summarize(result) : null;
@@ -40,7 +43,7 @@ export const SelectionBar: React.FC<Props> = ({ length, selectAll, unSelectAll, 
           <Button text={t('componentVideoDeleteControlsItem03')} onClick={() => selectAll()} />
           <Button text={t('libraryFavorite')} onClick={() => !busy && onFavorite(true)} />
           <Button text={t('libraryUnfavorite')} onClick={() => !busy && onFavorite(false)} />
-          {length - referenceCount > 0 && <Button text={t('componentVideoDeleteControlsItem04')} onClick={() => deleteSelected()} />}
+          {(deletableCount ?? length - referenceCount) > 0 && <Button text={t('componentVideoDeleteControlsItem04')} onClick={() => deleteSelected()} />}
           {referenceCount > 0 && (
             <Button text={`${t('libraryRemoveFromLibrary')} (${referenceCount})`} onClick={() => !busy && onRemoveReferences?.()} />
           )}

@@ -69,7 +69,8 @@ const answer = (requestId: string, items: any[], years: any = {}) => {
   });
 };
 
-const lastQuery = () => posted.filter((p) => p.message === 'LibraryQuery').at(-1)!.data;
+// the list the user looks at (the page asks the library other things too: what is unavailable, how many are missing)
+const lastQuery = () => posted.filter((p) => p.message === 'LibraryQuery' && /^q/.test(p.data.requestId)).at(-1)!.data;
 
 const page = (videos: Video[]) => (
   <VideosPage videoType='Sessions' gameList={['G']} game='All Games' sortBy='Latest' videos={videos} size={0} scrollPos={0} setScrollPos={() => {}} />

@@ -233,3 +233,56 @@ describe('asking the host', () => {
     expect(result.current.items).toEqual([]);
   });
 });
+
+describe('what is not there, in the lists', () => {
+  const v = (name: string, over: Partial<Video> = {}) =>
+    ({ game: 'G', fileName: name, size: 1, date: '2026-01-01T00:00:00', thumbnail: '', folder: '', id: name, metadata: { duration: 1 }, ...over }) as Video;
+
+  it('asks only for the missing, from every tab, when the view of them is on', async () => {
+    const { buildQuery: build, isFiltering: filtering } = await import('./library');
+    const f = { tab: 'Sessions', game: 'All Games', sortBy: 'Latest', text: '', favoritesOnly: false, month: null, missingOnly: true };
+    expect(filtering(f)).toBe(true);
+    expect(filtering({ ...f, missingOnly: false })).toBe(false);
+    const q = build(f, 'q1', 0, 200);
+    expect(q.states).toEqual(['missing']);
+    expect(q.kinds).toBeUndefined();
+    // otherwise the tab is the kinds and the host's default says which states
+    const plain = build({ ...f, missingOnly: false }, 'q2', 0, 1);
+    expect(plain.states).toBeUndefined();
+    expect(plain.kinds).toEqual(['Session']);
+    expect(build({ ...f, missingOnly: false }, 'q3', 0, 1, { states: ['offline'] }).states).toEqual(['offline']);
+  });
+
+  it('carries only the states that mean "not there now"', () => {
+    const base = { id: 'a', kind: 'Clip', game: 'G', fileName: 'a.mp4', capturedAt: '2026-01-01T00:00:00Z', size: 1, favorite: false, tags: [], rootId: 'r', external: true, origin: 'imported', inAlbums: 0, badges: [] };
+    expect(itemToVideo({ ...base, state: 'ok' }).state).toBeUndefined();
+    expect(itemToVideo({ ...base, state: 'incoming' }).state).toBeUndefined();
+    expect(itemToVideo({ ...base, state: 'offline' }).state).toBe('offline');
+    expect(itemToVideo({ ...base, state: 'missing' }).state).toBe('missing');
+    expect(itemToVideo({ ...base, state: 'unreadable' }).state).toBe('unreadable');
+  });
+
+  it('puts what is offline among what is there in the order chosen, without repeating a media, and changes nothing without it', async () => {
+    const { withUnavailable } = await import('./library');
+    const there = [v('a', { date: '2026-01-03T00:00:00', size: 5 }), v('b', { date: '2026-01-01T00:00:00', size: 1 })];
+    expect(withUnavailable(there, [], 'Latest')).toBe(there);
+    const off = [v('c', { date: '2026-01-02T00:00:00', size: 3, state: 'offline' }), v('b', { date: '2026-01-01T00:00:00', size: 1, state: 'unreadable' })];
+    expect(withUnavailable(there, off, 'Latest').map((x) => x.id)).toEqual(['a', 'c', 'b']);
+    expect(withUnavailable(there, off, 'Oldest').map((x) => x.id)).toEqual(['b', 'c', 'a']);
+    expect(withUnavailable(there, off, 'Largest').map((x) => x.id)).toEqual(['a', 'c', 'b']);
+    expect(withUnavailable(there, off, 'Smallest').map((x) => x.id)).toEqual(['b', 'c', 'a']);
+    expect(withUnavailable(there, off, 'Latest').find((x) => x.id === 'b')!.state).toBe('unreadable');
+    // the list that was given is not changed
+    expect(there.map((x) => x.id)).toEqual(['a', 'b']);
+  });
+
+  it('takes a revision as news only when it is higher than the last seen', async () => {
+    const { isNewRevision } = await import('./library');
+    expect(isNewRevision(0, 1)).toBe(true);
+    expect(isNewRevision(5, 5)).toBe(false);
+    expect(isNewRevision(5, 4)).toBe(false);
+    expect(isNewRevision(5, '6')).toBe(false);
+    expect(isNewRevision(5, NaN)).toBe(false);
+    expect(isNewRevision(5, undefined)).toBe(false);
+  });
+});
