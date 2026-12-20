@@ -177,23 +177,38 @@ namespace RePlays.Tests {
         }
 
         [Fact]
-        public void Turning_watch_on_for_a_folder_that_overlaps_a_watched_one_is_refused_and_it_stays_off() {
+        public void A_folder_kept_with_watch_off_inside_a_watched_one_is_refused_because_the_scan_would_import_from_it() {
             using var h = new HostEnv();
-            Directory.CreateDirectory(Path.Combine(h.Obs, "dentro"));
+            string inner = Path.Combine(h.Obs, "dentro");
+            Directory.CreateDirectory(inner);
             h.AddRoot();
-            // off, inside a watched folder: it owns nothing new, so it is accepted
-            h.AddRoot(Path.Combine(h.Obs, "dentro"), s => s.watch = false);
+            h.AddRoot(inner, s => s.watch = false);
             h.Drive();
-            var inner = h.Env.Store.Roots.SingleOrDefault(r => r.Path == Path.Combine(h.Obs, "dentro"));
-            Assert.True(inner != null, Json(h.Scheduler.Status().Roots.Select(r => new { r.Id, r.Kind, r.State, r.Rejection, r.Detail })));
-            Assert.False(inner.Watch);
-            string innerId = inner.Id;
+
+            var refused = h.Scheduler.Status().Roots.Single(r => r.State == "rejected");
+            Assert.Equal(nameof(RootRejection.OverlapsRoot), refused.Rejection);
+            Assert.Equal("unwatched", refused.Kind);
+            Assert.DoesNotContain(h.Env.Store.Roots, r => r.Path == inner);
+        }
+
+        [Fact]
+        public void Turning_watch_on_for_a_folder_that_holds_one_kept_with_watch_off_is_refused_and_it_stays_off() {
+            using var h = new HostEnv();
+            string inner = Path.Combine(h.Obs, "dentro");
+            Directory.CreateDirectory(inner);
+            // the kept folder comes first; the one that holds it is added off and then turned on
+            h.AddRoot(inner, s => s.watch = false);
+            h.AddRoot(h.Obs, s => s.watch = false);
+            h.Drive();
+            var outer = h.Env.Store.Roots.Single(r => r.Path == h.Obs);
+            Assert.False(outer.Watch);
 
             h.Settings.roots[1].watch = true;
             h.Service.Reconfigure();
             h.Drive();
 
-            Assert.False(h.Env.Store.FindRoot(innerId).Watch);
+            Assert.False(h.Env.Store.FindRoot(outer.Id).Watch);
+            Assert.DoesNotContain(h.Env.Store.Roots, r => r.Watch);
             var refused = h.Scheduler.Status().Roots.Single(r => r.State == "rejected");
             Assert.Equal(nameof(RootRejection.OverlapsRoot), refused.Rejection);
             Assert.Equal("watched", refused.Kind);
@@ -334,6 +349,27 @@ namespace RePlays.Tests {
             Assert.Equal(LedgerState.Imported, h.Env.Store.Ledger.Single().State);
             Assert.Empty(forgotten);
             Assert.Equal("reference", h.Root(id).Kind);
+        }
+
+        [Fact]
+        public void The_status_of_a_folder_counts_the_references_apart_from_all_its_items() {
+            using var h = new HostEnv();
+            var a = Bring(h, "a.mp4");
+            Bring(h, "b.mp4", 2);
+            var odd = a.Clone();
+            odd.Id = "odd";
+            odd.Rel = "odd.mp4";
+            odd.ImportMode = null;
+            h.Env.Store.Apply(JournalOp.Upsert(odd));
+
+            var root = h.Scheduler.Status().Roots.Single(r => r.Id == a.RootId);
+            Assert.Equal(3, root.Items);
+            Assert.Equal(2, root.References);
+            // what "stop and forget" then takes out is exactly that number
+            var report = h.Service.Coordinator;
+            report.Remove(Json(new { id = a.RootId, forgetItems = true }));
+            Assert.Equal(2, Last(h, "RootsState").GetProperty("request").GetProperty("forgotten").GetInt32());
+            Assert.Equal(1, Last(h, "RootsState").GetProperty("request").GetProperty("forgetKept").GetInt32());
         }
 
         [Fact]

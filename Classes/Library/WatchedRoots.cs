@@ -94,6 +94,7 @@ namespace RePlays.Library {
                 // what the setting says, nothing more: a folder that is not asked to be watched is only looked at (is it there?),
                 // never walked for new videos and never imported from
                 root.Watch = setting.watch;
+                root.Configured = true;
                 root.Enabled = setting.enabled;
                 root.Recursive = setting.recursive;
                 root.GameFrom = setting.gameFrom ?? "parentFolder";
@@ -131,8 +132,10 @@ namespace RePlays.Library {
         public bool Unwatch(string rootId) {
             lock (gate) {
                 var root = store.FindRoot(rootId);
-                if (root == null || root.Kind != RootKind.External || !root.Watch) return false;
+                if (root == null || root.Kind != RootKind.External || (!root.Watch && !root.Configured)) return false;
                 root.Watch = false;
+                // out of the settings: it is a folder that only reads, like the one a reference import makes
+                root.Configured = false;
                 store.Apply(JournalOp.ForRoot(root));
                 return true;
             }
@@ -212,16 +215,21 @@ namespace RePlays.Library {
             if (target != null && target.Kind != RootKind.External) return Fail(RootRejection.NotWatchable, "that is the recordings folder", canonical);
 
             // overlap among what the user watches: the same file would have two owners. A folder that only reads (the folder of
-            // something imported by reference) is not in the way, its files are known by their paths (the ledger)
+            // something imported by reference) is not in the way, its files are known by their paths (the ledger).
+            // A folder kept on purpose with watching off promises that nothing new comes from it, so no scan of a watched folder
+            // may reach its files, whichever of the two is registered first
             LibraryRoot samePath = null;
             foreach (var other in roots.Where(r => r.Kind == RootKind.External && !string.IsNullOrEmpty(r.Path))) {
                 if (target != null && other.Id == target.Id) continue;
                 bool same = ImportPaths.SameFolder(other.Path, canonical);
-                // a folder that is not going to be watched owns nothing new, so it cannot take a file from another
                 if (other.Watch && setting.watch) {
                     if (same || Overlaps(canonical, other.Path)) return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"it overlaps the watched folder '{other.Path}'", CanonicalPath = canonical, ConflictRootId = other.Id };
                 }
-                else if (same) samePath = other;
+                else if (same && target == null) samePath = other;
+                else if (setting.watch && other.Configured && !other.Watch && ScanReaches(canonical, setting.recursive, other.Path, other.Recursive))
+                    return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"it would bring in files from the folder '{other.Path}', which is kept with watching off", CanonicalPath = canonical, ConflictRootId = other.Id };
+                else if (!setting.watch && other.Watch && ScanReaches(other.Path, other.Recursive, canonical, setting.recursive))
+                    return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"the watched folder '{other.Path}' would bring in files from it", CanonicalPath = canonical, ConflictRootId = other.Id };
             }
 
             if (target != null) {
@@ -262,6 +270,15 @@ namespace RePlays.Library {
             var main = store.FindRoot(LibraryIndexer.MainRootId);
             if (main != null && !string.IsNullOrWhiteSpace(main.Path)) folders.Add(main.Path);
             return folders;
+        }
+
+        // would the scan of a watched folder reach files that the other folder keeps without importing? A scan that is not
+        // recursive stays in its own folder; a kept folder that is not recursive speaks only for its own files
+        static bool ScanReaches(string watched, bool watchedRecursive, string kept, bool keptRecursive) {
+            if (ImportPaths.SameFolder(watched, kept)) return true;
+            if (ImportPaths.IsUnder(kept, watched)) return watchedRecursive;
+            if (ImportPaths.IsUnder(watched, kept)) return keptRecursive;
+            return false;
         }
 
         // equal, one holds the other

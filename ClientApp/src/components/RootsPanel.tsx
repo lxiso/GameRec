@@ -216,6 +216,8 @@ const RootRow: React.FC<{
   const canAct = !busy && !!root.path;
   // a kept folder is only looked at when it holds videos
   const canRescan = unwatched ? root.items > 0 : root.enabled;
+  // "stop and forget" takes out only the videos imported by reference; the other items of the folder stay in the library
+  const references = root.references ?? 0;
 
   return (
     <li className='border rounded p-2 flex flex-col gap-1' aria-label={name}>
@@ -315,7 +317,7 @@ const RootRow: React.FC<{
             >
               {t(unwatched ? 'rootsRemoveYes' : 'rootsStopYes')}
             </button>
-            {root.items > 0 && (
+            {references > 0 && (
               <button
                 type='button'
                 className='underline'
@@ -326,16 +328,16 @@ const RootRow: React.FC<{
                   onStop(true);
                 }}
               >
-                {t('rootsStopForget', { count: root.items })}
+                {t('rootsStopForget', { count: references })}
               </button>
             )}
             <button type='button' className='underline' onClick={() => setConfirming(false)}>
               {t(unwatched ? 'rootsRemoveNo' : 'rootsStopNo')}
             </button>
           </div>
-          {root.items > 0 && (
+          {references > 0 && (
             <span id={`root-forget-${root.id}`} className='text-sm'>
-              {t('rootsStopForgetNote', { count: root.items })}
+              {t('rootsStopForgetNote', { count: references, total: root.items })}
             </span>
           )}
         </div>

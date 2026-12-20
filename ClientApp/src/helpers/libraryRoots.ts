@@ -41,6 +41,8 @@ export interface WatchedRoot {
   lastError?: string | null;
   items: number;
   missing: number;
+  // of items: the ones imported by reference, which are the only ones "stop and forget" takes out of the library
+  references?: number;
   scan?: WatchScanCounts | null;
 }
 

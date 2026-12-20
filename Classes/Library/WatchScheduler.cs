@@ -93,6 +93,8 @@ namespace RePlays.Library {
         public string LastError { get; set; }
         public int Items { get; set; }
         public int Missing { get; set; }
+        // the items of Items that are imported by reference: the only ones that "stop and forget" takes out of the library (the others stay)
+        public int References { get; set; }
         // what the last scan found: counts only
         public WatchScanCounts Scan { get; set; }
     }
@@ -521,11 +523,11 @@ namespace RePlays.Library {
                     continue;
                 }
                 // a folder that was kept and whose setting is wrong is not forgotten: the old settings go on until it is fixed
-                if (id != null && s.Store.FindRoot(id) is { Watch: true }) keep.Add(id);
+                if (id != null && s.Store.FindRoot(id) is { Watch: true } or { Configured: true }) keep.Add(id);
                 refused.Add(new Rejected { Setting = setting, Id = id, Validation = result });
             }
             foreach (var root in s.Store.Roots) {
-                if (root.Kind != RootKind.External || !root.Watch || keep.Contains(root.Id)) continue;
+                if (root.Kind != RootKind.External || (!root.Watch && !root.Configured) || keep.Contains(root.Id)) continue;
                 try {
                     s.Registry.Unwatch(root.Id);
                 }
@@ -871,10 +873,10 @@ namespace RePlays.Library {
         public WatchStatus Status() {
             var roots = s.Store.Roots;
             var items = s.Store.Items;
-            var counts = new Dictionary<string, (int All, int Missing)>(StringComparer.Ordinal);
+            var counts = new Dictionary<string, (int All, int Missing, int References)>(StringComparer.Ordinal);
             foreach (var item in items) {
                 counts.TryGetValue(item.RootId ?? "", out var c);
-                counts[item.RootId ?? ""] = (c.All + 1, c.Missing + (item.State == ItemState.Missing ? 1 : 0));
+                counts[item.RootId ?? ""] = (c.All + 1, c.Missing + (item.State == ItemState.Missing ? 1 : 0), c.References + (item.ImportMode == "reference" ? 1 : 0));
             }
             var status = new WatchStatus { Waiting = s.Importer.Waiting, Ready = s.Importer.Ready };
             int references = 0;
@@ -912,6 +914,7 @@ namespace RePlays.Library {
                         LastScanUtc = root.LastScanUtc,
                         Items = c.All,
                         Missing = c.Missing,
+                        References = c.References,
                         Watcher = run?.WatcherState ?? "off",
                         WatcherNote = run?.WatcherNote,
                         LastError = run?.LastError,

@@ -22,6 +22,9 @@ namespace RePlays.Library {
         // what it holds is still there. A snapshot from before reads with these defaults
         public string Label { get; set; }
         public bool Watch { get; set; }
+        // the user asked for this folder in the settings (watched, or kept with watching off). What tells a folder kept on
+        // purpose, which promises that nothing new is brought from it, from the one a reference import made on its own
+        public bool Configured { get; set; }
         // watching can be paused without forgetting the folder
         public bool Enabled { get; set; } = true;
         public bool Recursive { get; set; } = true;

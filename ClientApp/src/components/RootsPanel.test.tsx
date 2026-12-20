@@ -45,6 +45,7 @@ const root = (over: any = {}) => ({
   scanQueued: false,
   scans: 3,
   items: 7,
+  references: 5,
   missing: 0,
   ...over,
 });
@@ -713,8 +714,12 @@ describe('the watched folders panel: stopping and forgetting the videos', () => 
     const dialog = stopDialog();
     const buttons = within(dialog).getAllByRole('button').map((b) => b.textContent);
     expect(buttons).toEqual(['rootsStopYes', expect.stringContaining('rootsStopForget'), 'rootsStopNo']);
-    expect(buttons[1]).toContain('"count":7');
-    expect(within(dialog).getByText(/rootsStopForgetNote/)).toBeInTheDocument();
+    // the number is the references, not every item of the folder (7): the others stay in the library
+    expect(buttons[1]).toContain('"count":5');
+    expect(buttons[1]).not.toContain('"count":7');
+    const note = within(dialog).getByText(/rootsStopForgetNote/);
+    expect(note).toHaveTextContent('"count":5');
+    expect(note).toHaveTextContent('"total":7');
     // the plain stop sends no forget flag at all
     fireEvent.click(within(dialog).getByText('rootsStopYes'));
     expect(last('RootsRemove')!.data).toEqual({ id: 'r1', requestId: expect.any(String) });
@@ -722,9 +727,19 @@ describe('the watched folders panel: stopping and forgetting the videos', () => 
   });
 
   it('does not offer to forget a folder that holds no video', () => {
-    open({ roots: [root({ items: 0 })] });
+    open({ roots: [root({ items: 0, references: 0 })] });
     const dialog = stopDialog();
     expect(within(dialog).queryByText(/rootsStopForget/)).toBeNull();
+  });
+
+  it('does not offer to forget a folder whose videos are not references, or whose host does not say', () => {
+    open({ roots: [root({ items: 4, references: 0 })] });
+    expect(within(stopDialog()).queryByText(/rootsStopForget/)).toBeNull();
+  });
+
+  it('does not offer it when the host does not say how many are references', () => {
+    open({ roots: [root({ items: 4, references: undefined })] });
+    expect(within(stopDialog()).queryByText(/rootsStopForget/)).toBeNull();
   });
 
   it('sends forgetItems only after the explicit button, and tells how many left', () => {
@@ -757,6 +772,13 @@ describe('the watched folders panel: stopping and forgetting the videos', () => 
     expect(en.rootsStopForgetNote).toMatch(/not added again/);
     expect(pt.rootsStopForgetNote).toMatch(/arquivos continuam na pasta/);
     expect(pt.rootsStopForgetNote).toMatch(/favoritos/);
+    // the button and the note say it is only the references, and the count is the references of the folder's items
+    expect(en.rootsStopForget).toMatch(/imported by reference/);
+    expect(pt.rootsStopForget).toMatch(/importados por referência/);
+    expect(en.rootsStopForgetNote).toMatch(/\{\{count\}\} of the \{\{total\}\} items/);
+    expect(en.rootsStopForgetNote).toMatch(/any other item .* stays in the library/);
+    expect(pt.rootsStopForgetNote).toMatch(/\{\{count\}\} dos \{\{total\}\} itens/);
+    expect(pt.rootsStopForgetNote).toMatch(/qualquer outro item .* continua na biblioteca/);
     expect(en.rootsStartConfirm).toMatch(/No file in the folder is changed or deleted/);
     expect(pt.rootsStartConfirm).toMatch(/Nenhum arquivo da pasta é alterado ou apagado/);
     expect(en.rootsUnwatchedNote).toMatch(/not added/);

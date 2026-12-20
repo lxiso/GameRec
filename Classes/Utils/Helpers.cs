@@ -445,10 +445,21 @@ namespace RePlays.Utils {
                     ReadSettings = () => SettingsService.Settings.storageSettings.library ??= new LibrarySettings(),
                     UpdateSettings = change => {
                         lock (settingsWriteLock) {
-                            change(SettingsService.Settings.storageSettings.library ??= new LibrarySettings());
-                            SettingsService.SaveSettings();
+                            var library = SettingsService.Settings.storageSettings.library ??= new LibrarySettings();
+                            string before = JsonSerializer.Serialize(library);
+                            change(library);
+                            if (SettingsService.SaveSettings()) return true;
+                            // not in the file: the folders go back to what they were, so that what the interface is told ("not saved")
+                            // is what stays, and the watching is set again from them
+                            SettingsService.Settings.storageSettings.library = JsonSerializer.Deserialize<LibrarySettings>(before);
+                            try {
+                                ReloadLibraryWatch();
+                            }
+                            catch (Exception e) {
+                                Logger.WriteLine("Could not reload the watched folders after a settings write that failed: " + e.Message);
+                            }
+                            return false;
                         }
-                        return true;
                     },
                     LibraryFolder = GetPlaysFolder,
                     // the folder of the settings and of the library's own files is not one to be watched

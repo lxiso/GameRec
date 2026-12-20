@@ -211,7 +211,10 @@ namespace RePlays.Services {
             SaveSettings(data);
         }
 
-        public static void SaveSettings(SettingsJson settings = null) {
+        // true only when the settings are in the file: a write that fails still applies them for this session (the user is told),
+        // and the callers that must not say "saved" for that (the watched folders) look at the answer
+        public static bool SaveSettings(SettingsJson settings = null) {
+            bool written = false;
             SettingsJson oldSettings = Settings;
             if (settings == null) settings = Settings;
             _Settings = settings;
@@ -222,6 +225,7 @@ namespace RePlays.Services {
             }
             else if (SettingsFiles.WriteAtomic(DiskFileOps.Instance, settingsFile, JsonSerializer.Serialize(settings, options), m => Logger.WriteLine(m))) {
                 Logger.WriteLine("Saved userSettings.json");
+                written = true;
             }
             else {
                 WebMessage.DisplayModal("Your settings could not be written to disk, the previous file was kept. They apply until RePlays is closed.", "Settings", "warning");
@@ -243,6 +247,7 @@ namespace RePlays.Services {
             catch (Exception e) {
                 Logger.WriteLine("Could not reload the shortcuts: " + e.Message);
             }
+            return written;
         }
 
         public static void UpdateGpuManufacturer() {
