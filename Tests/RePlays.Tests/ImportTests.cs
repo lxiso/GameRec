@@ -40,6 +40,12 @@ namespace RePlays.Tests {
         public bool OnlyFirst { get; set; } = true;
         int failures;
         public Action<string> OnStat { get; set; }
+        public Action<string> OnCreateDirectory { get; set; }
+
+        public override void CreateDirectory(string fullPath) {
+            OnCreateDirectory?.Invoke(fullPath);
+            base.CreateDirectory(fullPath);
+        }
 
         public override ImportStat Stat(string fullPath) {
             OnStat?.Invoke(fullPath);
@@ -117,6 +123,16 @@ namespace RePlays.Tests {
         }
     }
 
+    // the disk as the link rules see it, with folders that can be made links at any moment
+    sealed class ImportInspector : IPathInspector {
+        public HashSet<string> Links { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<string> Looked { get; } = new();
+        public PathEntryKind Inspect(string fullPath) {
+            Looked.Add(fullPath);
+            return Links.Contains(fullPath) ? PathEntryKind.Link : DiskPathInspector.Instance.Inspect(fullPath);
+        }
+    }
+
     // a file layer that says what it was asked to change
     sealed class ImportSpyFs : IFileOps {
         readonly IFileOps disk = DiskFileOps.Instance;
@@ -139,6 +155,7 @@ namespace RePlays.Tests {
         public FakeImportProbe Probe { get; } = new();
         public FakeVolume Volume { get; } = new();
         public HookFiles Files { get; } = new();
+        public ImportInspector Inspector { get; } = new();
         public ImportSpyFs Spy { get; } = new();
         public ImportServices Services { get; }
         public ImportService Import { get; }
@@ -158,6 +175,7 @@ namespace RePlays.Tests {
             Store.Apply(JournalOp.ForRoot(new LibraryRoot { Id = "main", Kind = RootKind.Library, Path = Lib }));
             Services = new ImportServices {
                 Files = Files,
+                Inspector = Inspector,
                 FileOps = Spy,
                 Probe = Probe,
                 Volumes = Volume,

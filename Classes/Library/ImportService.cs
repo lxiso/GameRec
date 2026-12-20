@@ -11,6 +11,8 @@ namespace RePlays.Library {
     // ffprobe, a volume of any size and a recorder that starts and stops when the test says
     public sealed class ImportServices {
         public IImportFiles Files { get; set; } = DiskImportFiles.Instance;
+        // what says whether a folder on the way to a file, or in the recordings folder, is a link
+        public IPathInspector Inspector { get; set; } = DiskPathInspector.Instance;
         public IFileOps FileOps { get; set; } = DiskFileOps.Instance;
         public IImportProbe Probe { get; set; }
         public IVolumeProbe Volumes { get; set; } = new DiskVolumeProbe();
@@ -216,6 +218,13 @@ namespace RePlays.Library {
             c.Stem = Path.GetFileNameWithoutExtension(c.Full);
             c.Extension = Path.GetExtension(c.Full).ToLowerInvariant();
 
+            // a link in any folder above the file takes it somewhere else, and an alias of the recordings folder would pass as
+            // a file from outside: the file's own kind (Stat) says nothing of the folders. The root of the volume is the
+            // user's choice and is not looked at
+            var ancestor = AncestorLink(c.Full, root, out string ancestorDetail);
+            if (ancestor == ImportRejection.Link) return Fail(c, ImportRejection.Link, ancestorDetail);
+            if (ancestor != ImportRejection.None) return Fail(c, ancestor, ancestorDetail);
+
             c.Stat = s.Files.Stat(c.Full);
             switch (c.Stat.Kind) {
                 case ImportEntryKind.Missing: return Fail(c, ImportRejection.NotFound, "there is no such file");
@@ -236,6 +245,31 @@ namespace RePlays.Library {
                 return Fail(c, ImportRejection.Unreadable, e.Message);
             }
             return c;
+        }
+
+        // each folder between the root of the volume and the file; a folder that is not there yet is not a link
+        ImportRejection AncestorLink(string full, string root, out string detail) {
+            detail = null;
+            string directory = Path.GetDirectoryName(full);
+            if (string.IsNullOrEmpty(directory) || directory.Length <= root.Length) return ImportRejection.None;
+            string current = root;
+            foreach (string part in directory.Substring(root.Length).Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)) {
+                current = Path.Combine(current, part);
+                PathEntryKind kind;
+                try {
+                    kind = s.Inspector.Inspect(current);
+                }
+                catch (Exception e) {
+                    detail = $"could not look at a folder of the path: {e.Message}";
+                    return ImportRejection.Unreadable;
+                }
+                if (kind == PathEntryKind.Link) {
+                    detail = $"a folder of the path is a link ('{current}')";
+                    return ImportRejection.Link;
+                }
+                if (kind == PathEntryKind.Missing) break;
+            }
+            return ImportRejection.None;
         }
 
         static Candidate Fail(Candidate c, ImportRejection why, string detail) {
@@ -611,14 +645,16 @@ namespace RePlays.Library {
             for (int n = 1; n <= 99 && destination == null; n++) {
                 string name = stem + (n == 1 ? "" : "_" + n) + "-imp" + c.Extension;
                 string candidateRel = game + "/" + name;
-                var rejection = MediaPathGuard.TryResolve(library, candidateRel, out var guarded, out string detail);
+                var rejection = MediaPathGuard.TryResolve(library, candidateRel, out var guarded, out string detail, s.Inspector);
                 if (rejection != PathRejection.None) return Failed(row, ImportMode.Copy, ImportFailure.DestinationUnavailable, detail);
                 if (s.Files.Stat(guarded.FullPath).Kind != ImportEntryKind.Missing || s.Files.Stat(guarded.FullPath + PartSuffix).Kind != ImportEntryKind.Missing) continue;
                 try {
                     writer.EnsureWritable(guarded.FullPath + PartSuffix);
+                    // a link put where a folder was between the first check and now: looked at again right before the folder is
+                    // made, and again before the file is, since the folder that was just made may have been swapped too
+                    guarded = guarded.Revalidate();
                     string directory = Path.GetDirectoryName(guarded.FullPath);
                     if (s.Files.Stat(directory).Kind == ImportEntryKind.Missing) s.Files.CreateDirectory(directory);
-                    // a link put where the folder was between the check and now
                     guarded = guarded.Revalidate();
                     destination = s.Files.CreateNew(guarded.FullPath + PartSuffix);
                     final = guarded.FullPath;
