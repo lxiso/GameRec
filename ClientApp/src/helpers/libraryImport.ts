@@ -333,6 +333,9 @@ export function useLibraryImport() {
   }, []);
 
   const commit = useCallback((planId: string, mode: ImportMode, rows: EditRow[]) => {
+    // a second commit before the render (a double click) is ignored here: the host would turn it down with a scoped Busy, and that
+    // answer would take the screen out of the job that is running
+    if (phaseRef.current === 'running') return;
     setNotice(null);
     setDone(null);
     setCancelling(false);
