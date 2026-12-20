@@ -11,6 +11,10 @@ namespace RePlays.Library {
         public long Size { get; set; }
         public DateTime CapturedAtUtc { get; set; }
         public MediaKind Kind { get; set; }
+        public string RootId { get; set; }
+        // the file is in a folder the library only reads (a reference)
+        public bool External { get; set; }
+        public MediaOrigin Origin { get; set; }
         public double? DurationSec { get; set; }
         public double? Fps { get; set; }
         public ProbeState Probe { get; set; }
@@ -37,6 +41,9 @@ namespace RePlays.Library {
     public static class LibraryListing {
         public const string AllGames = "All Games";
 
+        static bool IsKeptFromAMovedFolder(MediaRecord record, List<LibraryRoot> roots) =>
+            record.Kind == MediaKind.Import && record.ImportMode == null && roots.FirstOrDefault(x => x.Id == record.RootId)?.Kind == RootKind.External;
+
         // null for a sort the listing does not know, as it has always been
         public static ListedLibrary Build(IEnumerable<MediaRecord> records, IEnumerable<LibraryRoot> roots, string rootFolderName, string game, string sortBy, Func<MediaRecord, bool> isBeingRecorded = null) {
             if (sortBy != "Latest" && sortBy != "Oldest" && sortBy != "Smallest" && sortBy != "Largest") return null;
@@ -44,7 +51,10 @@ namespace RePlays.Library {
             // missing and offline items are not listed (they will have their own filter); the order has a tie-break on the
             // id, so two files with the same date do not swap places between two calls
             var rootList = roots.ToList();
-            var visible = records.Where(r => Availability.Effective(r, rootList) == ItemState.Ok && r.Kind != MediaKind.Import).ToList();
+            // what was brought in by the import (a copy in the recordings folder, a reference) is listed with the clips. What was
+            // kept from a recordings folder the user moved away from (an import with no mode, in a root that is only read) is not:
+            // it is a whole library, found by the query and by the root, and listing it here would make a picture of every video
+            var visible = records.Where(r => Availability.Effective(r, rootList) == ItemState.Ok && !IsKeptFromAMovedFolder(r, rootList)).ToList();
             IEnumerable<MediaRecord> ordered = sortBy switch {
                 "Latest" => visible.OrderByDescending(r => r.CapturedAtUtc).ThenBy(r => r.Id, StringComparer.Ordinal),
                 "Oldest" => visible.OrderBy(r => r.CapturedAtUtc).ThenBy(r => r.Id, StringComparer.Ordinal),
@@ -68,6 +78,9 @@ namespace RePlays.Library {
                     Size = record.SizeBytes,
                     CapturedAtUtc = record.CapturedAtUtc,
                     Kind = record.KindOverride ?? record.Kind,
+                    RootId = record.RootId,
+                    External = rootList.FirstOrDefault(x => x.Id == record.RootId)?.Kind == RootKind.External,
+                    Origin = record.Origin,
                     DurationSec = record.DurationSec,
                     Fps = record.Fps,
                     Probe = record.Probe,

@@ -73,6 +73,14 @@ declare global {
     id?: string;
     favorite?: boolean;
     tags?: string[];
+    // brought in from elsewhere, by copy or by reference
+    imported?: boolean;
+    // a reference: the file stays where it is, the library only reads it. It is never deleted from here: it can only be
+    // taken out of the library
+    external?: boolean;
+    // where the video and its picture are fetched from, when they are not under "folder". Used when present
+    mediaUrl?: string;
+    thumbUrl?: string;
   }
   interface ClipInfo {
     requestedSeconds: number;

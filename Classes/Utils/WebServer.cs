@@ -46,12 +46,9 @@ namespace RePlays.Classes.Utils {
                     // nothing under /ws or /media is served to a request that does not have the token
                     app.Use(LocalAccessGate.Middleware(gate));
 
-                    // Serve videos, under a path that holds the token
-                    app.UseStaticFiles(new StaticFileOptions {
-                        ServeUnknownFileTypes = true,
-                        RequestPath = gate.MediaRequestPath,
-                        FileProvider = new PhysicalFileProvider(Functions.GetPlaysFolder()),
-                    });
+                    // Serve videos, under a path that holds the token: the files the library keeps elsewhere by media id (.ext/),
+                    // then the recordings folder
+                    MediaPipeline.UseLibraryMedia(app, gate, Functions.GetExternalMediaResolver, new PhysicalFileProvider(Functions.GetPlaysFolder()));
 
                     app.UseFileServer();
 

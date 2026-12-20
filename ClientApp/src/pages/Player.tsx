@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import Clip from '../components/Clip';
-import { useParams } from 'react-router-dom';
+import { useLocation, useParams } from 'react-router-dom';
 import { secondsToHHMMSS } from '../helpers/utils';
 import { SyntheticEvent, useContext, useEffect, useRef, useState } from 'react';
 import { postMessage } from '../helpers/messenger';
@@ -34,8 +34,14 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const { t } = useTranslation();
 
   let { game, video, videoType } = useParams<PlayerParams>();
-  let folder = videos.find((v) => v.fileName.includes(video))?.folder;
-  let fps = videos.find((v) => v.fileName.includes(video))?.metadata?.fps;
+  // the video that was clicked: by its id when the card gave one (two files with one name in two folders are two videos), else by name
+  const wantedId = new URLSearchParams(useLocation().search).get('id');
+  const current = (wantedId ? videos.find((v) => v.id === wantedId) : undefined) ?? videos.find((v) => v.fileName.includes(video));
+  let folder = current?.folder;
+  let fps = current?.metadata?.fps;
+  // a reference stays where the user keeps it: it is played from the address the host gave, and nothing is cut from it or
+  // written about it here
+  const external = current?.external === true;
 
   const videoElement = useRef<HTMLVideoElement>(null);
   const volumeSliderElement = useRef<HTMLInputElement>(null);
@@ -309,6 +315,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
   }
 
   function handleSaveClips() {
+    if (external) return;
     let convertedClips: any[] = [];
     clips.forEach((clip) => {
       convertedClips.push({
@@ -344,6 +351,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
   // are stored in the video's .metadata file in seconds.
   function saveBookmarks(newBookmarks: BookmarkInterface[]) {
     setBookmarks(newBookmarks);
+    if (external) return;
     postMessage('UpdateBookmarks', {
       videoPath: `/${game}/${video}`,
       merge: false,
@@ -407,7 +415,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
 
     // bookmarks come from the video's .metadata file (in seconds); convert to
     // percentages of the duration for rendering on the timeline
-    const metadataBookmarks = videos.find((v) => v.fileName.includes(video))?.metadata?.bookmarks;
+    const metadataBookmarks = current?.metadata?.bookmarks;
     if (metadataBookmarks?.length && videoElement.current?.duration) {
       setBookmarks(
         metadataBookmarks.map((b, i) => ({
@@ -485,7 +493,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
         <video
           ref={videoElement}
           className='absolute h-full'
-          src={`${folder}/${game}/${video}`}
+          src={current?.mediaUrl ?? `${folder}/${game}/${video}`}
           onLoadedMetadata={handleVideoLoad}
           onTimeUpdate={handleVideoPlaying}
           onPause={() => setPlaybackClips(-1)}
@@ -795,7 +803,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
               </svg>
             </button>
 
-            {videoType === 'Clips' ? (
+            {videoType === 'Clips' && !external ? (
               <button
                 title={t('playerItem10')}
                 className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-white transition duration-150 ease-in-out bg-blue-400 hover:bg-blue-300 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'

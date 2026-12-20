@@ -58,6 +58,10 @@ namespace RePlays.Library {
         public string Thumbnail { get; set; }
         public string Folder { get; set; }
         public object Metadata { get; set; }
+        // a media that is not in the recordings folder is fetched from these (the media by its id, never by a path); the
+        // interface uses them when they are there
+        public string MediaUrl { get; set; }
+        public string ThumbUrl { get; set; }
     }
 
     public sealed class LibraryFacets {

@@ -61,6 +61,8 @@ namespace RePlays.Library {
         public const int MaxAlbums = 500;
         public const int AlbumNameMax = 60;
         public static readonly string[] TrashOps = ["trash", "restore", "purge", "emptyTrash"];
+        // taking a reference out of the library: the file stays where it is and is never touched (see ImportService.ForgetReference)
+        public const string RemoveFromLibraryOp = "removeFromLibrary";
         public static readonly string[] MetadataOps = ["favorite", "unfavorite", "tagAdd", "tagRemove", "setTitle", "reclassify", "albumAdd", "albumRemove", "albumCreate", "albumRename", "albumDelete"];
 
         readonly object mutateGate = new();
@@ -77,7 +79,7 @@ namespace RePlays.Library {
             lock (mutateGate) {
                 var result = new MutateResult { RequestId = request?.RequestId, Op = request?.Op };
                 if (request == null || string.IsNullOrEmpty(request.Op)) return Refuse(result, "UnknownOp");
-                bool known = MetadataOps.Contains(request.Op) || request.Op == "setGame" || request.Op == "undo" || TrashOps.Contains(request.Op);
+                bool known = MetadataOps.Contains(request.Op) || request.Op == "setGame" || request.Op == RemoveFromLibraryOp || request.Op == "undo" || TrashOps.Contains(request.Op);
                 if (!known) return Refuse(result, "UnknownOp");
                 if (request.Op == "undo") return Undo(result);
 
@@ -104,12 +106,48 @@ namespace RePlays.Library {
                     case "trash":
                         SendToTrash(records, result, progress, cancel);
                         break;
+                    case RemoveFromLibraryOp:
+                        RemoveReferences(records, result, progress, cancel);
+                        break;
                     default:
                         MetadataBatch(request.Op, records, args, result);
                         break;
                 }
                 if (result.Ok > 0) Changed();
                 return result;
+            }
+        }
+
+        // a reference leaves the index and its path is remembered as taken out (so that a scan does not bring it back). Nothing here
+        // writes to the file or its folder: the only thing deleted is the picture the application made of it. A media that is
+        // not a reference (a recording, a copy made by the import) is not touched: those go to the trash
+        void RemoveReferences(List<MediaRecord> records, MutateResult result, Action<int, int> progress, CancellationToken cancel) {
+            if (Import == null) {
+                Refuse(result, "ImportUnavailable");
+                return;
+            }
+            int done = 0;
+            foreach (var record in records) {
+                if (cancel.IsCancellationRequested) {
+                    result.Cancelled = true;
+                    break;
+                }
+                string code;
+                try {
+                    code = Import.ForgetReference(record.Id);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    services.Log($"A reference could not be removed: {e.Message}");
+                    code = ImportFailure.JournalFailed;
+                }
+                if (code == null) {
+                    result.Ok++;
+                    services.ExternalThumbnails?.Delete(record.Id);
+                }
+                else {
+                    result.Failed.Add(new MutateFailure { Id = record.Id, Code = code, Message = code == ImportFailure.NotAReference ? "only what was added by reference can be taken out this way" : null });
+                }
+                progress?.Invoke(++done, records.Count);
             }
         }
 

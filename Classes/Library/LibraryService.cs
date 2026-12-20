@@ -61,19 +61,30 @@ namespace RePlays.Library {
             string rootFull = RootFull;
             var store = facade.Store;
             var page = LibraryQueryEngine.Run(store.Items, store.Roots, Albums(), query, Path.GetFileName(rootFull), store.Revision, services.Zone);
-            foreach (var item in page.Items) Decorate(item, rootFull, isRePlaysWebView);
+            var withoutPicture = new List<string>();
+            foreach (var item in page.Items) Decorate(item, rootFull, isRePlaysWebView, withoutPicture);
+            // the pictures of the references on the page that are not made yet: the visible first, behind the listing
+            if (withoutPicture.Count > 0) facade.Probes.EnqueueRange(withoutPicture, ProbePriority.Visible);
             return page;
         }
 
         // only the items of the page are looked at on the disk: the name of their picture and what their sidecar says
-        void Decorate(LibraryItemDto item, string rootFull, bool isRePlaysWebView) {
+        void Decorate(LibraryItemDto item, string rootFull, bool isRePlaysWebView, List<string> withoutPicture) {
             var record = facade.Store.Find(item.Id);
             if (record == null) return;
             var root = facade.Store.FindRoot(record.RootId);
             string baseFolder = root != null && root.Kind == RootKind.External && root.Path != null ? root.Path : rootFull;
             string full = Path.Combine(baseFolder, record.Rel.Replace('/', Path.DirectorySeparatorChar));
-            // a file of an external root is not served by the recordings folder: that comes with the import step
-            if (root == null || root.Kind == RootKind.Library) {
+            // a file of an external root is not served by the recordings folder: it is fetched by its id (see ExternalMediaFileProvider),
+            // from the address the host makes, and its picture is the application's own. The sidecar is not read: there is none
+            if (root != null && root.Kind == RootKind.External) {
+                item.MediaUrl = services.ExternalLinks?.MediaUrl(record.Id, item.FileName, full, isRePlaysWebView);
+                if (services.ExternalThumbnails != null) {
+                    if (services.ExternalThumbnails.Find(record.Id) != null) item.ThumbUrl = services.ExternalLinks?.ThumbnailUrl(record.Id);
+                    else if (record.State == ItemState.Ok) withoutPicture.Add(record.Id);
+                }
+            }
+            else if (root == null || root.Kind == RootKind.Library) {
                 item.Folder = services.FolderUrl(full, isRePlaysWebView);
                 string thumbs = Path.Combine(Path.GetDirectoryName(full), ".thumbs");
                 string stem = Path.GetFileNameWithoutExtension(full);
@@ -85,6 +96,18 @@ namespace RePlays.Library {
                 }
                 if (record.State == ItemState.Ok) item.Metadata = services.Metadata.Get(full);
             }
+        }
+
+        // where a media is on the disk, for what only needs to show it to the user (open its folder). By id: the interface does not say
+        // which file. A reference is found through the same checks that serve it; a recording must be under the recordings folder
+        public string PathOf(string mediaId) {
+            if (string.IsNullOrEmpty(mediaId)) return null;
+            var record = facade.Store.Find(mediaId);
+            if (record == null) return null;
+            var root = facade.Store.FindRoot(record.RootId);
+            if (root != null && root.Kind == RootKind.External) return new ExternalMediaResolver(facade.Store, () => null).ResolveVideo(mediaId);
+            string full = Path.GetFullPath(Path.Combine(RootFull, record.Rel.Replace('/', Path.DirectorySeparatorChar)));
+            return ImportPaths.IsUnder(full, RootFull) && File.Exists(full) ? full : null;
         }
 
         public static string Serialize(object value) => JsonSerializer.Serialize(value, LibraryJson.Options);

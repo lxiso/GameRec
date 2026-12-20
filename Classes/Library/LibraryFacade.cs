@@ -20,6 +20,10 @@ namespace RePlays.Library {
         // the "folder" of a Video: where the interface builds the address of the file from
         public Func<string, bool, string> FolderUrl { get; set; }
         public Action<string> Log { get; set; } = _ => { };
+        // the files the library keeps outside the recordings folder (references): how the interface is told where to fetch
+        // them, and the pictures made for them. Without them an external media is listed with no address and no picture
+        public ExternalMediaLinks ExternalLinks { get; set; }
+        public IExternalThumbnailMaker ExternalThumbnails { get; set; }
         public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
     }
 
@@ -213,6 +217,10 @@ namespace RePlays.Library {
 
                 var visible = new List<string>();
                 foreach (var media in listed.Ordered) {
+                    if (media.External) {
+                        AddExternal(media, videoList, visible, isRePlaysWebView);
+                        continue;
+                    }
                     string full = FullPath(rootFull, media.Rel);
                     if (!File.Exists(full)) continue;
                     string fileName = media.FileName;
@@ -261,6 +269,7 @@ namespace RePlays.Library {
                         id = media.Id,
                         favorite = media.Favorite,
                         tags = media.Tags,
+                        imported = media.Origin == MediaOrigin.Imported,
                     };
 
                     if (media.Kind == MediaKind.Session) {
@@ -280,6 +289,38 @@ namespace RePlays.Library {
             }
         }
 
+        // a reference: a file that stays where it is, in a folder the library only reads. It is listed from what the index knows
+        // of it (the size and the length were read when it was imported), without looking at the disk: a folder on a slow or
+        // gone volume must not hold the listing, and the state of the root says whether the file can be reached. No sidecar is
+        // read or made (that would be a file next to the user's), and the picture is the application's own
+        void AddExternal(ListedMedia media, VideoList videoList, List<string> visible, bool isRePlaysWebView) {
+            var root = store.FindRoot(media.RootId);
+            if (root == null || string.IsNullOrEmpty(root.Path) || media.Kind == MediaKind.Screenshot) return;
+            string full = Path.Combine(root.Path, media.Rel.Replace('/', Path.DirectorySeparatorChar));
+            string thumb = services.ExternalThumbnails?.Find(media.Id);
+            if (thumb == null && services.ExternalThumbnails != null) visible.Add(media.Id);
+            var video = new Video {
+                size = media.Size,
+                metadata = new VideoMetadata { duration = media.DurationSec ?? 0, fps = media.Fps ?? 0, mediaId = media.Id },
+                date = media.CapturedAtUtc.ToLocalTime(),
+                fileName = media.FileName,
+                game = media.Game,
+                thumbnail = "",
+                thumbnailPending = thumb == null,
+                folder = "",
+                id = media.Id,
+                favorite = media.Favorite,
+                tags = media.Tags,
+                imported = true,
+                external = true,
+                mediaUrl = services.ExternalLinks?.MediaUrl(media.Id, media.FileName, full, isRePlaysWebView),
+                thumbUrl = thumb == null ? null : services.ExternalLinks?.ThumbnailUrl(media.Id),
+            };
+            // a reference weighs nothing on the disk of the library: it is shown with its size but not counted in the sizes of the lists
+            if (media.Kind == MediaKind.Session) videoList.sessions.Add(video);
+            else videoList.clips.Add(video);
+        }
+
         static string FullPath(string rootFull, string rel) => Path.Combine(rootFull, rel.Replace('/', Path.DirectorySeparatorChar));
 
         // what the listing found missing goes to the queue, the visible first (in the order they are listed), then the rest of
@@ -293,11 +334,28 @@ namespace RePlays.Library {
             Probes.EnqueueRange(background, ProbePriority.Background);
         }
 
+        // the picture of a reference, in the folder of the application. What the import read (the length) is in the index; nothing
+        // is written next to the file. The root being offline is not the file being gone: the job is left for the next listing
+        ProbeJobResult ProcessExternal(MediaRecord record, LibraryRoot root, CancellationToken cancel) {
+            if (services.ExternalThumbnails == null || string.IsNullOrEmpty(root.Path)) return ProbeJobResult.Failed;
+            if (record.State == ItemState.Missing) return ProbeJobResult.Missing;
+            if (root.State == RootState.Offline) return ProbeJobResult.Skipped;
+            string full = Path.Combine(root.Path, record.Rel.Replace('/', Path.DirectorySeparatorChar));
+            if (services.ExternalThumbnails.Find(record.Id) != null) return ProbeJobResult.Done;
+            if (!File.Exists(full)) return ProbeJobResult.Missing;
+            if (record.DurationSec is not > 0) return ProbeJobResult.Failed;
+            cancel.ThrowIfCancellationRequested();
+            return services.ExternalThumbnails.Make(full, record.DurationSec.Value, record.Id, cancel) != null ? ProbeJobResult.Done : ProbeJobResult.Failed;
+        }
+
         // the work on one media, on the thread of the queue: the probe, the picture, and what was found put in the index.
         // Nothing here holds the lock of the listing, so a listing is never held up behind a process
         ProbeJobResult Process(string id, CancellationToken cancel) {
             var record = store.Find(id);
-            if (record == null || record.RootId != LibraryIndexer.MainRootId) return ProbeJobResult.Missing;
+            if (record == null) return ProbeJobResult.Missing;
+            var recordRoot = store.FindRoot(record.RootId);
+            if (recordRoot != null && recordRoot.Kind == RootKind.External) return ProcessExternal(record, recordRoot, cancel);
+            if (record.RootId != LibraryIndexer.MainRootId) return ProbeJobResult.Missing;
             string root = Path.GetFullPath(services.PlaysFolder()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
             string full = FullPath(root, record.Rel);
             if (!File.Exists(full)) return ProbeJobResult.Missing;

@@ -23,6 +23,15 @@ interface Props {
   videoType?: string;
   folder?: string;
   thumb?: string;
+  // the identity in the library; where the video and its picture are, when they are not under "folder"; and what kind of
+  // item it is. A reference (external) is a file the library only reads: it can be taken out of the library and nothing else
+  id?: string;
+  external?: boolean;
+  imported?: boolean;
+  mediaUrl?: string;
+  thumbUrl?: string;
+  // takes a reference out of the library (the file is not touched)
+  onRemoveReference?: () => void;
   autoClip?: AutoClipInfo;
   clipInfo?: ClipInfo;
   checked?: boolean;
@@ -44,6 +53,11 @@ export const Card: React.FC<Props> = ({
   video = '',
   videoType = '',
   folder = '',
+  id,
+  external,
+  imported,
+  thumbUrl,
+  onRemoveReference,
   autoClip,
   clipInfo,
   checked,
@@ -128,31 +142,46 @@ export const Card: React.FC<Props> = ({
               className='absolute right-0 w-auto mt-2 origin-top-right bg-white border border-gray-500 divide-y divide-gray-100 rounded-md shadow-lg outline-none'
               role='menu'
             >
+              {/* compressing writes a file next to the video: not for a file that stays where the user keeps it */}
+              {!external && (
+                <div
+                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  onClick={() => {
+                    handleCompress();
+                  }}
+                >
+                  {t('componentsCardItem01')}
+                </div>
+              )}
               <div
                 className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
                 onClick={() => {
-                  handleCompress();
-                }}
-              >
-                {t('componentsCardItem01')}
-              </div>
-              <div
-                className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
-                onClick={() => {
-                  postMessage('ShowInFolder', { filePath: `${game}/${video}` });
+                  // by identity when the library knows the video: where a reference is, the interface does not say
+                  if (id) postMessage('LibraryShowInFolder', { id });
+                  else postMessage('ShowInFolder', { filePath: `${game}/${video}` });
                 }}
               >
                 {t('componentsCardItem02')}
               </div>
-              <div
-                className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
-                onClick={() => {
-                  postMessage('Delete', { filePaths: [`${game}/${video}`] });
-                }}
-              >
-                {t('componentsCardItem03')}
-              </div>
-              {videoType === 'Clips' && (
+              {external ? (
+                // the file is not deleted from here, only the library forgets it
+                <div
+                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  onClick={() => onRemoveReference?.()}
+                >
+                  {t('libraryRemoveFromLibrary')}
+                </div>
+              ) : (
+                <div
+                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  onClick={() => {
+                    postMessage('Delete', { filePaths: [`${game}/${video}`] });
+                  }}
+                >
+                  {t('componentsCardItem03')}
+                </div>
+              )}
+              {videoType === 'Clips' && !external && (
                 <div
                   className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
                   onClick={() => {
@@ -168,7 +197,11 @@ export const Card: React.FC<Props> = ({
       </div>
       <Link
         className='rounded-lg'
-        to={`/player/${encodeURIComponent(game)}/${video}/${videoType}`}
+        to={{
+          pathname: `/player/${encodeURIComponent(game)}/${encodeURIComponent(video)}/${videoType}`,
+          // two files with the same name in two folders are two videos: the player finds the one that was clicked by its id
+          search: id ? `?id=${encodeURIComponent(id)}` : '',
+        }}
         onClick={() => {
           console.log(folder);
         }}
@@ -250,11 +283,23 @@ export const Card: React.FC<Props> = ({
             </span>
           )}
           <div className='absolute z-30 w-full h-full bg-black opacity-0 group-hover:opacity-50' />
-          {thumb && <img className='absolute z-20 w-full' alt='' src={`${folder}/${encodeURIComponent(game)}/.thumbs/${thumb}`} />}
+          {thumbUrl ? (
+            <img className='absolute z-20 w-full' alt='' src={thumbUrl} />
+          ) : (
+            thumb && <img className='absolute z-20 w-full' alt='' src={`${folder}/${encodeURIComponent(game)}/.thumbs/${thumb}`} />
+          )}
           <img className='relative z-10 w-full' alt='' src={'video_thumbnail_placeholder.png'} />
         </div>
         <div className='bg-white dark:bg-gray-900 text-gray-800 dark:text-white w-full rounded-b-lg p-4 text-xs font-medium'>
           {game}
+          {imported && (
+            <span
+              className='ml-2 py-0.5 px-2 rounded-full border border-gray-500 font-normal'
+              title={external ? t('libraryLinkedHint') : undefined}
+            >
+              {external ? t('libraryLinked') : t('libraryImported')}
+            </span>
+          )}
           <p className='text-gray-700 dark:text-gray-400 font-light'>
             {new Date(date).toLocaleDateString()} |{' '}
             {new Date(date).toLocaleTimeString([], {

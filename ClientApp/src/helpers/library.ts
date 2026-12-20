@@ -25,6 +25,9 @@ export interface LibraryItem {
   thumbnail?: string | null;
   folder?: string | null;
   metadata?: Video['metadata'] | null;
+  // a media that is not in the recordings folder is fetched from these (by its id, never by a path)
+  mediaUrl?: string | null;
+  thumbUrl?: string | null;
 }
 
 export interface LibraryFacets {
@@ -56,7 +59,8 @@ export const PAGE_SIZE = 200;
 // the tabs are presets of the kinds
 export const TAB_KINDS: Record<string, string[]> = {
   Sessions: ['Session'],
-  Clips: ['Clip', 'Replay', 'AutoClip'],
+  // what was imported is listed with the clips
+  Clips: ['Clip', 'Replay', 'AutoClip', 'Import'],
   Screenshots: ['Screenshot'],
 };
 
@@ -115,6 +119,10 @@ export function itemToVideo(item: LibraryItem): Video {
     id: item.id,
     favorite: item.favorite,
     tags: item.tags,
+    imported: item.origin === 'imported' ? true : undefined,
+    external: item.external ? true : undefined,
+    mediaUrl: item.mediaUrl ?? undefined,
+    thumbUrl: item.thumbUrl ?? undefined,
     metadata: item.metadata ?? { duration: item.durationSec ?? 0, fps: item.fps ?? undefined },
   };
 }

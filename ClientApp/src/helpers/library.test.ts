@@ -78,7 +78,7 @@ describe('the query', () => {
   });
 
   it('turns each tab into its kinds and leaves "All Games" out', () => {
-    expect(buildQuery(filters({ tab: 'Clips' }), 'r', 0, 10).kinds).toEqual(['Clip', 'Replay', 'AutoClip']);
+    expect(buildQuery(filters({ tab: 'Clips' }), 'r', 0, 10).kinds).toEqual(['Clip', 'Replay', 'AutoClip', 'Import']);
     expect(buildQuery(filters({ tab: 'Screenshots' }), 'r', 0, 10).kinds).toEqual(['Screenshot']);
     expect(buildQuery(filters(), 'r', 0, 10).games).toBeUndefined();
     expect(buildQuery(filters({ game: 'CS2' }), 'r', 0, 10).games).toEqual(['CS2']);
@@ -149,6 +149,25 @@ describe('an item as a card takes it', () => {
     expect(v.metadata.duration).toBe(12);
     expect(v.metadata.fps).toBe(30);
     expect(itemToVideo(item('b', { metadata: { duration: 99, kills: 3 } })).metadata.kills).toBe(3);
+    // a recording has none of what a reference has
+    expect(v.external).toBeUndefined();
+    expect(v.mediaUrl).toBeUndefined();
+    expect(v.thumbUrl).toBeUndefined();
+  });
+});
+
+describe('what was imported', () => {
+  it('takes the address and the picture the host gave and says it is a reference', () => {
+    const v = itemToVideo(item('r', { kind: 'Import', external: true, origin: 'imported', mediaUrl: 'http://s/media/T/.ext/m/r/x.mp4', thumbUrl: 'http://s/media/T/.ext/t/r.jpg', thumbnail: null, folder: null, durationSec: 90 }));
+    expect(v).toMatchObject({ external: true, imported: true, mediaUrl: 'http://s/media/T/.ext/m/r/x.mp4', thumbUrl: 'http://s/media/T/.ext/t/r.jpg', thumbnail: '', folder: '' });
+    expect(v.metadata.duration).toBe(90);
+  });
+
+  it('is a copy, not a reference, when it is imported but in the recordings folder', () => {
+    const v = itemToVideo(item('c', { kind: 'Import', external: false, origin: 'imported', thumbnail: 't.jpg', folder: 'http://x' }));
+    expect(v.imported).toBe(true);
+    expect(v.external).toBeUndefined();
+    expect(v.mediaUrl).toBeUndefined();
   });
 });
 

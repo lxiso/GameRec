@@ -135,15 +135,26 @@ export const VideosPage: React.FC<Props> = ({
     anchor.current = key;
   }
 
+  // what stays where the user keeps it (a reference) is never deleted from here: it is taken out of the library, by its id,
+  // and the file is not touched. The two are asked for apart, each with its own answer
+  const referenceKeys = new Set((videos ?? []).filter((v) => v.external).map(selectionKey));
+  const selectedReferences = (videos ?? []).filter((v) => v.external && selected.has(selectionKey(v)));
+
   function onVideoDelete() {
     // by identity where the library knows the media (it goes to the trash, in the recordings folder), by name only for what
     // has no id yet
-    const list = videos ?? [];
-    const ids = idsOf(selected, list).ids;
-    const filePaths = pathsOf(selected, list);
-    setSelected(new Set());
+    const files = (videos ?? []).filter((v) => !v.external);
+    const ids = idsOf(selected, files).ids;
+    const filePaths = pathsOf(selected, files);
+    setSelected((current) => new Set([...current].filter((key) => referenceKeys.has(key))));
     if (ids.length > 0) mutations.mutate('trash', ids);
     if (filePaths.length > 0) postMessage('Delete', {filePaths});
+  }
+
+  function removeReferences(ids: string[]) {
+    if (ids.length === 0) return;
+    setSelected((current) => new Set([...current].filter((key) => !referenceKeys.has(key))));
+    mutations.mutate('removeFromLibrary', ids);
   }
 
   function clearFilters() {
@@ -210,6 +221,8 @@ export const VideosPage: React.FC<Props> = ({
             selectAll={() => setSelected(new Set((videos ?? []).map(selectionKey)))}
             unSelectAll={() => setSelected(new Set())}
             deleteSelected={() => onVideoDelete()}
+            referenceCount={selectedReferences.length}
+            onRemoveReferences={() => removeReferences(selectedReferences.map((v) => v.id!).filter(Boolean))}
             onFavorite={(value) => mutations.mutate(value ? 'favorite' : 'unfavorite', idsOf(selected, videos ?? []).ids)}
             onAddTag={(tag) => mutations.mutate('tagAdd', idsOf(selected, videos ?? []).ids, {tag})}
             busy={mutations.busy}
@@ -298,6 +311,12 @@ export const VideosPage: React.FC<Props> = ({
                   videos[index].metadata.win !== undefined ? videos[index].metadata.win : undefined
                 }
                 thumb={videos[index].thumbnail}
+                id={videos[index].id}
+                external={videos[index].external}
+                imported={videos[index].imported}
+                mediaUrl={videos[index].mediaUrl}
+                thumbUrl={videos[index].thumbUrl}
+                onRemoveReference={() => removeReferences(videos[index].id ? [videos[index].id!] : [])}
                 autoClip={videos[index].metadata.autoClip}
                 clipInfo={videos[index].metadata.clip}
                 checked={selected.has(selectionKey(videos[index]))}

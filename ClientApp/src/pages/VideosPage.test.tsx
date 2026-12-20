@@ -36,6 +36,11 @@ vi.mock('../components/Card', () => ({
     <label>
       <input type='checkbox' aria-label={`select ${p.game}/${p.video}`} checked={!!p.checked} onChange={p.onChange} />
       {p.game}/{p.video}
+      {p.external && (
+        <button type='button' onClick={p.onRemoveReference}>
+          {`remove ${p.video}`}
+        </button>
+      )}
     </label>
   ),
 }));
@@ -145,6 +150,51 @@ describe('the videos page', () => {
     fireEvent.click(screen.getByText('componentVideoDeleteControlsItem04'));
     expect(posted.find((p) => p.message === 'Delete')!.data).toEqual({ filePaths: ['G/new-ses.mp4'] });
     expect(posted.find((p) => p.message === 'LibraryMutate')).toBeUndefined();
+  });
+
+  describe('what stays where the user keeps it', () => {
+    const ref = { ...video('G', 'ref.mp4'), id: 'idr', external: true, imported: true, mediaUrl: 'http://s/m/idr/ref.mp4' } as Video;
+
+    it('is taken out of the library by id, never sent to the trash or deleted by name', () => {
+      render(page([A, ref]));
+      fireEvent.click(screen.getByLabelText('select G/ref.mp4'));
+      expect(screen.queryByText('componentVideoDeleteControlsItem04')).toBeNull(); // nothing here to delete
+      fireEvent.click(screen.getByText('libraryRemoveFromLibrary (1)'));
+      expect(posted.find((p) => p.message === 'LibraryMutate')!.data).toMatchObject({ op: 'removeFromLibrary', target: { ids: ['idr'] } });
+      expect(posted.find((p) => p.message === 'Delete')).toBeUndefined();
+      expect(screen.getByLabelText('select G/ref.mp4')).not.toBeChecked();
+    });
+
+    it('is left out of the delete when it is selected with a file of the library, and stays selected', () => {
+      render(page([A, ref]));
+      fireEvent.click(screen.getByLabelText('select G/a-ses.mp4'));
+      fireEvent.click(screen.getByLabelText('select G/ref.mp4'));
+      fireEvent.click(screen.getByText('componentVideoDeleteControlsItem04'));
+      const mutations = posted.filter((p) => p.message === 'LibraryMutate');
+      expect(mutations).toHaveLength(1);
+      expect(mutations[0].data).toMatchObject({ op: 'trash', target: { ids: ['ida'] } });
+      expect(screen.getByLabelText('select G/ref.mp4')).toBeChecked();
+      expect(screen.getByLabelText('select G/a-ses.mp4')).not.toBeChecked();
+    });
+
+    it('is taken out of the library from its own card, by its id', () => {
+      render(page([A, ref]));
+      fireEvent.click(screen.getByText('remove ref.mp4'));
+      expect(posted.find((p) => p.message === 'LibraryMutate')!.data).toMatchObject({ op: 'removeFromLibrary', target: { ids: ['idr'] } });
+      expect(posted.find((p) => p.message === 'Delete')).toBeUndefined();
+    });
+
+    it('comes from the library when the user searches, with its address and picture', () => {
+      render(page([A, ref]));
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ref' } });
+      act(() => {
+        vi.advanceTimersByTime(250);
+      });
+      answer(lastQuery().requestId, [item('ref.mp4', { id: 'idr', kind: 'Import', external: true, origin: 'imported', mediaUrl: 'http://s/m/idr/ref.mp4', thumbUrl: 'http://s/t/idr.jpg', thumbnail: null, folder: null })]);
+      fireEvent.click(screen.getByLabelText('select G/ref.mp4'));
+      fireEvent.click(screen.getByText('libraryRemoveFromLibrary (1)'));
+      expect(posted.find((p) => p.message === 'LibraryMutate')!.data).toMatchObject({ op: 'removeFromLibrary', target: { ids: ['idr'] } });
+    });
   });
 
   it('selects a range with shift', () => {

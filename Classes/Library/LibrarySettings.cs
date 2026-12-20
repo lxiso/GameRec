@@ -34,6 +34,10 @@ namespace RePlays.Library {
         public string defaultMode { get; set; } = "reference";
         public bool pauseWhileRecording { get; set; } = true;
         public int copyReserveGb { get; set; } = 2;
+        // how a video that stays where it is (a reference) is given to the interface: server (the local web server, with the
+        // token; the default) or file (a file:// address, only in the release build on Windows, where the interface is the
+        // application's own webview). See ExternalMediaPolicy
+        public string externalMediaUri { get; set; } = ExternalMediaPolicy.ServerMode;
     }
 
     public class LibrarySettings {

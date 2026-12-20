@@ -346,11 +346,27 @@ namespace RePlays.Utils {
                     Thumbnails = new RealThumbnails(),
                     FolderUrl = FolderUrlOf,
                     Log = line => Logger.WriteLine(line),
+                    // the files the library keeps outside the recordings folder: fetched by id from the local server (or, when the
+                    // user chose it and the host allows it, by file://), with the pictures made in the cfg folder
+                    ExternalLinks = new ExternalMediaLinks(() => RePlays.Classes.Utils.WebServer.MediaBaseUrl, () => ExternalMediaPolicy.FileUriAllowed(OperatingSystem.IsWindows(), IsReleaseBuild, SettingsService.Settings?.storageSettings?.library?.import?.externalMediaUri)),
+                    ExternalThumbnails = new ExternalThumbnails(ExternalThumbnailFolder, new ProcessToolRunner(), () => Path.Join(GetFFmpegFolder(), "ffmpeg"), line => Logger.WriteLine(line)),
                 };
             }
         }
 
         static LibraryService libraryService;
+
+#if RELEASE
+        const bool IsReleaseBuild = true;
+#else
+        const bool IsReleaseBuild = false;
+#endif
+
+        // where the pictures of the references are kept: never next to the file they are of
+        static string ExternalThumbnailFolder() => Path.Combine(GetCfgFolder(), "library", "thumbs");
+
+        // what the local web server asks to find a reference by its id
+        public static ExternalMediaResolver GetExternalMediaResolver() => new(GetLibraryFacade().Store, ExternalThumbnailFolder);
 
         // what the interface asks of the library (queries, and the operations of the next steps)
         public static LibraryService GetLibraryService() {

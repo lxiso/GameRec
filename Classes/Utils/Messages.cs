@@ -24,6 +24,11 @@ namespace RePlays.Utils {
         public string sortBy { get; set; }
     }
 
+    // by the identity the library gives a media: the interface does not say where the file is
+    public class LibraryShowInFolder {
+        public string id { get; set; }
+    }
+
     public class ShowInFolder {
         private string _filePath;
         public string filePath {
@@ -391,6 +396,23 @@ namespace RePlays.Utils {
                         var dolphin = new ProcessStartInfo("dolphin");
                         dolphin.ArgumentList.Add("--select");
                         dolphin.ArgumentList.Add(filePath);
+                        Process.Start(dolphin);
+#endif
+                    }
+                    break;
+                case "LibraryShowInFolder": {
+                        LibraryShowInFolder data = JsonSerializer.Deserialize<LibraryShowInFolder>(webMessage.data);
+                        string found = GetLibraryService().PathOf(data?.id);
+                        if (found == null) {
+                            Logger.WriteLine("LibraryShowInFolder: no such media, or the file is not there");
+                            break;
+                        }
+#if WINDOWS
+                        Process.Start("explorer.exe", string.Format("/select,\"{0}\"", found));
+#else
+                        var dolphin = new ProcessStartInfo("dolphin");
+                        dolphin.ArgumentList.Add("--select");
+                        dolphin.ArgumentList.Add(found);
                         Process.Start(dolphin);
 #endif
                     }

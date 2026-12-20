@@ -37,6 +37,18 @@ namespace RePlays.Utils {
         public bool favorite { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<string> tags { get; set; }
+        // brought in from elsewhere (a copy in the recordings folder, or a reference to a file that stays where it is)
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool imported { get; set; }
+        // a reference: the file is not in the recordings folder, the library only reads it and it is never deleted from here
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool external { get; set; }
+        // where the interface fetches the video and its picture from, when they are not under "folder" (a reference). The
+        // interface uses them when they are there and builds the address from "folder" when they are not
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string mediaUrl { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string thumbUrl { get; set; }
     }
 
     public class VideoMetadata {
