@@ -264,6 +264,11 @@ namespace RePlays.Utils {
                     break;
                 case "RetrieveVideos": {
                         RetrieveVideos data = JsonSerializer.Deserialize<RetrieveVideos>(webMessage.data);
+                        // the id is echoed in the answer: one that does not fit is turned down with no answer and no change of the order
+                        if (!VideoList.IsValidRequestId(data.requestId)) {
+                            Logger.WriteLine("RetrieveVideos: request turned down, its id is not valid");
+                            break;
+                        }
                         videoSortSettings.game = data.game;
                         videoSortSettings.sortBy = data.sortBy;
                         var t = await Task.Run(() => GetAllVideos(

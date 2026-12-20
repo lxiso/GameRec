@@ -351,6 +351,16 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void Each_listing_of_the_index_is_numbered_later_than_the_one_before() {
+            using var indexed = new ListingHarness();
+            indexed.Populate();
+            var first = indexed.IndexedFirst("All Games", "Latest");
+            var second = indexed.IndexedFirst("Valorant", "Oldest");
+            Assert.True(first.revision > 0);
+            Assert.True(second.revision > first.revision);
+        }
+
+        [Fact]
         public void A_lost_index_is_rebuilt_from_the_disk_and_the_lists_are_the_same() {
             using var legacy = new ListingHarness();
             using var indexed = new ListingHarness();

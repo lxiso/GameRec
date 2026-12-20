@@ -20,6 +20,22 @@ namespace RePlays.Utils {
         public long screenshotsSize { get; set; }
         public List<Video> corrupted { get; set; }
 
+        // The order the lists were read from the library in: a list with a higher number was read after one with a lower number,
+        // so the interface can drop a push that arrives after a newer list. 0 (not sent) is a list that was not numbered
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public long revision { get; set; }
+
+        static long lastRevision;
+
+        // taken when the library is read (inside the lock of the listing), never later
+        public static long NextRevision() => System.Threading.Interlocked.Increment(ref lastRevision);
+
+        static readonly System.Text.RegularExpressions.Regex RequestIdPattern =
+            new("\\A[A-Za-z0-9_-]{1,64}\\z", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+        // The id of a request is optional (an older page sends none) but, as it is repeated in the answer, never unbounded
+        public static bool IsValidRequestId(string requestId) => requestId == null || RequestIdPattern.IsMatch(requestId);
+
         // What is sent to the interface. When it asked, the id of its request goes along (an old answer is told from the latest by
         // it); the lists the host pushes by itself carry none
         public string ToJson(string requestId = null) {

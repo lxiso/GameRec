@@ -40,7 +40,7 @@ const send = (message: string, body: unknown) =>
     listeners.slice().forEach((l) => l({ data: { message, data: JSON.stringify(body) } } as unknown as Event));
   });
 
-const reply = (game: string, sortBy: string, names: string[], requestId?: string) =>
+const reply = (game: string, sortBy: string, names: string[], requestId?: string, revision?: number) =>
   send('RetrieveVideos', {
     game,
     sortBy,
@@ -52,6 +52,7 @@ const reply = (game: string, sortBy: string, names: string[], requestId?: string
     sessionsSize: 0,
     corrupted: [],
     ...(requestId === undefined ? {} : { requestId }),
+    ...(revision === undefined ? {} : { revision }),
   });
 
 const requests = () => posted.filter((p) => p.message === 'RetrieveVideos').map((p) => p.data);
@@ -142,11 +143,46 @@ describe('the lists of the application against answers that arrive late', () => 
     expect(shown()).toBe('CS2|Largest|cs2.mkv');
   });
 
-  it('keeps taking an answer without id (a host that does not repeat it) in the old flows', async () => {
+  it('keeps taking an answer without id or revision (a host that does not send them) in the old flows', async () => {
     await start();
-    reply('Old Host', 'Latest', ['a.mkv']);
-    expect(shown()).toBe('Old Host|Latest|a.mkv');
-    reply('Old Host', 'Oldest', ['b.mkv']);
-    expect(shown()).toBe('Old Host|Oldest|b.mkv');
+    reply('All Games', 'Latest', ['a.mkv']);
+    expect(shown()).toBe('All Games|Latest|a.mkv');
+    const { requestVideos } = await import('./helpers/retrieveVideos');
+    requestVideos({ game: 'All Games', sortBy: 'Oldest' });
+    reply('All Games', 'Oldest', ['b.mkv']);
+    expect(shown()).toBe('All Games|Oldest|b.mkv');
+  });
+
+  it('drops a push read before the answer shown, for the same game and order', async () => {
+    await start();
+    send('LibraryChanged', { revision: 1 });
+    act(() => {
+      vi.advanceTimersByTime(LIBRARY_CHANGED_DEBOUNCE_MS + 10);
+    });
+    const [, changed] = requests();
+    // the newer (asked for) answer is shown first, then the push the host read before it
+    reply('All Games', 'Latest', ['base.mkv', 'new.mkv'], changed.requestId, 8);
+    reply('All Games', 'Latest', ['base.mkv'], undefined, 7);
+    expect(shown()).toBe('All Games|Latest|base.mkv,new.mkv');
+    // a push read after it is still taken
+    reply('All Games', 'Latest', ['base.mkv', 'new.mkv', 'later.mkv'], undefined, 9);
+    expect(shown()).toBe('All Games|Latest|base.mkv,new.mkv,later.mkv');
+  });
+
+  it('drops a push made for the game and order before the ones asked for last', async () => {
+    await start();
+    reply('All Games', 'Latest', ['all.mkv'], requests()[0].requestId, 1);
+    const { requestVideos } = await import('./helpers/retrieveVideos');
+    requestVideos({ game: 'CS2', sortBy: 'Largest' });
+    const chosen = requests().at(-1)!;
+    reply('CS2', 'Largest', ['cs2.mkv'], chosen.requestId, 3);
+    // read for the old game, with a number the interface has not seen yet or one without number
+    reply('All Games', 'Latest', ['late.mkv'], undefined, 4);
+    reply('All Games', 'Latest', ['late.mkv']);
+    expect(shown()).toBe('CS2|Largest|cs2.mkv');
+    // and while the answer to the new choice has not come, the push for the old one is refused as well
+    requestVideos({ game: 'CS2', sortBy: 'Oldest' });
+    reply('CS2', 'Largest', ['pushed.mkv'], undefined, 5);
+    expect(shown()).toBe('CS2|Largest|cs2.mkv');
   });
 });

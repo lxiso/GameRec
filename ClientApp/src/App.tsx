@@ -96,8 +96,9 @@ function App() {
 
     switch (message) {
       case 'RetrieveVideos':
-        // an answer to a request that is not the latest one is old: a newer one is on its way (or already shown)
-        if (!acceptVideos(data.requestId)) break;
+        // an answer to a request that is not the latest one is old: a newer one is on its way (or already shown); so is a push
+        // that was read before the list shown, or for another game or order than the one asked for last
+        if (!acceptVideos(data)) break;
         setGameSort(data.game);
         setTypeSort(data.sortBy);
         setGameList(data.games);

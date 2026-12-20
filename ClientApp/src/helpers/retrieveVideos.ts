@@ -2,26 +2,41 @@ import { postMessage } from './messenger';
 
 // The lists of the application come from RetrieveVideos, asked from several places (the filters, the probes, a change in the
 // library) and answered in any order. Each request carries a number and the host repeats it in its answer: only the answer to
-// the latest request is taken. An answer with no number is a list the host pushed by itself and is always taken.
-// One number is kept (the last), so nothing grows.
+// the latest request is taken. An answer with no number is a list the host pushed by itself; it is taken unless it is older than
+// what is shown (a lower revision) or was made for another game or order than the latest one asked for.
+// Only the last request, the last listing and the highest revision are kept, so nothing grows.
 const PREFIX = 'rv';
 let counter = 0;
 let latest = '';
+let latestListing: { game: string; sortBy: string } | null = null;
+let shownRevision = 0;
 
 export function requestVideos(listing: { game: string; sortBy: string }): string {
   const requestId = `${PREFIX}${++counter}`;
   latest = requestId;
+  latestListing = { game: listing.game, sortBy: listing.sortBy };
   postMessage('RetrieveVideos', { game: listing.game, sortBy: listing.sortBy, requestId });
   return requestId;
 }
 
-export function acceptVideos(requestId: unknown): boolean {
-  if (requestId === undefined || requestId === null) return true;
-  return requestId === latest;
+// `list` is what the host sent. True when it is to be shown (and then it counts as what is shown)
+export function acceptVideos(list: { requestId?: unknown; revision?: unknown; game?: unknown; sortBy?: unknown }): boolean {
+  const revision = typeof list.revision === 'number' ? list.revision : 0;
+  if (list.requestId === undefined || list.requestId === null) {
+    // a push: made before what is shown (it was read earlier), or for a game or order that is no longer the one asked for
+    if (revision > 0 && revision < shownRevision) return false;
+    if (latestListing && (list.game !== latestListing.game || list.sortBy !== latestListing.sortBy)) return false;
+  } else if (list.requestId !== latest) {
+    return false;
+  }
+  if (revision > shownRevision) shownRevision = revision;
+  return true;
 }
 
 // for the tests: the next request starts over
 export function resetRequestedVideos() {
   counter = 0;
   latest = '';
+  latestListing = null;
+  shownRevision = 0;
 }

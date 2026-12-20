@@ -209,6 +209,8 @@ namespace RePlays.Library {
         public VideoList Build(string game, string sortBy, bool isRePlaysWebView) {
             lock (gate) {
                 Refresh();
+                // numbered after the index is brought up to date: a higher number is a list read later
+                long revision = VideoList.NextRevision();
                 string playsFolder = services.PlaysFolder();
                 string rootName = Path.GetFileName(Path.GetFullPath(playsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar));
                 string rootFull = Path.GetFullPath(playsFolder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -220,6 +222,7 @@ namespace RePlays.Library {
                     game = game,
                     games = listed.Games,
                     sortBy = sortBy,
+                    revision = revision,
                     sessions = [],
                     clips = [],
                     screenshots = [],

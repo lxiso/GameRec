@@ -316,7 +316,11 @@ namespace RePlays.Utils {
         public static bool UseLibraryIndex = true;
 
         public static VideoList GetAllVideosLegacy(string game, string sortBy, bool isVideoList, bool isRePlaysWebView = false) {
-            return LegacyListing.Build(GetListingServices(), game, sortBy, isRePlaysWebView);
+            // numbered before the disk is read (this way has no lock): the number never says "later" of a list read earlier
+            long revision = VideoList.NextRevision();
+            var list = LegacyListing.Build(GetListingServices(), game, sortBy, isRePlaysWebView);
+            if (list != null) list.revision = revision;
+            return list;
         }
 
         sealed class RealProbe : IMediaProbe {
