@@ -34,6 +34,10 @@ namespace RePlays.Library {
 
         public JsonJournalStore Store => facade.Store;
 
+        // bringing in files from elsewhere (preview, copy or reference, the ledger). Set by whoever has the real ffprobe and the
+        // volume; there is no screen for it yet
+        public ImportService Import { get; set; }
+
         // something changed on the disk or in the index: the next query reads the disk again
         public void Changed() {
             lock (refreshGate) lastRefreshUtc = DateTime.MinValue;

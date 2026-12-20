@@ -21,6 +21,9 @@ namespace RePlays.Library {
             this.roots = roots;
         }
 
+        // throws when the path is under a folder the library only reads. For what writes without going through IFileOps (a stream)
+        public void EnsureWritable(string path) => Writable(path);
+
         void Writable(string path) {
             if (string.IsNullOrEmpty(path)) return;
             string full;

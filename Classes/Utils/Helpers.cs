@@ -359,6 +359,14 @@ namespace RePlays.Utils {
                     // read when the cleanup runs: the user changes these while the application is open
                     PolicyProvider = () => RetentionPolicyFactory.From(SettingsService.Settings.storageSettings.autoManageSpace, SettingsService.Settings.storageSettings.manageSpaceLimit, SettingsService.Settings.storageSettings.manageTimeLimit, SettingsService.Settings.storageSettings.library),
                     References = new NoReferences(),
+                    Import = new ImportService(GetLibraryFacade().Store, new ImportServices {
+                        Probe = new FfprobeImportProbe(new ProcessToolRunner(), () => Path.Join(GetFFmpegFolder(), "ffprobe")),
+                        LibraryFolder = GetPlaysFolder,
+                        Settings = () => SettingsService.Settings.storageSettings.library?.import ?? new ImportSettings(),
+                        IsRecording = () => RecordingService.IsRecording,
+                        IsBeingRecorded = IsBeingRecorded,
+                        Log = line => Logger.WriteLine(line),
+                    }),
                 };
             }
         }

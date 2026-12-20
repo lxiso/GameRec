@@ -97,6 +97,16 @@ namespace RePlays.Library {
             }
         }
 
+        public IReadOnlyList<LedgerEntry> Ledger {
+            get {
+                lock (gate) return state.Ledger.Select(l => l.Clone()).ToList();
+            }
+        }
+
+        public LedgerEntry FindLedger(string pathKey) {
+            lock (gate) return state.Ledger.FirstOrDefault(l => string.Equals(l.PathKey, pathKey, StringComparison.Ordinal))?.Clone();
+        }
+
         public TrashEntry FindTrash(string trashId) {
             lock (gate) return state.Trash.FirstOrDefault(t => t.TrashId == trashId)?.Clone();
         }
@@ -212,6 +222,7 @@ namespace RePlays.Library {
             Root = op.Root?.Clone(),
             Album = op.Album?.Clone(),
             Trash = op.Trash?.Clone(),
+            Ledger = op.Ledger?.Clone(),
         };
 
         // writes the state as the new snapshot (keeping the one it replaces as the backup) and empties the journal. When
@@ -253,6 +264,7 @@ namespace RePlays.Library {
                 read.Roots ??= new List<LibraryRoot>();
                 read.Albums ??= new List<LibraryAlbum>();
                 read.Trash ??= new List<TrashEntry>();
+                read.Ledger ??= new List<LedgerEntry>();
                 read.Meta ??= new Dictionary<string, string>();
                 return read;
             }
@@ -368,6 +380,12 @@ namespace RePlays.Library {
                     break;
                 case JournalOp.RemoveAlbum:
                     if (op.Id != null) target.Albums.RemoveAll(a => a.Id == op.Id);
+                    break;
+                case JournalOp.LedgerPut:
+                    if (op.Ledger != null && !string.IsNullOrEmpty(op.Ledger.PathKey)) {
+                        target.Ledger.RemoveAll(l => string.Equals(l.PathKey, op.Ledger.PathKey, StringComparison.Ordinal));
+                        target.Ledger.Add(op.Ledger);
+                    }
                     break;
                 case JournalOp.SetMeta:
                     if (op.Key != null) target.Meta[op.Key] = op.Value;

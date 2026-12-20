@@ -14,6 +14,11 @@ namespace RePlays.Library {
             return ["-i", videoPath, "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate", "-v", "quiet", "-of", "csv=p = 0"];
         }
 
+        // what the import asks of a file before taking it: how long it is, and which streams it has, in one JSON answer
+        public static List<string> ProbeForImport(string mediaPath) {
+            return ["-v", "error", "-show_entries", "format=duration:stream=codec_type,avg_frame_rate", "-of", "json", "-i", mediaPath];
+        }
+
         // errors are what it prints, nothing when the file is whole
         public static List<string> Verify(string mediaPath) {
             return ["-v", "error", "-i", mediaPath];

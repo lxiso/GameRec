@@ -108,6 +108,22 @@ namespace RePlays.Library {
         public string OriginalRel { get; set; }
     }
 
+    public enum LedgerState { Imported, Ignored }
+
+    // what the import has done with a path on the user's disk: brought in, or taken out of the library again by the user. A path
+    // that is in the ledger is not offered a second time as something new. Keyed by the normalized full path of the source
+    public sealed class LedgerEntry {
+        public string PathKey { get; set; }
+        public long Size { get; set; }
+        public DateTime MtimeUtc { get; set; }
+        public string Fp { get; set; }
+        public string MediaId { get; set; }
+        public LedgerState State { get; set; }
+        public DateTime SinceUtc { get; set; }
+
+        public LedgerEntry Clone() => (LedgerEntry)MemberwiseClone();
+    }
+
     public sealed class LibraryState {
         public const int CurrentSchemaVersion = 1;
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
@@ -117,6 +133,8 @@ namespace RePlays.Library {
         public List<MediaRecord> Items { get; set; } = new();
         public List<LibraryAlbum> Albums { get; set; } = new();
         public List<TrashEntry> Trash { get; set; } = new();
+        // absent in a snapshot made before the import existed: it reads as empty
+        public List<LedgerEntry> Ledger { get; set; } = new();
         public Dictionary<string, string> Meta { get; set; } = new();
     }
 
@@ -128,6 +146,7 @@ namespace RePlays.Library {
         public const string UpsertTrash = "upsertTrash";
         public const string UpsertAlbum = "upsertAlbum";
         public const string RemoveAlbum = "removeAlbum";
+        public const string LedgerPut = "ledgerPut";
 
         public long Seq { get; set; }
         public string Op { get; set; }
@@ -135,6 +154,7 @@ namespace RePlays.Library {
         public LibraryRoot Root { get; set; }
         public LibraryAlbum Album { get; set; }
         public TrashEntry Trash { get; set; }
+        public LedgerEntry Ledger { get; set; }
         public string Id { get; set; }
         public string Key { get; set; }
         public string Value { get; set; }
@@ -143,6 +163,7 @@ namespace RePlays.Library {
         public static JournalOp Remove(string id) => new() { Op = RemoveItem, Id = id };
         public static JournalOp ForRoot(LibraryRoot root) => new() { Op = UpsertRoot, Root = root };
         public static JournalOp ForTrash(TrashEntry entry) => new() { Op = UpsertTrash, Trash = entry };
+        public static JournalOp ForLedger(LedgerEntry entry) => new() { Op = LedgerPut, Ledger = entry };
         public static JournalOp ForAlbum(LibraryAlbum album) => new() { Op = UpsertAlbum, Album = album };
         public static JournalOp RemoveAlbumOp(string id) => new() { Op = RemoveAlbum, Id = id };
         public static JournalOp Meta(string key, string value) => new() { Op = SetMeta, Key = key, Value = value };
