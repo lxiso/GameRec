@@ -305,5 +305,20 @@ namespace RePlays.Tests {
             Assert.Equal(ItemState.Offline, Availability.Effective(new MediaRecord { RootId = "ghost", State = ItemState.Ok }, roots));
             Assert.Equal(ItemState.Ok, Availability.Effective(new MediaRecord { RootId = "main", State = ItemState.Ok }, roots));
         }
+
+        [Fact]
+        public void A_root_that_is_offline_overrides_the_state_of_its_items_and_missing_comes_back_when_it_is_online() {
+            var root = new LibraryRoot { Id = "ext", State = RootState.Online };
+            var missing = new MediaRecord { RootId = "ext", State = ItemState.Missing };
+            Assert.Equal(ItemState.Missing, Availability.Effective(missing, new[] { root }));
+
+            root.State = RootState.Offline;
+            Assert.Equal(ItemState.Offline, Availability.Effective(missing, new[] { root }));
+            Assert.Equal(ItemState.Offline, Availability.Effective(new MediaRecord { RootId = "ext", State = ItemState.Unreadable }, new[] { root }));
+            Assert.Equal(ItemState.Offline, Availability.Effective(new MediaRecord { RootId = "ext", State = ItemState.Ok }, new[] { root }));
+
+            root.State = RootState.Online;
+            Assert.Equal(ItemState.Missing, Availability.Effective(missing, new[] { root }));
+        }
     }
 }

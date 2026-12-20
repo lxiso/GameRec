@@ -38,9 +38,10 @@ namespace RePlays.Library {
         // (the item is not rewritten when the volume goes: one line for the root instead of one for each item), and
         // it is not available for anything that acts on the file, the cleanup included
         public static ItemState Effective(MediaRecord item, IEnumerable<LibraryRoot> roots) {
-            if (item.State != ItemState.Ok) return item.State;
             var root = roots.FirstOrDefault(r => r.Id == item.RootId);
-            return root == null || root.State == RootState.Offline ? ItemState.Offline : ItemState.Ok;
+            if (root != null && root.State == RootState.Offline) return ItemState.Offline;
+            if (item.State != ItemState.Ok) return item.State;
+            return root == null ? ItemState.Offline : ItemState.Ok;
         }
     }
 

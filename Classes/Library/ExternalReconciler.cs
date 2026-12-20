@@ -36,9 +36,6 @@ namespace RePlays.Library {
         public bool Reconnected { get; set; }
         // the scan was cut short (a folder that could not be read): what it did not see is not known to be gone
         public bool ScanIncomplete { get; set; }
-        // every known item was not found in a folder that has nothing in it: a share that is not mounted looks like this, and
-        // so does a folder that was emptied. Nothing is marked, and the next time something is in it, it is judged
-        public bool SuspectEmpty { get; set; }
         public int Unchanged { get; set; }
         public int Restored { get; set; }
         public int MarkedMissing { get; set; }
@@ -61,13 +58,9 @@ namespace RePlays.Library {
 
     // brings the index of a root that is not the recordings folder in line with the disk. It only reads the disk (the
     // library never moves, renames, writes or deletes in these folders), writes only the index, and never tells "gone" from
-    // "not seen": a root that is not there, a folder that could not be read and a listing that is empty where there was
-    // something all leave the items as they were. What is new is not imported here: it is handed back as candidates
+    // "not seen": a root that is not there (the probe) and a folder that could not be read (an incomplete scan) leave the
+    // items as they were; a root that is there and a file that is not is missing. What is new is not imported here: it is handed back as candidates
     public sealed class ExternalReconciler {
-        // this many items gone at once from a folder with nothing in it is more likely a drive that is not mounted than a
-        // user who deleted them all. One item gone is taken as gone: marking it missing is undone by the next scan that sees it
-        public const int MassLoss = 2;
-
         readonly JsonJournalStore store;
         readonly ExternalReconcilerServices s;
 
@@ -100,7 +93,7 @@ namespace RePlays.Library {
             if (root.State == RootState.Offline) result.Reconnected = true;
             var updated = store.FindRoot(rootId) ?? root;
             updated.State = RootState.Online;
-            if (discover && !incomplete && !result.SuspectEmpty) updated.LastScanUtc = now;
+            if (discover && !incomplete) updated.LastScanUtc = now;
             ops.Add(JournalOp.ForRoot(updated));
             for (int i = 0; i < ops.Count; i += LibraryIndexer.BatchSize) store.ApplyBatch(ops.Skip(i).Take(LibraryIndexer.BatchSize).ToList());
             return result;
@@ -164,12 +157,6 @@ namespace RePlays.Library {
             }
 
             var live = known.Values.Where(i => !seen.Contains(i.Rel) && i.State != ItemState.Missing).ToList();
-            // a listing with nothing in it, where there was something and nothing was left out on purpose, is not taken for proof
-            if (live.Count >= MassLoss && scan.Entries.Count == 0 && scan.SkippedFiles.Count == 0 && scan.Complete) {
-                result.SuspectEmpty = true;
-                s.Log($"The folder '{root.Path}' is empty and it held items: they are left as they were");
-                return;
-            }
             foreach (var item in live) {
                 if (!scan.CoversPath(item.Rel)) {
                     result.Uncertain++;
@@ -231,27 +218,12 @@ namespace RePlays.Library {
                         break;
                 }
             }
-            if (missing.Count >= MassLoss && missing.Count == items.Count(i => i.State != ItemState.Missing) && FolderLooksEmpty(root)) {
-                result.SuspectEmpty = true;
-                s.Log($"Nothing of '{root.Path}' is found and the folder is empty: the items are left as they were");
-                return;
-            }
             foreach (var item in missing) {
                 var gone = item.Clone();
                 gone.State = ItemState.Missing;
                 gone.StateSinceUtc = now;
                 ops.Add(JournalOp.Upsert(gone));
                 result.MarkedMissing++;
-            }
-        }
-
-        bool FolderLooksEmpty(LibraryRoot root) {
-            try {
-                return s.Files.List(root.Path).Count == 0;
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-                // it cannot be listed: that is not "empty", and not "gone" either, so the caller treats it as suspect
-                return true;
             }
         }
     }

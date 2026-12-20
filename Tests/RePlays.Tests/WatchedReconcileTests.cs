@@ -148,19 +148,45 @@ namespace RePlays.Tests {
         }
 
         [Fact]
-        public void A_listing_that_goes_blank_after_a_root_that_looked_there_is_not_taken_for_deleted_files() {
-            using var w = Imported("a.mp4", "b.mp4", "c.mp4");
-            foreach (string f in Directory.GetFiles(w.Obs)) File.Delete(f);
+        public void Every_file_deleted_from_a_watched_folder_that_is_there_is_missing() {
+            using var w = Imported("a.mp4", "b.mp4", "Jogo/c.mp4");
+            foreach (string f in Directory.GetFiles(w.Obs, "*", SearchOption.AllDirectories)) File.Delete(f);
+            string before = ImportEnv.Snapshot(w.Obs);
 
             var result = w.Scan();
 
-            // an empty folder where there were three videos: a share that is not mounted looks like this
-            Assert.True(result.SuspectEmpty);
-            Assert.Equal(0, result.MarkedMissing);
-            Assert.All(w.Env.Store.Items, i => Assert.Equal(ItemState.Ok, i.State));
-            // as soon as something is there, the folder is believed
-            w.Put("novo.mp4", 3000, 9);
-            Assert.Equal(3, w.Scan().MarkedMissing);
+            Assert.False(result.RootOffline);
+            Assert.Equal(3, result.MarkedMissing);
+            Assert.All(w.Env.Store.Items, i => Assert.Equal(ItemState.Missing, i.State));
+            Assert.All(w.Env.Store.Items, i => Assert.Equal(ItemState.Missing, Availability.Effective(i, w.Env.Store.Roots)));
+            Assert.Equal(RootState.Online, w.Env.Store.FindRoot(w.RootId).State);
+            Assert.NotNull(w.Env.Store.FindRoot(w.RootId).LastScanUtc);
+            Assert.Equal(before, ImportEnv.Snapshot(w.Obs));
+            Assert.Empty(w.Env.Spy.Changes);
+        }
+
+        [Fact]
+        public void Every_file_deleted_from_a_folder_that_is_not_watched_and_is_there_is_missing() {
+            using var w = new WatchEnv();
+            string folder = Path.Combine(w.Env.Base, "Solto");
+            string a = w.Env.Put(folder, "a.mp4", 3000, 1);
+            string b = w.Env.Put(folder, "b.mp4", 3000, 2);
+            string c = w.Env.Put(folder, "c.mp4", 3000, 3);
+            Assert.Equal(3, w.Env.Import.Commit(w.Env.Commit(ImportMode.Reference, a, b, c)).Imported);
+            string rootId = w.Env.Store.Items.First().RootId;
+            Assert.False(w.Env.Store.FindRoot(rootId).Watch);
+            File.Delete(a);
+            File.Delete(b);
+            File.Delete(c);
+            w.Env.Spy.Changes.Clear();
+
+            var result = w.Reconciler.Reconcile(rootId);
+
+            Assert.False(result.RootOffline);
+            Assert.Equal(3, result.MarkedMissing);
+            Assert.All(w.Env.Store.Items, i => Assert.Equal(ItemState.Missing, i.State));
+            Assert.True(Directory.Exists(folder));
+            Assert.Empty(w.Env.Spy.Changes);
         }
 
         [Fact]
