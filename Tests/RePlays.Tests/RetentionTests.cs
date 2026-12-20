@@ -539,6 +539,60 @@ namespace RePlays.Tests {
             Assert.Equal((1, 999L), (overview.Missing.Items, overview.Missing.Bytes));
         }
 
+        [Fact]
+        public void An_item_marked_missing_under_an_offline_root_is_offline_and_counted_once() {
+            var roots = new List<LibraryRoot> {
+                new() { Id = "main", Kind = RootKind.Library, Path = "/main" },
+                new() { Id = "ext", Kind = RootKind.External, Path = "/ext", State = RootState.Offline },
+                new() { Id = "ref", Kind = RootKind.External, Path = "/ref" },
+            };
+            var items = new List<MediaRecord> {
+                Item("a", "main", 100), Item("gone", "main", 10, state: ItemState.Missing),
+                Item("x", "ext", 400), Item("xm", "ext", 30, state: ItemState.Missing), Item("xf", "ext", 5, fav: true),
+                Item("r", "ref", 7), Item("rm", "ref", 3, state: ItemState.Missing), Item("rb", "ref", 2, state: ItemState.Unreadable),
+                Item("lost", "nowhere", 9),
+            };
+            var overview = StorageOverview.Build(items, roots, [], new Volumes(), "/main");
+
+            var ext = overview.Roots.Single(r => r.Id == "ext");
+            Assert.Equal((0, 0L), (ext.Items, ext.Bytes)); // nothing of an offline root is local space
+            Assert.Empty(ext.BytesByKind);
+            Assert.Equal((3, 435L), (ext.Offline.Items, ext.Offline.Bytes));
+            Assert.Equal((0, 0L), (ext.Missing.Items, ext.Missing.Bytes)); // not told twice
+            Assert.Equal("Offline", ext.State);
+
+            var refRoot = overview.Roots.Single(r => r.Id == "ref");
+            Assert.Equal((2, 9L), (refRoot.Items, refRoot.Bytes)); // the unreadable one is on the disk
+            Assert.Equal((0, 0L), (refRoot.Offline.Items, refRoot.Offline.Bytes));
+            Assert.Equal((1, 3L), (refRoot.Missing.Items, refRoot.Missing.Bytes));
+
+            var main = overview.Roots.Single(r => r.Id == "main");
+            Assert.Equal((1, 100L), (main.Items, main.Bytes));
+            Assert.Equal((1, 10L), (main.Missing.Items, main.Missing.Bytes));
+
+            // the totals are the same items seen the same way: the offline root's items and the one with no root are offline
+            Assert.Equal((4, 444L), (overview.Offline.Items, overview.Offline.Bytes));
+            Assert.Equal((2, 13L), (overview.Missing.Items, overview.Missing.Bytes));
+            Assert.Equal(overview.Roots.Sum(r => r.Offline.Items) + 1, overview.Offline.Items); // +1: the item of a root that is not known
+            Assert.Equal(overview.Roots.Sum(r => r.Missing.Items), overview.Missing.Items);
+            // a favorite that cannot be reached is not local space
+            Assert.Equal((0, 0L), (overview.Protected.Items, overview.Protected.Bytes));
+        }
+
+        [Fact]
+        public void A_root_that_comes_back_online_counts_its_items_as_local_again() {
+            var root = new LibraryRoot { Id = "ext", Kind = RootKind.External, Path = "/ext", State = RootState.Offline };
+            var items = new List<MediaRecord> { Item("x", "ext", 400), Item("xm", "ext", 30, state: ItemState.Missing) };
+            var before = StorageOverview.Build(items, [root], [], new Volumes(), null);
+            Assert.Equal((2, 430L), (before.Offline.Items, before.Offline.Bytes));
+            Assert.Equal(0, before.Missing.Items);
+            root.State = RootState.Online;
+            var after = StorageOverview.Build(items, [root], [], new Volumes(), null);
+            Assert.Equal((1, 400L), (after.Roots[0].Items, after.Roots[0].Bytes));
+            Assert.Equal(0, after.Offline.Items);
+            Assert.Equal((1, 30L), (after.Missing.Items, after.Missing.Bytes));
+        }
+
         [Theory]
         [InlineData(4 * Gb, 100 * Gb, true)] // less than 5 GB
         [InlineData(6 * Gb, 100 * Gb, false)]

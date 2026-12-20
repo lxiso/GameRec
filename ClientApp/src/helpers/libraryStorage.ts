@@ -10,6 +10,10 @@ export interface RootOverview {
   items: number;
   bytes: number;
   bytesByKind: Record<string, number>;
+  // what the root holds that cannot be reached now (its folder is offline) and what is marked missing: counted apart, never in
+  // items/bytes, which are the local space (a host that does not say reads as none)
+  offline?: CountAndBytes;
+  missing?: CountAndBytes;
   known: boolean;
   volumeFree: number;
   volumeTotal: number;

@@ -90,7 +90,11 @@ namespace RePlays.Library {
         public string State { get; set; }
         public string Path { get; set; }
         public int Items { get; set; }
+        // Items and Bytes are what is on the disk now (Availability.Effective is neither Offline nor Missing): what is offline or missing is
+        // counted in its own two numbers and is never part of the local space
         public long Bytes { get; set; }
+        public CountAndBytes Offline { get; set; } = new();
+        public CountAndBytes Missing { get; set; } = new();
         public Dictionary<string, long> BytesByKind { get; set; } = new();
         public bool Known { get; set; }
         public long VolumeFree { get; set; }
@@ -122,7 +126,15 @@ namespace RePlays.Library {
         public static StorageOverview Build(IReadOnlyList<MediaRecord> items, IReadOnlyList<LibraryRoot> roots, IReadOnlyList<TrashEntry> trash, IVolumeProbe volumes, string libraryRootPath) {
             var overview = new StorageOverview();
             foreach (var root in roots) {
-                var mine = items.Where(i => i.RootId == root.Id && i.State != ItemState.Missing).ToList();
+                // every item is seen once, as Availability.Effective sees it: a root that is offline makes all of its items offline,
+                // the ones marked missing included (the root cannot say whether they are there)
+                // every item is seen once, as Availability.Effective sees it: a root that is offline makes all of its items offline,
+                // the ones marked missing included (the root cannot say whether they are there)
+                var ofRoot = items.Where(i => i.RootId == root.Id).ToLookup(i => Availability.Effective(i, roots));
+                var away = ofRoot[ItemState.Offline].ToList();
+                var gone = ofRoot[ItemState.Missing].ToList();
+                // what is there but cannot be opened (unreadable, still arriving) is on the disk, so it stays in the local space
+                var mine = ofRoot.Where(g => g.Key is not (ItemState.Offline or ItemState.Missing)).SelectMany(g => g).ToList();
                 var volume = root.Path != null ? volumes.Of(root.Path) : VolumeInfo.Unknown;
                 var row = new RootOverview {
                     Id = root.Id,
@@ -131,6 +143,8 @@ namespace RePlays.Library {
                     Path = root.Path,
                     Items = mine.Count,
                     Bytes = mine.Sum(i => i.SizeBytes),
+                    Offline = new CountAndBytes { Items = away.Count, Bytes = away.Sum(i => i.SizeBytes) },
+                    Missing = new CountAndBytes { Items = gone.Count, Bytes = gone.Sum(i => i.SizeBytes) },
                     Known = volume.Known,
                     VolumeFree = volume.FreeBytes,
                     VolumeTotal = volume.TotalBytes,
@@ -140,11 +154,12 @@ namespace RePlays.Library {
             }
             var inTrash = trash.Where(t => t.State == TrashState.InTrash).ToList();
             overview.Trash = new CountAndBytes { Items = inTrash.Count, Bytes = inTrash.Sum(t => t.SizeBytes) };
-            var protectedItems = items.Where(i => i.Favorite && i.State != ItemState.Missing).ToList();
+            var protectedItems = items.Where(i => i.Favorite && Availability.Effective(i, roots) is not (ItemState.Offline or ItemState.Missing)).ToList();
             overview.Protected = new CountAndBytes { Items = protectedItems.Count, Bytes = protectedItems.Sum(i => i.SizeBytes) };
             var offline = items.Where(i => Availability.Effective(i, roots) == ItemState.Offline).ToList();
             overview.Offline = new CountAndBytes { Items = offline.Count, Bytes = offline.Sum(i => i.SizeBytes) };
-            var missing = items.Where(i => i.State == ItemState.Missing).ToList();
+            // an item marked missing under a root that is offline is offline (the root says nothing of it): it is counted once
+            var missing = items.Where(i => Availability.Effective(i, roots) == ItemState.Missing).ToList();
             overview.Missing = new CountAndBytes { Items = missing.Count, Bytes = missing.Sum(i => i.SizeBytes) };
             var main = libraryRootPath != null ? volumes.Of(libraryRootPath) : VolumeInfo.Unknown;
             overview.LowDisk = IsLow(main);

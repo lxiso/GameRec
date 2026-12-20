@@ -342,7 +342,7 @@ describe('the watched folders panel: stopping and rescanning', () => {
   it('an offline folder can still be rescanned and shows as unavailable', () => {
     open({ roots: [root({ state: 'offline' })] });
     expect(screen.getByTestId('root-state-r1')).toHaveTextContent('rootsState_offline');
-    expect(screen.getByLabelText(/rootsRescanAria/)).not.toBeDisabled();
+    expect(screen.getByLabelText(/rootsRetryAria/)).not.toBeDisabled();
   });
 });
 
@@ -423,6 +423,26 @@ describe('the watched folders panel: answers that arrive late, twice or never', 
     // the error stays until it is dismissed: the late answer does not pretend nothing happened
     expect(screen.getByRole('alert')).toHaveTextContent('rootsRejectionNoAnswer');
     expect(screen.getByTestId('root-state-r1')).toHaveTextContent('rootsState_disabled');
+  });
+
+  it('an offline folder has one action, "try again", that is the same scan request; an online one keeps "rescan"', () => {
+    open({ roots: [root({ id: 'r1', state: 'offline' }), root({ id: 'r2', path: 'E:\\Outra' })] });
+    expect(screen.getAllByLabelText(/rootsRetryAria/)).toHaveLength(1);
+    expect(screen.getAllByLabelText(/rootsRescanAria/)).toHaveLength(1);
+    expect(screen.getByText('rootsRetry')).toBeInTheDocument();
+    fireEvent.click(screen.getByLabelText(/rootsRetryAria/));
+    expect(last('RootsRescan')!.data).toEqual({ id: 'r1', requestId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
+    expect(screen.getByLabelText(/rootsRetryAria/)).toBeDisabled();
+    // still not there: the state and the error the host says are shown, and the action is back
+    answer({ op: 'rescan', ok: true, id: 'r1' }, { roots: [root({ id: 'r1', state: 'offline', lastError: 'gone' }), root({ id: 'r2', path: 'E:\\Outra' })] });
+    expect(screen.getByText('rootsRescanQueued')).toBeInTheDocument();
+    expect(screen.getByTestId('root-state-r1')).toHaveTextContent('rootsState_offline');
+    expect(screen.getByRole('alert')).toHaveTextContent('rootsLastError');
+    expect(screen.getByLabelText(/rootsRetryAria/)).not.toBeDisabled();
+    // a push says it is back: the button is the usual one again
+    tell('RootsState', status({ roots: [root({ id: 'r1', state: 'online' }), root({ id: 'r2', path: 'E:\\Outra' })] }));
+    expect(screen.queryByLabelText(/rootsRetryAria/)).toBeNull();
+    expect(screen.getAllByLabelText(/rootsRescanAria/)).toHaveLength(2);
   });
 
   it('time-out, the same operation sent again: the late answer of the first one does not settle the second', () => {

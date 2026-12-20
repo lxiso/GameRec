@@ -26,7 +26,7 @@ export function rootName(root: { label?: string | null; path?: string | null; id
 }
 
 // a code of the host that has no text of its own is still said, with its code, in the language of the page
-function codeText(t: TFunction, i18n: I18n, prefix: string, code: string): string {
+export function codeText(t: TFunction, i18n: I18n, prefix: string, code: string): string {
   const key = `${prefix}${code}`;
   return i18n.exists(key) ? t(key) : t('rootsErrorUnknown', { code });
 }
@@ -207,6 +207,8 @@ const RootRow: React.FC<{
   const name = rootName(root);
   const last = whenText(root.lastScanUtc);
   const rejected = root.state === 'rejected';
+  // a folder that is not there: the same scan request, said as what the user wants to do (see if it is back)
+  const offline = root.state === 'offline';
   const canAct = !busy && !!root.path;
 
   return (
@@ -249,10 +251,10 @@ const RootRow: React.FC<{
           type='button'
           className='underline'
           disabled={busy || !root.enabled || rejected || !!root.scanQueued}
-          aria-label={t('rootsRescanAria', { name })}
+          aria-label={t(offline ? 'rootsRetryAria' : 'rootsRescanAria', { name })}
           onClick={onRescan}
         >
-          {t('rootsRescan')}
+          {t(offline ? 'rootsRetry' : 'rootsRescan')}
         </button>
         {!confirming && (
           <button type='button' className='underline' disabled={busy} aria-label={t('rootsStopAria', { name })} onClick={() => setConfirming(true)}>
@@ -285,7 +287,7 @@ const RootRow: React.FC<{
   );
 };
 
-function outcomeText(t: TFunction, i18n: I18n, o: Outcome): string {
+export function outcomeText(t: TFunction, i18n: I18n, o: Outcome): string {
   if (o.ok) {
     if (o.op === 'upsert') return t(o.offline ? 'rootsSavedOffline' : 'rootsSaved');
     if (o.op === 'remove') return t('rootsStopped');
