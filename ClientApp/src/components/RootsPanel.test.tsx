@@ -64,8 +64,11 @@ const status = (over: any = {}) => ({
   roots: [root()],
   ...over,
 });
-const answer = (request: any, over: any = {}) => tell('RootsState', status({ request, ...over }));
 const last = (message: string) => posted.filter((p) => p.message === message).at(-1);
+// the id of the request that went out last: the host echoes it, and only that answer settles the request
+const lastRequestId = () => posted.filter((p) => p.data && typeof p.data === 'object' && p.data.requestId).at(-1)?.data.requestId;
+const answer = (request: any, over: any = {}) => tell('RootsState', status({ request: { requestId: lastRequestId(), ...request }, ...over }));
+const notice = (code: string) => tell('RootsNotice', { code, requestId: lastRequestId() });
 const count = (message: string) => posted.filter((p) => p.message === message).length;
 const type = (label: RegExp | string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
@@ -179,6 +182,7 @@ describe('the watched folders panel: adding, editing, pausing', () => {
     expect(count('RootsUpsert')).toBe(1);
     expect(last('RootsUpsert')!.data).toEqual({
       root: { path: 'D:\\Gravações\\OBS', label: 'Meu OBS', enabled: true, recursive: false, gameFrom: 'fixed', fixedGame: 'Valorant', stableSeconds: 12 },
+      requestId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/),
     });
     // waiting for the answer: the form cannot be sent twice
     expect(screen.getByText('rootsSave')).toBeDisabled();
@@ -293,7 +297,7 @@ describe('the watched folders panel: stopping and rescanning', () => {
     expect(count('RootsRemove')).toBe(0);
     fireEvent.click(screen.getByLabelText(/rootsStopAria/));
     fireEvent.click(screen.getByText('rootsStopYes'));
-    expect(last('RootsRemove')!.data).toEqual({ id: 'r1' });
+    expect(last('RootsRemove')!.data).toEqual({ id: 'r1', requestId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
     answer({ op: 'remove', ok: true, id: 'r1' }, { roots: [], referenceRootsTotal: 1 });
     expect(screen.getByText('rootsStopped')).toBeInTheDocument();
     expect(screen.getByText('rootsEmpty')).toBeInTheDocument();
@@ -325,12 +329,12 @@ describe('the watched folders panel: stopping and rescanning', () => {
   it('rescans one folder and all, and tells what the host refuses', () => {
     open({ roots: [root(), root({ id: 'r2', path: 'E:\\Outra' })] });
     fireEvent.click(screen.getAllByLabelText(/rootsRescanAria/)[1]);
-    expect(last('RootsRescan')!.data).toEqual({ id: 'r2' });
+    expect(last('RootsRescan')!.data).toEqual({ id: 'r2', requestId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
     answer({ op: 'rescan', ok: true, id: 'r2' }, { roots: [root(), root({ id: 'r2', path: 'E:\\Outra', scanQueued: true })] });
     expect(screen.getByText('rootsRescanQueued')).toBeInTheDocument();
     expect(screen.getAllByLabelText(/rootsRescanAria/)[1]).toBeDisabled();
     fireEvent.click(screen.getByText('rootsRescanAll'));
-    expect(last('RootsRescan')!.data).toEqual({});
+    expect(last('RootsRescan')!.data).toEqual({ requestId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/) });
     answer({ op: 'rescan', ok: false, code: 'NotRunning' });
     expect(screen.getByRole('alert')).toHaveTextContent('rootsScanRefusedNotRunning');
   });
@@ -358,7 +362,7 @@ describe('the watched folders panel: answers that arrive late, twice or never', 
   it('the answer of an earlier request of the same kind about another folder does not release the one that waits', () => {
     open({ roots: [root(), root({ id: 'r2', path: 'E:\\Outra' })] });
     fireEvent.click(screen.getAllByLabelText(/rootsRescanAria/)[0]);
-    answer({ op: 'rescan', ok: false, id: 'r2', code: 'UnknownRoot' });
+    answer({ op: 'rescan', ok: false, id: 'r2', code: 'UnknownRoot', requestId: 'de-outra-pergunta' });
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getAllByLabelText(/rootsRescanAria/)[0]).toBeDisabled();
     answer({ op: 'rescan', ok: true, id: 'r1' });
@@ -376,9 +380,25 @@ describe('the watched folders panel: answers that arrive late, twice or never', 
   it('a notice of the host (the request was not understood) ends the wait with its code', () => {
     open();
     fireEvent.click(screen.getByLabelText(/rootsPauseAria/));
-    tell('RootsNotice', { code: 'TooLarge' });
+    notice('TooLarge');
     expect(screen.getByRole('alert')).toHaveTextContent('rootsRejectionTooLarge');
     expect(screen.getByLabelText(/rootsPauseAria/)).not.toBeDisabled();
+  });
+
+  it('a notice that does not name the request that waits (or names another) does not end the wait', () => {
+    open();
+    fireEvent.click(screen.getByLabelText(/rootsPauseAria/));
+    tell('RootsNotice', { code: 'BadRequest' });
+    tell('RootsNotice', { code: 'BadRequest', requestId: 'outro' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(screen.getByLabelText(/rootsPauseAria/)).toBeDisabled();
+  });
+
+  it('an answer without the id of the request that waits is a state only', () => {
+    open();
+    fireEvent.click(screen.getByLabelText(/rootsPauseAria/));
+    tell('RootsState', status({ request: { op: 'upsert', ok: true, id: 'r1' } }));
+    expect(screen.getByLabelText(/rootsPauseAria/)).toBeDisabled();
   });
 
   it('a notice with nothing waiting changes nothing', () => {
@@ -403,6 +423,30 @@ describe('the watched folders panel: answers that arrive late, twice or never', 
     // the error stays until it is dismissed: the late answer does not pretend nothing happened
     expect(screen.getByRole('alert')).toHaveTextContent('rootsRejectionNoAnswer');
     expect(screen.getByTestId('root-state-r1')).toHaveTextContent('rootsState_disabled');
+  });
+
+  it('time-out, the same operation sent again: the late answer of the first one does not settle the second', () => {
+    vi.useFakeTimers();
+    open();
+    fireEvent.click(screen.getByLabelText(/rootsRescanAria/));
+    const first = lastRequestId();
+    act(() => {
+      vi.advanceTimersByTime(REQUEST_TIMEOUT_MS + 1);
+    });
+    fireEvent.click(screen.getByLabelText(/rootsRescanAria/));
+    const second = lastRequestId();
+    expect(count('RootsRescan')).toBe(2);
+    expect(second).not.toBe(first);
+    // the answer to the first one (same op, same folder) comes late: the state is shown, the second request still waits
+    tell('RootsState', status({ request: { op: 'rescan', ok: true, id: 'r1', requestId: first }, roots: [root({ state: 'scanning' })] }));
+    expect(screen.getByTestId('root-state-r1')).toHaveTextContent('rootsState_scanning');
+    expect(screen.getByLabelText(/rootsRescanAria/)).toBeDisabled();
+    // a late notice of the first one is no more than that
+    tell('RootsNotice', { code: 'Unexpected', requestId: first });
+    expect(screen.getByLabelText(/rootsRescanAria/)).toBeDisabled();
+    // the answer to the second one settles it
+    tell('RootsState', status({ request: { op: 'rescan', ok: true, id: 'r1', requestId: second } }));
+    expect(screen.getByLabelText(/rootsRescanAria/)).not.toBeDisabled();
   });
 
   it('asks again while the monitoring is not known to work, and stops when it does', () => {

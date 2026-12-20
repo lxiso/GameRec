@@ -153,6 +153,59 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void The_request_id_is_echoed_in_the_answer_and_in_the_notice_when_it_can_be_read() {
+            using var h = new HostEnv();
+            var c = h.Service.Coordinator;
+            string StateRequestId() => Last(h, "RootsState").GetProperty("request").GetProperty("requestId").GetString();
+
+            c.Upsert(Json(new { requestId = "q-1", root = new { path = h.Obs } }));
+            Assert.Equal("q-1", StateRequestId());
+            string id = Last(h, "RootsState").GetProperty("request").GetProperty("id").GetString();
+            c.Rescan(Json(new { requestId = "q_2", id }));
+            Assert.Equal("q_2", StateRequestId());
+            c.Remove(Json(new { requestId = "q3", id }));
+            Assert.Equal("q3", StateRequestId());
+            // a rejection by the registry is an answer too
+            c.Upsert(Json(new { requestId = "q4", root = new { path = "relativo" } }));
+            Assert.Equal("q4", StateRequestId());
+            // one that is not sent (an older page) is not invented
+            c.Rescan(Json(new { id }));
+            Assert.False(Last(h, "RootsState").GetProperty("request").TryGetProperty("requestId", out _));
+
+            // a notice names the request it turns down
+            h.Sent.Clear();
+            c.Remove(Json(new { requestId = "q5", id = "a b" }));
+            Assert.Equal("q5", Last(h, "RootsNotice").GetProperty("requestId").GetString());
+            c.Upsert(Json(new { requestId = "q6", root = new { path = new string('a', WatchCoordinator.MaxPathChars + 1) } }));
+            Assert.Equal("q6", Last(h, "RootsNotice").GetProperty("requestId").GetString());
+            // and one that cannot be read names nothing
+            h.Sent.Clear();
+            c.Upsert("{ not json");
+            Assert.False(Last(h, "RootsNotice").TryGetProperty("requestId", out _));
+        }
+
+        [Fact]
+        public void A_request_id_that_is_too_long_or_has_odd_characters_is_turned_down_and_not_echoed() {
+            using var h = new HostEnv();
+            var c = h.Service.Coordinator;
+            foreach (object bad in new object[] { new string('a', 65), "a b", "../x", "", 7 }) {
+                h.Sent.Clear();
+                c.Upsert(Json(new { requestId = bad, root = new { path = h.Obs } }));
+                c.Remove(Json(new { requestId = bad, id = "x" }));
+                c.Rescan(Json(new { requestId = bad }));
+                Assert.Equal(3, h.Messages("RootsNotice").Count);
+                Assert.All(h.Messages("RootsNotice"), n => {
+                    var doc = JsonDocument.Parse(n).RootElement;
+                    Assert.Equal("BadRequest", doc.GetProperty("code").GetString());
+                    Assert.False(doc.TryGetProperty("requestId", out _));
+                });
+                Assert.Empty(h.Messages("RootsState"));
+            }
+            Assert.Empty(h.Settings.roots);
+            Assert.Equal(0, h.Saves);
+        }
+
+        [Fact]
         public void The_number_of_folders_is_limited_and_a_settings_that_cannot_be_kept_is_said()
         {
             using var h = new HostEnv();

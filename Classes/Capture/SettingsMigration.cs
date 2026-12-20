@@ -86,6 +86,27 @@ namespace RePlays.Capture {
             return kept;
         }
 
+        // the watched folders are written only by the Roots* messages (the host checks them): whatever the generic save carries
+        // in storageSettings.library.roots, a stale copy or a client that skips the validation, is replaced by what is saved now.
+        // Returns true when the incoming settings were changed
+        public static bool PreserveHostOwned(JsonObject incoming, JsonObject current) {
+            if (incoming == null || current == null) return false;
+            if (incoming["storageSettings"] is not JsonObject storage) return false;
+            var currentRoots = (current["storageSettings"] as JsonObject)?["library"] is JsonObject currentLibrary ? currentLibrary["roots"] : null;
+            if (storage["library"] is not JsonObject library) {
+                if (storage["library"] == null && currentRoots == null) return false;
+                // not an object: nothing in it can be trusted, so only the host's folders are kept
+                library = new JsonObject();
+                storage["library"] = library;
+            }
+            string before = library["roots"]?.ToJsonString();
+            string after = currentRoots?.ToJsonString();
+            if (before == after) return false;
+            if (currentRoots == null) library.Remove("roots");
+            else library["roots"] = currentRoots.DeepClone();
+            return true;
+        }
+
         // the junk a file system can leave after the last closing bracket
         public static string TrimTrailingJunk(string content) {
             int end = content?.LastIndexOf('}') ?? -1;

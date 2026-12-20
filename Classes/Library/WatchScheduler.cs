@@ -131,6 +131,8 @@ namespace RePlays.Library {
     public sealed class WatchRequestResult {
         // upsert | remove | rescan
         public string Op { get; set; }
+        // what the interface sent with the request (bounded, see WatchCoordinator), so that it settles only its own answer
+        public string RequestId { get; set; }
         public bool Ok { get; set; }
         public string Id { get; set; }
         // when it was not Ok: a RootRejection, or UnknownRoot, TooManyRoots, SettingsFailed, NotRunning, NothingToScan

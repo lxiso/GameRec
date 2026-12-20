@@ -172,6 +172,11 @@ namespace RePlays.Services {
                     Logger.WriteLine($"Kept {kept} section(s) of the settings that the interface did not send");
                     json = incoming.ToJsonString();
                 }
+                // the folders are the host's (RootsUpsert/RootsRemove): a copy from the page may be older than the last change
+                if (SettingsMigration.PreserveHostOwned(incoming, current)) {
+                    Logger.WriteLine("Kept the watched folders that are saved: the interface sent others");
+                    json = incoming.ToJsonString();
+                }
             }
             catch (Exception e) {
                 Logger.WriteLine("Could not check the settings against the saved ones: " + e.Message);

@@ -45,6 +45,8 @@ export interface WatchedRoot {
 
 export interface RootRequest {
   op: 'upsert' | 'remove' | 'rescan';
+  // the id the page sent with the request, echoed by the host: only the answer that carries it settles the request
+  requestId?: string | null;
   ok: boolean;
   id?: string | null;
   code?: string | null;
@@ -165,10 +167,17 @@ export interface Outcome {
   offline?: boolean;
 }
 
+let requestCount = 0;
+
+// unique for the life of the page (a retry after a time-out never repeats it); the host takes 1 to 64 of A-Z a-z 0-9 _ -
+export function newRequestId(): string {
+  requestCount += 1;
+  return `q${Date.now().toString(36)}${requestCount.toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
 interface Pending {
   op: RootRequest['op'];
-  // an upsert of a new folder has no id until the host answers
-  id: string | null;
+  requestId: string;
   timer: ReturnType<typeof setTimeout>;
 }
 
@@ -226,8 +235,9 @@ export function useWatchedRoots(enabled = true) {
         }
         const request = next.request;
         const mine = pending.current;
-        // an answer to something that is not what is waited for (an old one, after the time-out) changes the state only
-        if (request && mine && request.op === mine.op && (mine.id === null || request.id === mine.id)) {
+        // an answer to something that is not what is waited for (an old one, after the time-out, or one with no request id) changes
+        // the state only: the same operation on the same folder, sent again, is not the one that was given up
+        if (request && mine && request.op === mine.op && request.requestId === mine.requestId) {
           settle({ op: request.op, ok: request.ok === true, code: request.code, detail: request.detail, id: request.id, offline: request.offline });
         }
         return;
@@ -242,13 +252,14 @@ export function useWatchedRoots(enabled = true) {
         return;
       }
       if (data?.message === 'RootsNotice') {
-        const notice = parse<{ code?: string }>(event, 'RootsNotice');
+        const notice = parse<{ code?: string; requestId?: string }>(event, 'RootsNotice');
         const code = typeof notice?.code === 'string' ? notice.code : 'Unknown';
         if (PICK_CODES.includes(code)) {
           setPicking(false);
           setPickNotice(code === 'PickCancelled' ? null : code);
-        } else if (pending.current) {
-          // the host did not understand or would not take the request: it never answers it with a state
+        } else if (pending.current && typeof notice?.requestId === 'string' && notice.requestId === pending.current.requestId) {
+          // the host did not understand or would not take the request: it never answers it with a state. A notice that names no
+          // request (a message too large or not even JSON) cannot be told from one about an earlier request: the time-out ends it
           settle({ op: pending.current.op, ok: false, code });
         }
       }
@@ -273,24 +284,25 @@ export function useWatchedRoots(enabled = true) {
   }, [enabled]);
 
   const request = useCallback(
-    (op: Pending['op'], message: string, body: unknown, id: string | null) => {
+    (op: Pending['op'], message: string, body: object) => {
       if (pending.current) return false;
       setOutcome(null);
       setBusy(op);
+      const requestId = newRequestId();
       pending.current = {
         op,
-        id,
+        requestId,
         timer: setTimeout(() => settle({ op, ok: false, code: 'NoAnswer' }), REQUEST_TIMEOUT_MS),
       };
-      postMessage(message, body);
+      postMessage(message, { ...body, requestId });
       return true;
     },
     [settle],
   );
 
-  const upsert = useCallback((draft: RootDraft) => request('upsert', 'RootsUpsert', upsertMessage(draft), draft.id ?? null), [request]);
-  const remove = useCallback((id: string) => request('remove', 'RootsRemove', { id }, id), [request]);
-  const rescan = useCallback((id?: string) => request('rescan', 'RootsRescan', id ? { id } : {}, id ?? null), [request]);
+  const upsert = useCallback((draft: RootDraft) => request('upsert', 'RootsUpsert', upsertMessage(draft)), [request]);
+  const remove = useCallback((id: string) => request('remove', 'RootsRemove', { id }), [request]);
+  const rescan = useCallback((id?: string) => request('rescan', 'RootsRescan', id ? { id } : {}), [request]);
 
   const pickFolder = useCallback(() => {
     setPickNotice(null);
