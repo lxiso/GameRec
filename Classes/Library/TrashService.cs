@@ -138,7 +138,7 @@ namespace RePlays.Library {
             if (!fs.Exists(source.media.FullPath)) {
                 entry.State = TrashState.Lost;
                 entry.StateSinceUtc = clock();
-                store.Apply(JournalOp.ForTrash(entry));
+                RecordLost(entry);
                 return Fail(TrashOutcome.Lost, "Lost", "the file is no longer in the trash");
             }
 
@@ -308,7 +308,7 @@ namespace RePlays.Library {
                     else if (IsTrashId(entry.TrashId) && MediaPathGuard.TryResolve(rootFull, entry.TrashRel ?? "", out var inTrash, out _) == PathRejection.None && !fs.Exists(inTrash.FullPath)) {
                         entry.State = TrashState.Lost;
                         entry.StateSinceUtc = clock();
-                        store.Apply(JournalOp.ForTrash(entry));
+                        RecordLost(entry);
                         fixedCount++;
                     }
                 }
@@ -316,7 +316,30 @@ namespace RePlays.Library {
                     log($"Could not finish the pending trash entry {entry.TrashId}: {e.Message}");
                 }
             }
+            // a video that was lost before this was done together with its albums (a purge whose record could not be written) is
+            // still named by them: only what the index does not hold either is taken out
+            foreach (var entry in store.Trash.Where(t => t.State == TrashState.Lost && store.Find(t.MediaId) == null && InAnAlbum(t.MediaId)).ToList()) {
+                try {
+                    RecordLost(entry);
+                    fixedCount++;
+                }
+                catch (Exception e) {
+                    log($"Could not take the lost {entry.TrashId} out of the albums: {e.Message}");
+                }
+            }
             return fixedCount;
+        }
+
+        bool InAnAlbum(string mediaId) => store.Albums.Any(a => a.MediaIds.Contains(mediaId));
+
+        // an entry that is lost has no video to bring back: it is written together with the albums that still name it, in one go
+        void RecordLost(TrashEntry entry) {
+            var ops = new List<JournalOp> { JournalOp.ForTrash(entry) };
+            foreach (var album in store.Albums.Where(a => a.MediaIds.Contains(entry.MediaId))) {
+                album.MediaIds.Remove(entry.MediaId);
+                ops.Add(JournalOp.ForAlbum(album));
+            }
+            store.ApplyBatch(ops);
         }
 
         int ReconcileSending(TrashEntry entry, string rootFull) {
@@ -372,6 +395,9 @@ namespace RePlays.Library {
             }
             else {
                 entry.State = TrashState.Lost;
+                entry.StateSinceUtc = clock();
+                RecordLost(entry);
+                return 1;
             }
             entry.StateSinceUtc = clock();
             store.Apply(JournalOp.ForTrash(entry));

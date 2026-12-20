@@ -9,7 +9,7 @@ import {fetchAndUpdateLatestLeagueVersionIfNeeded} from '../integrations/league'
 import {useTranslation} from 'react-i18next';
 import {idsOf, pathsOf, useLibraryMutations} from '../helpers/libraryMutate';
 import LibraryToolbar from '../components/LibraryToolbar';
-import {LowDiskNotice} from '../components/StoragePanel';
+import {LowDiskNotice, PreviewList} from '../components/StoragePanel';
 import {useLibraryStorage} from '../helpers/libraryStorage';
 import TimelineRail from '../components/TimelineRail';
 import {
@@ -57,6 +57,11 @@ export const VideosPage: React.FC<Props> = ({
   const [text, setText] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [month, setMonth] = useState<LibraryFilters['month']>(null);
+  // emptying the trash or running the cleanup changes the space the warning is about
+  useEffect(() => {
+    if (mutations.result || storage.lastRun) storage.refresh();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mutations.result, storage.lastRun]);
   const filters: LibraryFilters = {tab: videoType, game, sortBy, text, favoritesOnly, month};
   const filtering = isFiltering(filters);
   // the lists the application pushes are shown as they come; once the user filters, the library is asked and its answer
@@ -167,7 +172,27 @@ export const VideosPage: React.FC<Props> = ({
             lowDisk={storage.info.overview.lowDisk}
             freeAfterEmptyingTrash={storage.info.overview.freeAfterEmptyingTrash}
             trashBytes={storage.info.overview.trash.bytes}
+            trashItems={storage.info.overview.trash.items}
+            busy={mutations.busy}
+            onPreview={storage.requestPreview}
+            onEmptyTrash={() => mutations.mutate('emptyTrash', [])}
+            onOpenSettings={() => {
+              window.location.hash = '#/settings/storage';
+            }}
           />
+        )}
+        {storage.preview && (
+          <PreviewList preview={storage.preview} running={storage.running} onRun={storage.run} onCancel={storage.dismissPreview} />
+        )}
+        {storage.lastRun && (
+          <div role='status' className='text-sm'>
+            {t('storageRunResult', {
+              trashed: storage.lastRun.trashed,
+              deleted: storage.lastRun.deleted,
+              purged: storage.lastRun.purged,
+              failed: storage.lastRun.failed.length,
+            })}
+          </div>
         )}
         <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
         {(selected.size > 0 || mutations.busy || mutations.result) && (

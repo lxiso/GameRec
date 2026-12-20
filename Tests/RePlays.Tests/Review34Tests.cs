@@ -53,6 +53,7 @@ namespace RePlays.Tests {
                 Service = new LibraryService(H.Facade, H.Services, () => Now, Fs) { Volumes = new FixedVolume(VolumeInfo.Unknown) };
             }
             public JsonJournalStore Store => H.Facade.Store;
+            public MediaRecord AnotherSession(MediaRecord not) => Store.Items.First(i => i.Kind == MediaKind.Session && i.Id != not.Id);
             public MediaRecord Session(string game) => Store.Items.First(i => i.Kind == MediaKind.Session && i.Rel.StartsWith(game + "/"));
             public string Full(string rel) => Path.Combine(H.Root, rel.Replace('/', Path.DirectorySeparatorChar));
             public string Thumb(MediaRecord r, string ext = ".jpg") => Path.Combine(Path.GetDirectoryName(Full(r.Rel)), ".thumbs", Path.GetFileNameWithoutExtension(r.Rel) + ext);
@@ -152,6 +153,97 @@ namespace RePlays.Tests {
             var store = e.Reload();
             e.TrashOn(store).ReconcilePending(e.H.Root);
             Assert.Equal(TrashState.Lost, store.FindTrash(trashId).State);
+        }
+
+        string NewAlbum(Env e, MediaRecord item) =>
+            e.Service.Mutate(new MutateRequest { Op = "albumCreate", Args = new MutateArgs { AlbumName = "A" }, Target = new MutateTarget { Ids = [item.Id] } }).AlbumId;
+
+        [Fact]
+        public void A_purge_whose_write_fails_leaves_the_albums_at_the_next_start_and_it_stays_so_after_another() {
+            using var e = new Env();
+            var item = e.Session("Valorant");
+            string albumId = NewAlbum(e, item);
+            e.Run("trash", [item.Id]);
+            string trashId = e.Store.Trash.Single().TrashId;
+            Assert.Contains(item.Id, e.Store.Albums.Single().MediaIds);
+            using (new BrokenJournal(e.H.StoreDir)) Assert.Single(e.Run("purge", [trashId]).Failed);
+
+            var store = e.Reload();
+            // the album still names it: the purge could not write its end
+            Assert.Contains(item.Id, store.Albums.Single(a => a.Id == albumId).MediaIds);
+            Assert.True(e.TrashOn(store).ReconcilePending(e.H.Root) >= 1);
+            Assert.Equal(TrashState.Lost, store.FindTrash(trashId).State);
+            Assert.DoesNotContain(item.Id, store.Albums.Single(a => a.Id == albumId).MediaIds);
+
+            // written, not only held in memory
+            var again = e.Reload();
+            Assert.Equal(TrashState.Lost, again.FindTrash(trashId).State);
+            Assert.DoesNotContain(item.Id, again.Albums.Single(a => a.Id == albumId).MediaIds);
+        }
+
+        [Fact]
+        public void An_entry_already_lost_with_the_media_still_in_an_album_is_cleaned_at_start_and_only_what_it_names() {
+            using var e = new Env();
+            var lost = e.Session("Valorant");
+            var kept = e.AnotherSession(lost);
+            string albumId = NewAlbum(e, lost);
+            e.Service.Mutate(new MutateRequest { Op = "albumAdd", Args = new MutateArgs { AlbumId = albumId }, Target = new MutateTarget { Ids = [kept.Id] } });
+            e.Run("trash", [lost.Id]);
+            string trashId = e.Store.Trash.Single().TrashId;
+            using (new BrokenJournal(e.H.StoreDir)) Assert.Single(e.Run("purge", [trashId]).Failed);
+            var store = e.Reload();
+            // a start of the version that did not know the albums: lost, and still in the album
+            var entry = store.FindTrash(trashId);
+            entry.State = TrashState.Lost;
+            store.Apply(JournalOp.ForTrash(entry));
+            Assert.Contains(lost.Id, store.Albums.Single().MediaIds);
+
+            Assert.True(e.TrashOn(store).ReconcilePending(e.H.Root) >= 1);
+            var ids = store.Albums.Single().MediaIds;
+            Assert.DoesNotContain(lost.Id, ids);
+            Assert.Contains(kept.Id, ids);
+            Assert.True(File.Exists(e.Full(kept.Rel)));
+        }
+
+        [Fact]
+        public void The_reconciliation_after_a_failed_purge_touches_nothing_outside_the_root() {
+            using var e = new Env();
+            var item = e.Session("Valorant");
+            string outside = Path.Combine(e.H.Base, "outside.mp4");
+            File.WriteAllText(outside, "not yours");
+            e.Run("trash", [item.Id]);
+            string trashId = e.Store.Trash.Single().TrashId;
+            using (new BrokenJournal(e.H.StoreDir)) Assert.Single(e.Run("purge", [trashId]).Failed);
+            var store = e.Reload();
+            e.TrashOn(store).ReconcilePending(e.H.Root);
+            Assert.True(File.Exists(outside));
+            Assert.Equal("not yours", File.ReadAllText(outside));
+        }
+
+        // ---- the copies of an unreadable metadata
+
+        [Fact]
+        public void Deleting_for_good_keeps_the_copies_of_an_unreadable_metadata_as_the_design_says_and_purging_takes_what_went_to_the_trash() {
+            using var e = new Env();
+            var item = e.Session("Valorant");
+            File.WriteAllText(e.Thumb(item, ".metadata.corrupt"), "kept");
+            File.WriteAllText(e.Thumb(item, ".metadata.corrupt.1"), "kept");
+            var media = MediaPathGuard.ResolveOrThrow(e.H.Root, item.Rel);
+            MediaDeleter.Delete(media, DiskFileOps.Instance);
+            Assert.False(File.Exists(e.Full(item.Rel)));
+            Assert.False(File.Exists(e.Thumb(item)));
+            // evidence of a file the user could not read stays (arquitetura, "Desvios do desenho")
+            Assert.True(File.Exists(e.Thumb(item, ".metadata.corrupt")));
+            Assert.True(File.Exists(e.Thumb(item, ".metadata.corrupt.1")));
+
+            var other = e.AnotherSession(item);
+            Directory.CreateDirectory(Path.GetDirectoryName(e.Thumb(other)));
+            File.WriteAllText(e.Thumb(other, ".metadata.corrupt.2"), "kept");
+            e.Run("trash", [other.Id]);
+            string trashId = e.Store.Trash.Single().TrashId;
+            Assert.Equal(1, e.Run("purge", [trashId]).Ok);
+            Assert.False(File.Exists(e.Thumb(other, ".metadata.corrupt.2")));
+            Assert.False(Directory.Exists(Path.Combine(e.H.Root, ".trash", trashId)));
         }
 
         [Fact]

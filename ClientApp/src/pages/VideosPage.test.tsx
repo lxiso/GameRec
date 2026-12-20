@@ -268,4 +268,50 @@ describe('the videos page', () => {
     expect(screen.getByRole('status')).toHaveTextContent('libraryRefused');
     expect(screen.getByRole('status')).toHaveTextContent('CountMismatch');
   });
+
+  describe('the low-disk warning', () => {
+    const lowDisk = () =>
+      act(() => {
+        const body = {
+          overview: {
+            roots: [], trash: { items: 2, bytes: 500 }, protected: { items: 0, bytes: 0 }, offline: { items: 0, bytes: 0 }, missing: { items: 0, bytes: 0 },
+            lowDisk: true, freeAfterEmptyingTrash: 900,
+          },
+          trash: { items: [], bytes: 500, spaceNotFreed: true },
+        };
+        listeners.slice().forEach((l) => l({ data: { message: 'LibraryStorageInfo', data: JSON.stringify(body) } } as unknown as Event));
+      });
+
+    it('shows the preview of the cleanup, and runs it only when asked', () => {
+      render(page([A]));
+      lowDisk();
+      fireEvent.click(within(screen.getByRole('alert')).getByText('storageLowDiskPreview'));
+      expect(posted.some((p) => p.message === 'LibraryRetentionPreview')).toBe(true);
+      act(() => {
+        const preview = { items: [], trashPurges: 1, bytesToMove: 0, bytesFreedNow: 500, shortfallBytes: 0, pressure: false, protected: {} };
+        listeners.slice().forEach((l) => l({ data: { message: 'LibraryRetentionPreviewResult', data: JSON.stringify(preview) } } as unknown as Event));
+      });
+      expect(posted.some((p) => p.message === 'LibraryRetentionRun')).toBe(false);
+      fireEvent.click(screen.getByText('storageRunNow'));
+      expect(posted.some((p) => p.message === 'LibraryRetentionRun')).toBe(true);
+    });
+
+    it('empties the trash after the question and not before', () => {
+      render(page([A]));
+      lowDisk();
+      const alert = screen.getByRole('alert');
+      fireEvent.click(within(alert).getByText(/storageLowDiskEmpty/));
+      expect(posted.some((p) => p.message === 'LibraryMutate')).toBe(false);
+      fireEvent.click(within(alert).getByText('storageEmptyYes'));
+      expect(posted.filter((p) => p.message === 'LibraryMutate').at(-1)!.data).toMatchObject({ op: 'emptyTrash' });
+    });
+
+    it('opens the storage settings', () => {
+      window.location.hash = '#/';
+      render(page([A]));
+      lowDisk();
+      fireEvent.click(within(screen.getByRole('alert')).getByText('storageLowDiskSettings'));
+      expect(window.location.hash).toBe('#/settings/storage');
+    });
+  });
 });

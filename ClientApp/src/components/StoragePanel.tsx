@@ -5,18 +5,68 @@ import { useLibraryMutations } from '../helpers/libraryMutate';
 import { useLibraryStorage, RetentionPreview } from '../helpers/libraryStorage';
 
 // the low-disk warning, on its own so that any page can show it
-export const LowDiskNotice: React.FC<{ lowDisk: boolean; freeAfterEmptyingTrash: number; trashBytes: number }> = ({ lowDisk, freeAfterEmptyingTrash, trashBytes }) => {
+// each action is shown only where the page that shows the notice can do it: none of them is a button without an effect.
+// Emptying the trash deletes for good, so it asks first
+export const LowDiskNotice: React.FC<{
+  lowDisk: boolean;
+  freeAfterEmptyingTrash: number;
+  trashBytes: number;
+  trashItems?: number;
+  busy?: boolean;
+  onPreview?: () => void;
+  onEmptyTrash?: () => void;
+  onOpenSettings?: () => void;
+}> = ({ lowDisk, freeAfterEmptyingTrash, trashBytes, trashItems = 0, busy = false, onPreview, onEmptyTrash, onOpenSettings }) => {
   const { t } = useTranslation();
+  const [confirming, setConfirming] = useState(false);
   if (!lowDisk) return null;
+  const canEmpty = !!onEmptyTrash && trashBytes > 0;
   return (
-    <div role='alert' className='p-2 border border-yellow-600 rounded text-sm'>
-      {t('storageLowDisk')}
-      {trashBytes > 0 && <> {t('storageLowDiskTrash', { size: formatBytes(trashBytes), free: formatBytes(freeAfterEmptyingTrash) })}</>}
+    <div role='alert' className='p-2 border border-yellow-600 rounded text-sm flex flex-col gap-1'>
+      <span>
+        {t('storageLowDisk')}
+        {trashBytes > 0 && <> {t('storageLowDiskTrash', { size: formatBytes(trashBytes), free: formatBytes(freeAfterEmptyingTrash) })}</>}
+      </span>
+      <div className='flex flex-row gap-4'>
+        {onPreview && (
+          <button type='button' className='underline' onClick={onPreview}>
+            {t('storageLowDiskPreview')}
+          </button>
+        )}
+        {canEmpty && !confirming && (
+          <button type='button' className='underline' disabled={busy} onClick={() => setConfirming(true)}>
+            {t('storageLowDiskEmpty', { size: formatBytes(trashBytes) })}
+          </button>
+        )}
+        {onOpenSettings && (
+          <button type='button' className='underline' onClick={onOpenSettings}>
+            {t('storageLowDiskSettings')}
+          </button>
+        )}
+      </div>
+      {canEmpty && confirming && (
+        <div role='alertdialog' className='flex flex-row gap-3 items-center'>
+          <span>{t('storageEmptyConfirm', { count: trashItems, size: formatBytes(trashBytes) })}</span>
+          <button
+            type='button'
+            className='underline'
+            onClick={() => {
+              setConfirming(false);
+              onEmptyTrash!();
+            }}
+          >
+            {t('storageEmptyYes')}
+          </button>
+          <button type='button' className='underline' onClick={() => setConfirming(false)}>
+            {t('storageEmptyNo')}
+          </button>
+        </div>
+      )}
     </div>
   );
 };
 
-const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => void; onCancel: () => void; running: boolean }> = ({ preview, onRun, onCancel, running }) => {
+export const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => void; onCancel: () => void; running: boolean }> = ({ preview, onRun, onCancel, running }) => {
   const { t } = useTranslation();
   const nothing = preview.items.length === 0 && preview.trashPurges === 0;
   return (
@@ -69,6 +119,8 @@ export const StoragePanel: React.FC = () => {
   const storage = useLibraryStorage();
   const mutations = useLibraryMutations();
   const [confirmEmpty, setConfirmEmpty] = useState(false);
+  // the one item whose permanent deletion is being asked about
+  const [confirmPurge, setConfirmPurge] = useState<string | null>(null);
 
   // a restore or a purge changes the trash and the space
   useEffect(() => {
@@ -82,7 +134,17 @@ export const StoragePanel: React.FC = () => {
   return (
     <div className='flex flex-col gap-3 pb-7'>
       <h1 className='font-semibold text-2xl'>{t('storageLibraryTitle')}</h1>
-      {overview && <LowDiskNotice lowDisk={overview.lowDisk} freeAfterEmptyingTrash={overview.freeAfterEmptyingTrash} trashBytes={overview.trash.bytes} />}
+      {overview && (
+        <LowDiskNotice
+          lowDisk={overview.lowDisk}
+          freeAfterEmptyingTrash={overview.freeAfterEmptyingTrash}
+          trashBytes={overview.trash.bytes}
+          trashItems={overview.trash.items}
+          busy={mutations.busy}
+          onPreview={storage.requestPreview}
+          onEmptyTrash={() => mutations.mutate('emptyTrash', [])}
+        />
+      )}
       {overview && (
         <ul className='text-sm'>
           {overview.roots.map((r) => (
@@ -112,9 +174,29 @@ export const StoragePanel: React.FC = () => {
                 <button type='button' className='underline' disabled={mutations.busy} onClick={() => mutations.mutate('restore', [row.trashId])}>
                   {t('storageRestore')}
                 </button>
-                <button type='button' className='underline' disabled={mutations.busy} onClick={() => mutations.mutate('purge', [row.trashId])}>
-                  {t('storageDeleteForGood')}
-                </button>
+                {confirmPurge === row.trashId ? (
+                  <span role='alertdialog' className='flex flex-row gap-3 items-center'>
+                    <span>{t('storagePurgeConfirm', { name: row.name, size: formatBytes(row.size) })}</span>
+                    <button
+                      type='button'
+                      className='underline'
+                      disabled={mutations.busy}
+                      onClick={() => {
+                        setConfirmPurge(null);
+                        mutations.mutate('purge', [row.trashId]);
+                      }}
+                    >
+                      {t('storageEmptyYes')}
+                    </button>
+                    <button type='button' className='underline' onClick={() => setConfirmPurge(null)}>
+                      {t('storageEmptyNo')}
+                    </button>
+                  </span>
+                ) : (
+                  <button type='button' className='underline' disabled={mutations.busy} onClick={() => setConfirmPurge(row.trashId)}>
+                    {t('storageDeleteForGood')}
+                  </button>
+                )}
               </li>
             ))}
           </ul>

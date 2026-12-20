@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const posted: { message: string; data: any }[] = [];
@@ -65,8 +65,48 @@ describe('the storage panel', () => {
     fireEvent.click(screen.getByText('storageRestore'));
     expect(posted.filter((p) => p.message === 'LibraryMutate').at(-1)!.data).toMatchObject({ op: 'restore', target: { ids: ['t_00000001'] } });
     tell('LibraryMutateResult', { requestId: posted.filter((p) => p.message === 'LibraryMutate').at(-1)!.data.requestId, op: 'restore', ok: 1, skipped: [], failed: [] });
+    // deleting for good asks first: the click on the row sends nothing
+    const before = posted.filter((p) => p.message === 'LibraryMutate').length;
     fireEvent.click(screen.getByText('storageDeleteForGood'));
+    expect(posted.filter((p) => p.message === 'LibraryMutate').length).toBe(before);
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument();
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByText('storageEmptyYes'));
     expect(posted.filter((p) => p.message === 'LibraryMutate').at(-1)!.data).toMatchObject({ op: 'purge', target: { ids: ['t_00000001'] } });
+  });
+
+  it('sends no purge when the answer to the question is no', () => {
+    render(<StoragePanel />);
+    tell('LibraryStorageInfo', info());
+    fireEvent.click(screen.getByText('storageDeleteForGood'));
+    fireEvent.click(within(screen.getByRole('alertdialog')).getByText('storageEmptyNo'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(screen.getByText('storageDeleteForGood')).toBeInTheDocument();
+    expect(posted.some((p) => p.message === 'LibraryMutate')).toBe(false);
+  });
+
+  it('low disk: shows the preview of the cleanup, and empties the trash only after the question', () => {
+    render(<StoragePanel />);
+    tell('LibraryStorageInfo', info({ lowDisk: true }));
+    const alert = screen.getByRole('alert');
+    // this page is the storage settings: no button that leads to itself
+    expect(within(alert).queryByText('storageLowDiskSettings')).toBeNull();
+    fireEvent.click(within(alert).getByText('storageLowDiskPreview'));
+    expect(posted.some((p) => p.message === 'LibraryRetentionPreview')).toBe(true);
+    expect(posted.some((p) => p.message === 'LibraryRetentionRun')).toBe(false);
+
+    fireEvent.click(within(alert).getByText(/storageLowDiskEmpty/));
+    expect(posted.some((p) => p.message === 'LibraryMutate')).toBe(false);
+    fireEvent.click(within(alert).getByText('storageEmptyNo'));
+    expect(posted.some((p) => p.message === 'LibraryMutate')).toBe(false);
+    fireEvent.click(within(alert).getByText(/storageLowDiskEmpty/));
+    fireEvent.click(within(alert).getByText('storageEmptyYes'));
+    expect(posted.filter((p) => p.message === 'LibraryMutate').at(-1)!.data).toMatchObject({ op: 'emptyTrash' });
+  });
+
+  it('low disk with an empty trash offers no empty-the-trash button', () => {
+    render(<StoragePanel />);
+    tell('LibraryStorageInfo', { overview: overview({ lowDisk: true, trash: { items: 0, bytes: 0 } }), trash: { items: [], bytes: 0, spaceNotFreed: false } });
+    expect(within(screen.getByRole('alert')).queryByText(/storageLowDiskEmpty/)).toBeNull();
   });
 
   it('asks before emptying the trash and sends nothing if the answer is no', () => {
