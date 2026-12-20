@@ -182,4 +182,167 @@ namespace RePlays.Tests {
             Assert.True(Watched(w, w.Obs).Ok);
         }
     }
+
+    // what the user turned off explicitly wins over a watched folder that holds it, whatever the order of the settings or of what
+    // was persisted: the watched one is suspended (kept, refused with the reason), never the other way round
+    public class ExplicitOffWinsTests {
+        static readonly string[] InKept = ["antigo.mp4", "velho.mp4", "novo.mp4", "outro.mkv", "fundo.mp4", "depois.mp4"];
+
+        static string Inner(HostEnv h) {
+            string inner = Path.Combine(h.Obs, "Jogos");
+            Directory.CreateDirectory(inner);
+            return inner;
+        }
+
+        static void AssertSuspended(HostEnv h, string inner) {
+            // the outer folder is either suspended (it was in the store) or never registered
+            Assert.DoesNotContain(h.Env.Store.Roots, r => r.Path == h.Obs && r.Watch);
+            var kept = h.Env.Store.Roots.Single(r => r.Path == inner);
+            Assert.False(kept.Watch);
+            Assert.True(kept.Configured);
+            var refused = h.Scheduler.Status().Roots.Single(r => r.State == "rejected");
+            Assert.Equal(nameof(RootRejection.OverlapsRoot), refused.Rejection);
+            Assert.Equal("watched", refused.Kind);
+            Assert.Equal(h.Obs, refused.Path);
+            Assert.Contains("kept with watching off", refused.Detail);
+            Assert.Empty(h.Watchers.Live);
+        }
+
+        // many ticks with new files in the kept subtree: nothing of it is brought in
+        static void AssertQuiet(HostEnv h, string inner) {
+            h.Put("novo.mp4", 4100, 5, inner);
+            h.Put("sub/outro.mkv", 4200, 6, inner);
+            for (int n = 0; n < 6; n++) h.Pass(400);
+            Assert.DoesNotContain(h.Env.Store.Items, i => InKept.Contains(i.Rel));
+            Assert.DoesNotContain(h.Env.Store.Roots, r => r.Watch);
+            Assert.Empty(h.Watchers.Made);
+            Assert.Equal(0, h.Importer().Waiting);
+            Assert.Equal(0, h.Importer().Ready);
+            Assert.True(File.Exists(Path.Combine(inner, "novo.mp4")));
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void Both_in_the_settings_in_either_order_the_off_folder_wins_and_nothing_comes_from_it(bool outerFirst) {
+            using var h = new HostEnv();
+            string inner = Inner(h);
+            h.Put("antigo.mp4", 4000, 1, inner);
+            if (outerFirst) { h.AddRoot(); h.AddRoot(inner, s => s.watch = false); }
+            else { h.AddRoot(inner, s => s.watch = false); h.AddRoot(); }
+            h.Drive();
+
+            AssertSuspended(h, inner);
+            AssertQuiet(h, inner);
+            Assert.Empty(h.Env.Store.Items);
+        }
+
+        [Fact]
+        public void An_outer_folder_already_watched_in_the_store_is_suspended_when_the_off_one_is_applied() {
+            using var h = new HostEnv();
+            string inner = Inner(h);
+            h.AddRoot();
+            h.Put("antes.mp4", 4000, 1);
+            h.Drive();
+            h.Pass(310);
+            h.Pass(6);
+            Assert.True(h.Env.Store.Roots.Single(r => r.Path == h.Obs).Watch);
+            Assert.Single(h.Env.Store.Items);
+            Assert.NotEmpty(h.Watchers.Live);
+            h.Put("velho.mp4", 4300, 7, inner);
+
+            h.AddRoot(inner, s => s.watch = false);
+            h.Drive();
+
+            AssertSuspended(h, inner);
+            // what was brought in before stays: no item is removed
+            Assert.Single(h.Env.Store.Items, i => i.Rel == "antes.mp4");
+            h.Put("novo.mp4", 4100, 5, inner);
+            for (int n = 0; n < 6; n++) h.Pass(400);
+            Assert.DoesNotContain(h.Env.Store.Items, i => InKept.Contains(i.Rel));
+            Assert.Single(h.Env.Store.Items);
+            Assert.True(File.Exists(Path.Combine(inner, "velho.mp4")));
+            Assert.True(File.Exists(Path.Combine(inner, "novo.mp4")));
+        }
+
+        [Fact]
+        public void The_outer_folder_comes_back_when_the_conflict_is_removed() {
+            using var h = new HostEnv();
+            string inner = Inner(h);
+            h.AddRoot();
+            var off = h.AddRoot(inner, s => s.watch = false);
+            h.Drive();
+            AssertSuspended(h, inner);
+
+            lock (h.Settings) h.Settings.roots.Remove(off);
+            h.Service.Reconfigure();
+            h.Drive();
+            h.Put("depois.mp4", 4400, 8, inner);
+            h.Drive();
+            h.Pass(310);
+            h.Pass(6);
+
+            Assert.True(h.Env.Store.Roots.Single(r => r.Path == h.Obs).Watch);
+            Assert.DoesNotContain(h.Scheduler.Status().Roots, r => r.State == "rejected");
+            Assert.Equal(["depois.mp4"], h.Env.Store.Items.Select(i => i.Rel).ToArray());
+            Assert.NotEmpty(h.Watchers.Live);
+        }
+
+        [Fact]
+        public void The_outer_folder_comes_back_when_its_scan_no_longer_reaches_the_off_one() {
+            using var h = new HostEnv();
+            string inner = Inner(h);
+            var outer = h.AddRoot();
+            h.AddRoot(inner, s => s.watch = false);
+            h.Drive();
+            AssertSuspended(h, inner);
+
+            outer.recursive = false;
+            h.Service.Reconfigure();
+            h.Drive();
+            h.Put("raiz.mp4", 4500, 9);
+            h.Put("fundo.mp4", 4600, 10, inner);
+            h.Drive();
+            h.Pass(310);
+            h.Pass(6);
+
+            Assert.True(h.Env.Store.Roots.Single(r => r.Path == h.Obs).Watch);
+            Assert.Contains(h.Env.Store.Items, i => i.Rel == "raiz.mp4");
+            Assert.DoesNotContain(h.Env.Store.Items, i => InKept.Contains(i.Rel));
+        }
+
+        [Fact]
+        public void An_unrelated_off_folder_does_not_suspend_anything() {
+            using var h = new HostEnv();
+            string other = Path.Combine(h.Env.Base, "Fora");
+            Directory.CreateDirectory(other);
+            h.AddRoot(other, s => s.watch = false);
+            h.AddRoot();
+            h.Drive();
+
+            Assert.True(h.Env.Store.Roots.Single(r => r.Path == h.Obs).Watch);
+            Assert.False(h.Env.Store.Roots.Single(r => r.Path == other).Watch);
+            Assert.DoesNotContain(h.Scheduler.Status().Roots, r => r.State == "rejected");
+        }
+
+        [Fact]
+        public void A_reference_folder_inside_a_watched_one_is_still_promoted_by_the_registry_and_never_suspended() {
+            using var w = new WatchEnv();
+            string inner = Inner(w);
+            var implicitRoot = w.Registry.Register(new LibraryRootSetting { path = inner, watch = true, recursive = true });
+            Assert.True(implicitRoot.Ok, implicitRoot.Detail);
+            Assert.True(w.Registry.Unwatch(implicitRoot.RootId));
+
+            // a reference folder is not asked to be off, so the watched folder over it is not in conflict
+            var outer = w.Registry.Register(new LibraryRootSetting { path = w.Obs, watch = true, recursive = true }, suspendConflicting: true);
+            Assert.True(outer.Ok, outer.Detail);
+            Assert.Null(outer.Suspended?.FirstOrDefault());
+        }
+
+        static string Inner(WatchEnv w) {
+            string inner = Path.Combine(w.Obs, "Jogos");
+            Directory.CreateDirectory(inner);
+            return inner;
+        }
+    }
 }

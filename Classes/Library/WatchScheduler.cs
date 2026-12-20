@@ -481,11 +481,15 @@ namespace RePlays.Library {
 
         // the folders of the settings are registered (checked, and kept in the library's store); the ones that were
         // watched and are not in the settings any more stop being watched. What they hold stays in the library
+        // Order of the settings does not decide anything: the folders asked explicitly to not be watched are registered first, and
+        // a watched folder whose scan would reach one of them is the one that gives way (suspended: kept in the list, not scanned,
+        // nothing removed, no file touched) and is refused with the reason. It comes back by itself when the conflict is gone
         void ApplyRoots(WatchConfig config) {
-            var refused = new List<Rejected>();
+            var refused = new List<(int Order, Rejected Item)>();
             var unwatched = new HashSet<string>(StringComparer.Ordinal);
             var keep = new HashSet<string>(StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
+            var pending = new List<(int Order, LibraryRootSetting Setting, string Id, LibraryRootSetting Effective)>();
             int count = 0;
             foreach (var setting in config.Roots ?? new List<LibraryRootSetting>()) {
                 if (setting == null) continue;
@@ -494,39 +498,67 @@ namespace RePlays.Library {
                     id = s.Registry.IdFor(setting);
                 }
                 catch (Exception e) when (e is ArgumentException or NotSupportedException) { }
+                int order = count;
                 if (++count > WatchTimings.MaxRoots) {
-                    refused.Add(new Rejected { Setting = setting, Id = id, Validation = new RootValidation { Rejection = RootRejection.BadSettings, Detail = $"at most {WatchTimings.MaxRoots} folders are watched" } });
+                    refused.Add((order, new Rejected { Setting = setting, Id = id, Validation = new RootValidation { Rejection = RootRejection.BadSettings, Detail = $"at most {WatchTimings.MaxRoots} folders are watched" } }));
                     continue;
                 }
                 if (id != null && !seen.Add(id)) {
-                    refused.Add(new Rejected { Setting = setting, Id = id, Validation = new RootValidation { Rejection = RootRejection.BadId, Detail = "two folders have the same id" } });
+                    refused.Add((order, new Rejected { Setting = setting, Id = id, Validation = new RootValidation { Rejection = RootRejection.BadId, Detail = "two folders have the same id" } }));
                     continue;
                 }
                 // a setting without an id is the one the folder already has
-                var effective = id == null || setting.id == id ? setting : Copy(setting, id);
+                pending.Add((order, setting, id, id == null || setting.id == id ? setting : Copy(setting, id)));
+            }
+
+            void Register((int Order, LibraryRootSetting Setting, string Id, LibraryRootSetting Effective) p) {
+                var (order, setting, id, effective) = p;
                 RootValidation result;
                 bool wasWatched = id != null && s.Store.FindRoot(id) is { Watch: true };
                 try {
-                    result = s.Registry.Register(effective, keepKnownOffline: true);
+                    result = s.Registry.Register(effective, keepKnownOffline: true, suspendConflicting: true);
                 }
                 catch (Exception e) when (e is not OperationCanceledException) {
                     result = new RootValidation { Rejection = RootRejection.Unreadable, Detail = e.Message };
                 }
                 if (result.Ok) {
                     keep.Add(result.RootId);
+                    foreach (string gave in result.Suspended ?? []) {
+                        // what waited for the folder that gave way is not brought in
+                        s.Importer.Forget(gave);
+                        s.Log($"Watched folders: '{gave}' is not watched while a folder inside it is set to not be watched");
+                    }
                     if (!effective.watch) {
                         // watching was turned off for a folder that was watched, or it was never on: nothing that waited for it is
                         // brought in, and what it holds stays (the next scans only say whether it is there)
                         unwatched.Add(result.RootId);
                         if (wasWatched) s.Importer.Forget(result.RootId);
                     }
-                    continue;
+                    return;
                 }
                 // a folder that was kept and whose setting is wrong is not forgotten: the old settings go on until it is fixed
+                // (never as a watched one when it conflicts with a folder kept off: that one was suspended or was never watched)
                 if (id != null && s.Store.FindRoot(id) is { Watch: true } or { Configured: true }) keep.Add(id);
-                refused.Add(new Rejected { Setting = setting, Id = id, Validation = result });
+                refused.Add((order, new Rejected { Setting = setting, Id = id, Validation = result }));
             }
-            foreach (var root in s.Store.Roots) {
+
+            foreach (var p in pending.Where(p => !p.Effective.watch)) Register(p);
+            // a folder that left the settings is not in the way of one that is watched (it may be the one that was in conflict)
+            var wanted = new HashSet<string>(keep, StringComparer.Ordinal);
+            foreach (var p in pending) if (p.Id != null) wanted.Add(p.Id);
+            StopUnlisted(wanted);
+            foreach (var p in pending.Where(p => p.Effective.watch)) Register(p);
+            StopUnlisted(keep);
+            lock (gate) {
+                rejected = refused.OrderBy(r => r.Order).Select(r => r.Item).ToList();
+                unwatchedKept = unwatched;
+                changedOwed = true;
+            }
+        }
+
+        // the folders that were watched or kept and are not in the settings any more stop being watched
+        void StopUnlisted(HashSet<string> keep) {
+            foreach (var root in s.Store.Roots.ToList()) {
                 if (root.Kind != RootKind.External || (!root.Watch && !root.Configured) || keep.Contains(root.Id)) continue;
                 try {
                     s.Registry.Unwatch(root.Id);
@@ -535,11 +567,6 @@ namespace RePlays.Library {
                     s.Log($"Watched folders: could not stop watching a folder: {e.Message}");
                 }
                 s.Importer.Forget(root.Id);
-            }
-            lock (gate) {
-                rejected = refused;
-                unwatchedKept = unwatched;
-                changedOwed = true;
             }
         }
 

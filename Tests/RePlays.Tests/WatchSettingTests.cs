@@ -177,7 +177,7 @@ namespace RePlays.Tests {
         }
 
         [Fact]
-        public void A_folder_kept_with_watch_off_inside_a_watched_one_is_refused_because_the_scan_would_import_from_it() {
+        public void A_folder_kept_with_watch_off_inside_a_watched_one_wins_and_the_watched_one_is_refused_with_the_reason() {
             using var h = new HostEnv();
             string inner = Path.Combine(h.Obs, "dentro");
             Directory.CreateDirectory(inner);
@@ -187,8 +187,10 @@ namespace RePlays.Tests {
 
             var refused = h.Scheduler.Status().Roots.Single(r => r.State == "rejected");
             Assert.Equal(nameof(RootRejection.OverlapsRoot), refused.Rejection);
-            Assert.Equal("unwatched", refused.Kind);
-            Assert.DoesNotContain(h.Env.Store.Roots, r => r.Path == inner);
+            Assert.Equal("watched", refused.Kind);
+            Assert.Equal(h.Obs, refused.Path);
+            Assert.Contains(h.Env.Store.Roots, r => r.Path == inner && r.Configured && !r.Watch);
+            Assert.DoesNotContain(h.Env.Store.Roots, r => r.Watch);
         }
 
         [Fact]

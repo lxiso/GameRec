@@ -45,6 +45,9 @@ namespace RePlays.Library {
         public bool Promoted { get; set; }
         // the folder is not there now, and it is one that was registered before: it is kept (a drive that was pulled)
         public bool Offline { get; set; }
+        // watched roots whose scan would reach this folder (kept with watching off): with suspendConflicting they were set to not
+        // watched, so what the user turned off explicitly wins over what would import from it
+        public List<string> Suspended { get; set; }
         public bool Ok => Rejection == RootRejection.None;
     }
 
@@ -83,10 +86,25 @@ namespace RePlays.Library {
         // validates, then keeps it in the store (one operation). With keepKnownOffline, a root that is already registered
         // with this id and this folder is accepted when the folder is not there (a drive that is pulled, a share that is down):
         // its settings can still be changed, and it is the scan that says it is offline
-        public RootValidation Register(LibraryRootSetting setting, bool keepKnownOffline = false) {
+        // With suspendConflicting (the settings being applied, where watch=false was asked for explicitly) a watched root whose scan
+        // would reach this kept folder is not the one that wins: it is set to not watched (kept, nothing removed, no file touched)
+        // and listed in Suspended; the same folder asked to be watched is then refused on its own turn, with the reason
+        public RootValidation Register(LibraryRootSetting setting, bool keepKnownOffline = false, bool suspendConflicting = false) {
             lock (gate) {
-                var result = Check(setting, keepKnownOffline);
+                var result = Check(setting, keepKnownOffline, suspendConflicting ? new List<string>() : null);
                 if (!result.Ok) return result;
+                try {
+                    foreach (string id in result.Suspended ?? []) {
+                        var watched = store.FindRoot(id);
+                        if (watched == null) continue;
+                        watched.Watch = false;
+                        watched.Configured = true;
+                        store.Apply(JournalOp.ForRoot(watched));
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    return new RootValidation { Rejection = RootRejection.Unreadable, Detail = "the index could not be written: " + e.Message, CanonicalPath = result.CanonicalPath, RootId = result.RootId };
+                }
                 var existing = store.FindRoot(result.RootId);
                 var root = existing ?? new LibraryRoot { Id = result.RootId, Kind = RootKind.External, State = RootState.Online };
                 root.Kind = RootKind.External;
@@ -141,7 +159,7 @@ namespace RePlays.Library {
             }
         }
 
-        RootValidation Check(LibraryRootSetting setting, bool keepKnownOffline) {
+        RootValidation Check(LibraryRootSetting setting, bool keepKnownOffline, List<string> suspend = null) {
             if (setting == null) return Fail(RootRejection.Empty, "no folder");
             string raw = setting.path;
             if (string.IsNullOrWhiteSpace(raw)) return Fail(RootRejection.Empty, "no folder");
@@ -228,17 +246,19 @@ namespace RePlays.Library {
                 else if (same && target == null) samePath = other;
                 else if (setting.watch && other.Configured && !other.Watch && ScanReaches(canonical, setting.recursive, other.Path, other.Recursive))
                     return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"it would bring in files from the folder '{other.Path}', which is kept with watching off", CanonicalPath = canonical, ConflictRootId = other.Id };
-                else if (!setting.watch && other.Watch && ScanReaches(other.Path, other.Recursive, canonical, setting.recursive))
-                    return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"the watched folder '{other.Path}' would bring in files from it", CanonicalPath = canonical, ConflictRootId = other.Id };
+                else if (!setting.watch && other.Watch && ScanReaches(other.Path, other.Recursive, canonical, setting.recursive)) {
+                    if (suspend != null) suspend.Add(other.Id);
+                    else return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"the watched folder '{other.Path}' would bring in files from it", CanonicalPath = canonical, ConflictRootId = other.Id };
+                }
             }
 
             if (target != null) {
                 if (!string.IsNullOrEmpty(target.Path) && !ImportPaths.SameFolder(target.Path, canonical))
                     return Fail(RootRejection.PathChanged, "a folder that is watched cannot be pointed somewhere else: stop watching it and add the new one", canonical);
-                return new RootValidation { CanonicalPath = canonical, RootId = target.Id, Promoted = setting.watch && !target.Watch, Offline = offline };
+                return new RootValidation { CanonicalPath = canonical, RootId = target.Id, Promoted = setting.watch && !target.Watch, Offline = offline, Suspended = suspend };
             }
-            if (samePath != null) return new RootValidation { CanonicalPath = canonical, RootId = samePath.Id, Promoted = setting.watch };
-            return new RootValidation { CanonicalPath = canonical, RootId = NewId(canonical) };
+            if (samePath != null) return new RootValidation { CanonicalPath = canonical, RootId = samePath.Id, Promoted = setting.watch, Suspended = suspend };
+            return new RootValidation { CanonicalPath = canonical, RootId = NewId(canonical), Suspended = suspend };
         }
 
         static string CheckSettings(LibraryRootSetting setting) {
