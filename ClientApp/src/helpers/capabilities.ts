@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { addEventListener, postMessage, removeEventListener } from './messenger';
+import type { LibraryCapabilities } from './libraryImport';
 
 export type ExposureState = 'Verified' | 'Unverified' | 'NeedsProbe' | 'Blocked';
 
@@ -38,6 +39,8 @@ export interface Capabilities {
     note?: string;
   }[];
   fixedActions: string[];
+  // what the library can do here (the import): the page shows only what is confirmed
+  library?: LibraryCapabilities;
   features: {
     clipHotkeys: boolean;
     screenshot: boolean;

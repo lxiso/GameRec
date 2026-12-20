@@ -65,6 +65,9 @@ namespace RePlays.Services {
                     note = c.Note,
                 }),
                 fixedActions = HotkeyRegistry.ActiveFixedIds(),
+                // what the library can do on this machine: the interface shows only what is confirmed here (a drop of files
+                // only when the host has a verified way to receive their paths)
+                library = RePlays.Library.ImportCapabilities.Describe(NativeImportPicker.Available),
                 features = new {
                     clipHotkeys = true,
                     screenshot = ScreenshotService.Enabled,

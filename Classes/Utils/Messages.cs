@@ -289,6 +289,27 @@ namespace RePlays.Utils {
                         SendMessage(refreshed);
                     }
                     break;
+                case "ImportPick": {
+                        // the dialog opens here, on the interface thread; the preview then runs on its own and answers ImportPlan.
+                        // Nothing here waits for the job: a later ImportCancel has to be heard while it runs
+                        _ = GetImportCoordinator().Pick();
+                    }
+                    break;
+                case "ImportPreview": {
+                        _ = GetImportCoordinator().Preview(webMessage.data);
+                    }
+                    break;
+                case "ImportCommit": {
+                        // when it ends, the lists the interface is showing come from the index: they are sent again
+                        _ = GetImportCoordinator().Commit(webMessage.data, report => {
+                            if (report.Imported > 0) SendMessage(GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
+                        });
+                    }
+                    break;
+                case "ImportCancel": {
+                        GetImportCoordinator().Cancel();
+                    }
+                    break;
                 case "GetCapabilities": {
                         // what this machine and this scope (global or a game) can offer, for the settings page
                         string scope = null;

@@ -387,6 +387,21 @@ namespace RePlays.Utils {
             }
         }
 
+        static ImportCoordinator importCoordinator;
+
+        // the import the interface drives: one job at a time, the plan of the last preview. The dialog exists on Windows
+        // only; elsewhere the interface offers the typed path (the picker for Linux waits for spike S5)
+        public static ImportCoordinator GetImportCoordinator() {
+            lock (listingLock) {
+                return importCoordinator ??= new ImportCoordinator(
+                    GetLibraryService().Import,
+                    (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
+                    NativeImportPicker.Available ? NativeImportPicker.Pick : null,
+                    () => SettingsService.Settings.storageSettings.library?.import?.defaultMode,
+                    log: line => Logger.WriteLine(line));
+            }
+        }
+
         public static LibraryPage QueryLibrary(LibraryQuery query, bool isRePlaysWebView) => GetLibraryService().Query(query, isRePlaysWebView);
 
         static LibraryFacade GetLibraryFacade() {

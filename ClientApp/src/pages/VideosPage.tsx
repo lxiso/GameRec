@@ -13,6 +13,7 @@ import {LowDiskNotice, PreviewList} from '../components/StoragePanel';
 import {useLibraryStorage} from '../helpers/libraryStorage';
 import type {ProbeStatus} from '../helpers/libraryProbe';
 import TimelineRail from '../components/TimelineRail';
+import ImportDialog from '../components/ImportDialog';
 import {
   isFiltering,
   itemToVideo,
@@ -61,6 +62,7 @@ export const VideosPage: React.FC<Props> = ({
   const [text, setText] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [month, setMonth] = useState<LibraryFilters['month']>(null);
+  const [importing, setImporting] = useState(false);
   // emptying the trash or running the cleanup changes the space the warning is about
   useEffect(() => {
     if (mutations.result || storage.lastRun) storage.refresh();
@@ -181,6 +183,7 @@ export const VideosPage: React.FC<Props> = ({
           onText={setText}
           onFavoritesOnly={setFavoritesOnly}
           onClear={clearFilters}
+          onImport={() => setImporting(true)}
         />
         {probe && probe.pending > 0 && (
           <div role='status' className='text-sm text-gray-500'>
@@ -214,6 +217,7 @@ export const VideosPage: React.FC<Props> = ({
             })}
           </div>
         )}
+        {importing && <ImportDialog games={gameList} onClose={() => setImporting(false)} />}
         <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
         {(selected.size > 0 || mutations.busy || mutations.result) && (
           <SelectionBar

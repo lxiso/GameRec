@@ -388,3 +388,16 @@ describe("the background work of the library", () => {
     expect(Array.from(container.querySelectorAll("img")).every((img) => !(img.getAttribute("src") ?? "").includes(".thumbs/"))).toBe(true);
   });
 });
+
+describe("the import from the page", () => {
+  it("opens the import dialog from the toolbar with the games of the library, and closes it", () => {
+    render(page([A]));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    fireEvent.click(screen.getByText("importButton"));
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+    expect(posted.some((p) => p.message === "GetCapabilities")).toBe(true);
+    fireEvent.click(screen.getByLabelText("importClose"));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(posted.some((p) => p.message === "ImportCancel")).toBe(true);
+  });
+});

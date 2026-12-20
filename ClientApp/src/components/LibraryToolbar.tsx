@@ -8,11 +8,13 @@ interface Props {
   onText: (text: string) => void;
   onFavoritesOnly: (value: boolean) => void;
   onClear: () => void;
+  // opens the import dialog
+  onImport?: () => void;
   debounceMs?: number;
 }
 
 // the search box and the filters of the library. What is typed is sent after a pause, not on every key
-export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering, onText, onFavoritesOnly, onClear, debounceMs = 200 }) => {
+export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering, onText, onFavoritesOnly, onClear, onImport, debounceMs = 200 }) => {
   const { t } = useTranslation();
   const [typed, setTyped] = useState(text);
 
@@ -46,6 +48,11 @@ export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering
         <input type='checkbox' checked={favoritesOnly} onChange={(e) => onFavoritesOnly(e.target.checked)} />
         {t('libraryFavoritesOnly')}
       </label>
+      {onImport && (
+        <button type='button' className='underline' onClick={onImport}>
+          {t('importButton')}
+        </button>
+      )}
       {filtering && (
         <button type='button' className='underline' onClick={onClear}>
           {t('libraryClearFilters')}
