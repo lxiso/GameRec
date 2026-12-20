@@ -645,6 +645,134 @@ describe('the watched folders panel: videos that came in by themselves', () => {
   });
 });
 
+describe('the watched folders panel: folders kept without monitoring (watch off)', () => {
+  const kept = (over: any = {}) => root({ id: 'u1', kind: 'unwatched', state: 'unwatched', label: 'Antiga', path: 'D:\\Antiga', items: 0, lastScanUtc: null, watcher: 'off', ...over });
+
+  it('lists a kept folder as not monitored, next to a monitored one, and offers no pause or edit for it', () => {
+    open({ roots: [root({ label: 'OBS' }), kept()] });
+    const rows = within(screen.getByRole('list', { name: 'rootsListLabel' })).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(screen.getByTestId('root-state-u1')).toHaveTextContent('rootsState_unwatched');
+    const row = screen.getByRole('listitem', { name: 'Antiga' });
+    expect(within(row).getByText('rootsUnwatchedNote')).toBeInTheDocument();
+    expect(within(row).queryByLabelText(/rootsEditAria/)).toBeNull();
+    expect(within(row).queryByLabelText(/rootsPauseAria|rootsResumeAria/)).toBeNull();
+    expect(within(row).getByLabelText(/rootsStartAria/)).toBeEnabled();
+    // nothing to look at when it holds no video
+    expect(within(row).getByLabelText(/rootsRescanAria/)).toBeDisabled();
+    // the empty note is not said while a folder is kept
+    expect(screen.queryByText('rootsEmpty')).toBeNull();
+  });
+
+  it('only a kept folder that holds videos can be rescanned (to say whether they are there)', () => {
+    open({ roots: [kept({ items: 4 })] });
+    fireEvent.click(screen.getByLabelText(/rootsRescanAria/));
+    expect(last('RootsRescan')!.data).toEqual({ id: 'u1', requestId: expect.any(String) });
+  });
+
+  it('starting to monitor asks first, says that everything found will be added, and sends watch true with the rest as it was', () => {
+    open({ roots: [kept({ gameFrom: 'fixed', fixedGame: 'Jogo X', stableSeconds: 9, recursive: false })] });
+    fireEvent.click(screen.getByLabelText(/rootsStartAria/));
+    expect(screen.getByRole('alertdialog')).toHaveTextContent('rootsStartConfirm');
+    expect(count('RootsUpsert')).toBe(0);
+    fireEvent.click(screen.getByText('rootsStartNo'));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    expect(count('RootsUpsert')).toBe(0);
+    fireEvent.click(screen.getByLabelText(/rootsStartAria/));
+    fireEvent.click(screen.getByText('rootsStartYes'));
+    const sent = last('RootsUpsert')!.data;
+    expect(sent.root).toEqual({ id: 'u1', path: 'D:\\Antiga', label: 'Antiga', enabled: true, recursive: false, gameFrom: 'fixed', fixedGame: 'Jogo X', stableSeconds: 9, watch: true });
+    answer({ op: 'upsert', ok: true, id: 'u1', promoted: true }, { roots: [root({ id: 'u1', label: 'Antiga', path: 'D:\\Antiga' })] });
+    expect(screen.getByTestId('root-state-u1')).toHaveTextContent('rootsState_online');
+    expect(screen.queryByLabelText(/rootsStartAria/)).toBeNull();
+  });
+
+  it('a folder that was refused is not offered to start', () => {
+    open({ roots: [kept({ state: 'rejected', rejection: 'NotFound' })] });
+    expect(screen.getByLabelText(/rootsStartAria/)).toBeDisabled();
+  });
+
+  it('removing a kept folder from the list keeps the videos by default and says so', () => {
+    open({ roots: [kept({ items: 3 })] });
+    fireEvent.click(screen.getByLabelText(/rootsStopAria/));
+    const dialog = screen.getByRole('alertdialog');
+    expect(dialog).toHaveTextContent('rootsRemoveConfirm');
+    fireEvent.click(screen.getByText('rootsRemoveYes'));
+    expect(last('RootsRemove')!.data).toEqual({ id: 'u1', requestId: expect.any(String) });
+  });
+});
+
+describe('the watched folders panel: stopping and forgetting the videos', () => {
+  const stopDialog = () => {
+    fireEvent.click(screen.getByLabelText(/rootsStopAria/));
+    return screen.getByRole('alertdialog');
+  };
+
+  it('offers the safe choice first, and the removal from the library only as an explicit second button with the count', () => {
+    open();
+    const dialog = stopDialog();
+    const buttons = within(dialog).getAllByRole('button').map((b) => b.textContent);
+    expect(buttons).toEqual(['rootsStopYes', expect.stringContaining('rootsStopForget'), 'rootsStopNo']);
+    expect(buttons[1]).toContain('"count":7');
+    expect(within(dialog).getByText(/rootsStopForgetNote/)).toBeInTheDocument();
+    // the plain stop sends no forget flag at all
+    fireEvent.click(within(dialog).getByText('rootsStopYes'));
+    expect(last('RootsRemove')!.data).toEqual({ id: 'r1', requestId: expect.any(String) });
+    expect(last('RootsRemove')!.data).not.toHaveProperty('forgetItems');
+  });
+
+  it('does not offer to forget a folder that holds no video', () => {
+    open({ roots: [root({ items: 0 })] });
+    const dialog = stopDialog();
+    expect(within(dialog).queryByText(/rootsStopForget/)).toBeNull();
+  });
+
+  it('sends forgetItems only after the explicit button, and tells how many left', () => {
+    open();
+    fireEvent.click(within(stopDialog()).getByText(/rootsStopForget/, { selector: 'button' }));
+    expect(last('RootsRemove')!.data).toEqual({ id: 'r1', forgetItems: true, requestId: expect.any(String) });
+    answer({ op: 'remove', ok: true, id: 'r1', forgotten: 7, forgetKept: 1, forgetFailed: 2 }, { roots: [] });
+    const said = screen.getByText(/rootsStoppedForgot/);
+    expect(said).toHaveTextContent('"count":7');
+    expect(said).toHaveTextContent('rootsForgetKept');
+    expect(said).toHaveTextContent('rootsForgetFailed');
+  });
+
+  it('says that the videos stayed when the host could not take them out, with the reason', () => {
+    open();
+    fireEvent.click(within(stopDialog()).getByText(/rootsStopForget/, { selector: 'button' }));
+    answer({ op: 'remove', ok: true, id: 'r1', forgetCode: 'NotReady' }, { roots: [] });
+    expect(screen.getByText(/rootsStopped/)).toHaveTextContent('rootsForgetNotReady');
+  });
+
+  it('cancelling the dialog sends nothing', () => {
+    open();
+    fireEvent.click(within(stopDialog()).getByText('rootsStopNo'));
+    expect(count('RootsRemove')).toBe(0);
+  });
+
+  it('the texts say that only the library forgets, the files stay, and what is lost with the item', () => {
+    expect(en.rootsStopForgetNote).toMatch(/files stay in the folder/);
+    expect(en.rootsStopForgetNote).toMatch(/favorites/);
+    expect(en.rootsStopForgetNote).toMatch(/not added again/);
+    expect(pt.rootsStopForgetNote).toMatch(/arquivos continuam na pasta/);
+    expect(pt.rootsStopForgetNote).toMatch(/favoritos/);
+    expect(en.rootsStartConfirm).toMatch(/No file in the folder is changed or deleted/);
+    expect(pt.rootsStartConfirm).toMatch(/Nenhum arquivo da pasta é alterado ou apagado/);
+    expect(en.rootsUnwatchedNote).toMatch(/not added/);
+    expect(pt.rootsUnwatchedNote).toMatch(/não são adicionados/);
+  });
+});
+
+describe('the message of an upsert and the watch flag', () => {
+  it('sends watch only when the draft carries it', () => {
+    const base = { path: 'D:\\x', enabled: true, recursive: true, gameFrom: 'parentFolder' as const, stableSeconds: 5 };
+    expect(upsertMessage(base).root).not.toHaveProperty('watch');
+    expect(upsertMessage({ ...base, watch: true }).root).toHaveProperty('watch', true);
+    expect(upsertMessage({ ...base, watch: false }).root).toHaveProperty('watch', false);
+  });
+});
+
 describe('the texts', () => {
   const keys = (o: Record<string, string>) => Object.keys(o).filter((k) => k.startsWith('roots'));
 
@@ -663,6 +791,10 @@ describe('the texts', () => {
       'Empty', 'NotAbsolute', 'InvalidName', 'NotFound', 'NotADirectory', 'Link', 'TooBroad', 'OverlapsRecordings', 'OverlapsRoot', 'OverlapsReserved',
       'BadId', 'BadSettings', 'PathChanged', 'NotWatchable', 'Unreadable', 'TooManyRoots', 'SettingsFailed', 'UnknownRoot', 'BadRequest', 'TooLarge', 'PathTooLong', 'Unexpected', 'NoAnswer',
     ];
+    for (const c of ['NotReady', 'StillWatched', 'NotFound', 'JournalFailed']) {
+      expect((en as any)[`rootsForget${c}`], c).toBeTruthy();
+      expect((pt as any)[`rootsForget${c}`], c).toBeTruthy();
+    }
     for (const c of codes) {
       expect((en as any)[`rootsRejection${c}`], c).toBeTruthy();
       expect((pt as any)[`rootsRejection${c}`], c).toBeTruthy();
@@ -671,7 +803,7 @@ describe('the texts', () => {
       expect((en as any)[`rootsScanRefused${c}`], c).toBeTruthy();
       expect((pt as any)[`rootsScanRefused${c}`], c).toBeTruthy();
     }
-    for (const s of ['online', 'offline', 'disabled', 'scanning', 'rejected']) expect((en as any)[`rootsState_${s}`], s).toBeTruthy();
+    for (const s of ['online', 'offline', 'disabled', 'scanning', 'rejected', 'unwatched']) expect((en as any)[`rootsState_${s}`], s).toBeTruthy();
   });
 });
 

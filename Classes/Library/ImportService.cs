@@ -790,23 +790,66 @@ namespace RePlays.Library {
             if (root == null || root.Kind != RootKind.External || item.ImportMode != "reference" || string.IsNullOrEmpty(root.Path)) return ImportFailure.NotAReference;
 
             var now = s.Clock();
-            string source = Path.Combine(root.Path, item.Rel.Replace('/', Path.DirectorySeparatorChar));
-            // every path this media was brought in from (a relink leaves the old one in the ledger): all are "taken out"
-            var entries = store.Ledger.Where(l => l.MediaId == mediaId).ToList();
-            if (entries.Count == 0) entries.Add(new LedgerEntry { PathKey = ImportPaths.Key(source), Size = item.SizeBytes, MtimeUtc = item.MtimeUtc, Fp = item.Fp, MediaId = mediaId });
-
-            var ops = new List<JournalOp> { JournalOp.Remove(mediaId) };
-            foreach (var ledger in entries) {
-                ledger.State = LedgerState.Ignored;
-                ledger.SinceUtc = now;
-                ops.Add(JournalOp.ForLedger(ledger));
-            }
+            var ops = new List<JournalOp>();
+            AddForgetOps(ops, item, root, store.Ledger.Where(l => l.MediaId == mediaId).ToList(), now);
             foreach (var album in store.Albums.Where(a => a.MediaIds.Contains(mediaId))) {
                 album.MediaIds.Remove(mediaId);
                 ops.Add(JournalOp.ForAlbum(album));
             }
             store.ApplyBatch(ops);
             return null;
+        }
+
+        // the removal of one reference and the note that its paths were taken out (the albums are the caller's)
+        void AddForgetOps(List<JournalOp> ops, MediaRecord item, LibraryRoot root, List<LedgerEntry> entries, DateTime now) {
+            string source = Path.Combine(root.Path, item.Rel.Replace('/', Path.DirectorySeparatorChar));
+            // every path this media was brought in from (a relink leaves the old one in the ledger): all are "taken out"
+            if (entries.Count == 0) entries.Add(new LedgerEntry { PathKey = ImportPaths.Key(source), Size = item.SizeBytes, MtimeUtc = item.MtimeUtc, Fp = item.Fp, MediaId = item.Id });
+            ops.Add(JournalOp.Remove(item.Id));
+            foreach (var ledger in entries) {
+                ledger.State = LedgerState.Ignored;
+                ledger.SinceUtc = now;
+                ops.Add(JournalOp.ForLedger(ledger));
+            }
+        }
+
+        // every reference a folder holds goes out of the library together, as ForgetReference does for one: the same ledger note
+        // (a later scan does not bring it back), the albums lose it, and nothing writes to a file or to the folder. What is in the
+        // folder and is not a reference is left (Kept). The folder need not be there: only the index is read and written
+        public RootForgetReport ForgetRoot(string rootId) {
+            var report = new RootForgetReport();
+            var root = store.FindRoot(rootId);
+            if (root == null || root.Kind != RootKind.External || string.IsNullOrEmpty(root.Path)) {
+                report.Code = ImportFailure.NotFound;
+                return report;
+            }
+            var now = s.Clock();
+            var byMedia = store.Ledger.Where(l => l.MediaId != null).ToLookup(l => l.MediaId, StringComparer.Ordinal);
+            var targets = new List<MediaRecord>();
+            foreach (var item in store.Items.Where(i => i.RootId == rootId).ToList()) {
+                if (item.ImportMode == "reference") targets.Add(item);
+                else report.Kept++;
+            }
+            var gone = new HashSet<string>(targets.Select(i => i.Id), StringComparer.Ordinal);
+            var ops = new List<JournalOp>();
+            foreach (var item in targets) AddForgetOps(ops, item, root, byMedia[item.Id].ToList(), now);
+            foreach (var album in store.Albums.Where(a => a.MediaIds.Any(gone.Contains)).ToList()) {
+                album.MediaIds.RemoveAll(gone.Contains);
+                ops.Add(JournalOp.ForAlbum(album));
+            }
+            try {
+                for (int i = 0; i < ops.Count; i += LibraryIndexer.BatchSize) store.ApplyBatch(ops.Skip(i).Take(LibraryIndexer.BatchSize).ToList());
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                s.Log($"The items of a folder could not all be taken out of the library: {e.Message}");
+                report.Code = ImportFailure.JournalFailed;
+            }
+            // what the index says now is what was done (a batch that failed leaves the rest where it was)
+            foreach (var item in targets) {
+                if (store.Find(item.Id) == null) report.ForgottenIds.Add(item.Id);
+                else report.Failed++;
+            }
+            return report;
         }
 
         // ---------------------------------------------------------------- small rules

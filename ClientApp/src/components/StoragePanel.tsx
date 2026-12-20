@@ -204,7 +204,7 @@ export const StoragePanel: React.FC = () => {
 
   const overview = storage.info?.overview;
   const trash = storage.info?.trash;
-  const watchedIds = new Set((roots.state?.roots ?? []).filter((r) => r.kind === 'watched').map((r) => r.id));
+  const watchedIds = new Set((roots.state?.roots ?? []).filter((r) => r.kind !== 'reference').map((r) => r.id));
   const known = new Map((roots.state?.roots ?? []).map((r) => [r.id, r]));
   // the answer to a "try again" is said next to the list
   const retrying = roots.outcome?.op === 'rescan' ? roots.outcome : null;

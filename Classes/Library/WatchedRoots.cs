@@ -91,7 +91,9 @@ namespace RePlays.Library {
                 var root = existing ?? new LibraryRoot { Id = result.RootId, Kind = RootKind.External, State = RootState.Online };
                 root.Kind = RootKind.External;
                 root.Path = result.CanonicalPath;
-                root.Watch = true;
+                // what the setting says, nothing more: a folder that is not asked to be watched is only looked at (is it there?),
+                // never walked for new videos and never imported from
+                root.Watch = setting.watch;
                 root.Enabled = setting.enabled;
                 root.Recursive = setting.recursive;
                 root.GameFrom = setting.gameFrom ?? "parentFolder";
@@ -215,7 +217,8 @@ namespace RePlays.Library {
             foreach (var other in roots.Where(r => r.Kind == RootKind.External && !string.IsNullOrEmpty(r.Path))) {
                 if (target != null && other.Id == target.Id) continue;
                 bool same = ImportPaths.SameFolder(other.Path, canonical);
-                if (other.Watch) {
+                // a folder that is not going to be watched owns nothing new, so it cannot take a file from another
+                if (other.Watch && setting.watch) {
                     if (same || Overlaps(canonical, other.Path)) return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"it overlaps the watched folder '{other.Path}'", CanonicalPath = canonical, ConflictRootId = other.Id };
                 }
                 else if (same) samePath = other;
@@ -224,9 +227,9 @@ namespace RePlays.Library {
             if (target != null) {
                 if (!string.IsNullOrEmpty(target.Path) && !ImportPaths.SameFolder(target.Path, canonical))
                     return Fail(RootRejection.PathChanged, "a folder that is watched cannot be pointed somewhere else: stop watching it and add the new one", canonical);
-                return new RootValidation { CanonicalPath = canonical, RootId = target.Id, Promoted = !target.Watch, Offline = offline };
+                return new RootValidation { CanonicalPath = canonical, RootId = target.Id, Promoted = setting.watch && !target.Watch, Offline = offline };
             }
-            if (samePath != null) return new RootValidation { CanonicalPath = canonical, RootId = samePath.Id, Promoted = true };
+            if (samePath != null) return new RootValidation { CanonicalPath = canonical, RootId = samePath.Id, Promoted = setting.watch };
             return new RootValidation { CanonicalPath = canonical, RootId = NewId(canonical) };
         }
 

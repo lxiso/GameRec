@@ -459,6 +459,11 @@ namespace RePlays.Utils {
                     Send = (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
                     Log = line => Logger.WriteLine(line),
                     PickFolder = NativeImportPicker.FolderAvailable ? NativeImportPicker.PickFolder : null,
+                    // a reference taken out of the library leaves no picture of ours behind (the file itself is never touched)
+                    ItemsForgotten = ids => {
+                        var thumbnails = GetListingServices().ExternalThumbnails;
+                        foreach (string id in ids) thumbnails?.Delete(id);
+                    },
                 });
             }
         }

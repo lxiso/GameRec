@@ -137,6 +137,17 @@ namespace RePlays.Library {
         public const string NotFound = "NotFound";
     }
 
+    // what taking everything a folder holds out of the library did (ImportService.ForgetRoot)
+    public sealed class RootForgetReport {
+        // set when nothing could be done (no such folder) or the index could not be written
+        public string Code { get; set; }
+        public List<string> ForgottenIds { get; } = new();
+        public int Forgotten => ForgottenIds.Count;
+        // items of the folder that are not references: they stay
+        public int Kept { get; set; }
+        public int Failed { get; set; }
+    }
+
     public enum ImportPhase { Checking, Waiting, Probing, Copying, Registering }
 
     public sealed class ImportProgress {

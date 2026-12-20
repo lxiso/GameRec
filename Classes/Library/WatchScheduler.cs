@@ -65,12 +65,13 @@ namespace RePlays.Library {
 
     public sealed class WatchRootStatus {
         public string Id { get; set; }
-        // watched | reference (a folder that only reads: where a file imported by reference is, the old recordings folder)
+        // watched | unwatched (in the settings with watch off: kept in the list, only looked at to say whether its items are there) |
+        // reference (a folder that only reads: where a file imported by reference is, the old recordings folder)
         public string Kind { get; set; }
         public string Label { get; set; }
         // only of the folders the user chose, as the user typed them
         public string Path { get; set; }
-        // online | offline | disabled | scanning | rejected
+        // online | offline | disabled | scanning | rejected | unwatched
         public string State { get; set; }
         public bool Enabled { get; set; }
         public bool Recursive { get; set; }
@@ -143,6 +144,12 @@ namespace RePlays.Library {
         public bool Promoted { get; set; }
         // it is not there now, but it is kept
         public bool Offline { get; set; }
+        // a remove that also asked for the items of the folder to go out of the library: how many went, how many were not references
+        // (they stay) and how many could not be taken out; ForgetCode says why nothing was done, when that is so
+        public int? Forgotten { get; set; }
+        public int? ForgetKept { get; set; }
+        public int? ForgetFailed { get; set; }
+        public string ForgetCode { get; set; }
     }
 
     public enum ScanRequestOutcome { Queued, UnknownRoot, NothingToScan, NotRunning }
@@ -193,6 +200,9 @@ namespace RePlays.Library {
         readonly ManualResetEventSlim wake = new(false);
         readonly CancellationTokenSource stop = new();
         List<Rejected> rejected = new();
+        // folders of the settings that are kept but not watched (watch is off): they are shown, and only looked at to say whether
+        // what they hold is there
+        HashSet<string> unwatchedKept = new(StringComparer.Ordinal);
         Thread thread;
         bool started, disposed, prepared;
         DateTime prepareRetryUtc = DateTime.MinValue;
@@ -277,6 +287,37 @@ namespace RePlays.Library {
         // that read the old state would write it back. It waits for the turn in hand; the thread is not stopped
         public T Exclusive<T>(Func<T> work) {
             lock (tickGate) return work();
+        }
+
+        // a folder is no longer in the settings and the user also wants what it brought out of the library. Done in a turn of its own
+        // after the settings are applied (so the folder is surely not watched and nothing of it waits), and never while a scan holds
+        // the index. Null when the monitoring has not opened the library yet; the code says why nothing was done
+        public RootForgetReport StopAndForget(string rootId, Action<IReadOnlyList<string>> forgotten = null) {
+            lock (tickGate) {
+                var now = s.Clock();
+                if (!EnsurePrepared(now)) return null;
+                lock (gate) configDirty = true;
+                SyncConfig(now);
+                var root = s.Store.FindRoot(rootId);
+                if (root == null || root.Kind != RootKind.External) return new RootForgetReport { Code = ImportFailure.NotFound };
+                // still in the settings and watched (the removal did not take): what a scan brings would come back at once
+                if (root.Watch) return new RootForgetReport { Code = "StillWatched" };
+                var report = s.Importer.ForgetItems(rootId);
+                if (report.Forgotten > 0) {
+                    try {
+                        forgotten?.Invoke(report.ForgottenIds);
+                    }
+                    catch (Exception e) when (e is not OperationCanceledException) {
+                        s.Log($"Watched folders: the pictures of forgotten items were not removed: {e.Message}");
+                    }
+                }
+                RefreshRuns(now);
+                lock (gate) {
+                    changedOwed = true;
+                    if (report.Forgotten > 0) itemsChangedOwed = true;
+                }
+                return report;
+            }
         }
 
         // "scan now": one folder, or all of them with null
@@ -440,6 +481,7 @@ namespace RePlays.Library {
         // watched and are not in the settings any more stop being watched. What they hold stays in the library
         void ApplyRoots(WatchConfig config) {
             var refused = new List<Rejected>();
+            var unwatched = new HashSet<string>(StringComparer.Ordinal);
             var keep = new HashSet<string>(StringComparer.Ordinal);
             var seen = new HashSet<string>(StringComparer.Ordinal);
             int count = 0;
@@ -461,6 +503,7 @@ namespace RePlays.Library {
                 // a setting without an id is the one the folder already has
                 var effective = id == null || setting.id == id ? setting : Copy(setting, id);
                 RootValidation result;
+                bool wasWatched = id != null && s.Store.FindRoot(id) is { Watch: true };
                 try {
                     result = s.Registry.Register(effective, keepKnownOffline: true);
                 }
@@ -469,6 +512,12 @@ namespace RePlays.Library {
                 }
                 if (result.Ok) {
                     keep.Add(result.RootId);
+                    if (!effective.watch) {
+                        // watching was turned off for a folder that was watched, or it was never on: nothing that waited for it is
+                        // brought in, and what it holds stays (the next scans only say whether it is there)
+                        unwatched.Add(result.RootId);
+                        if (wasWatched) s.Importer.Forget(result.RootId);
+                    }
                     continue;
                 }
                 // a folder that was kept and whose setting is wrong is not forgotten: the old settings go on until it is fixed
@@ -487,6 +536,7 @@ namespace RePlays.Library {
             }
             lock (gate) {
                 rejected = refused;
+                unwatchedKept = unwatched;
                 changedOwed = true;
             }
         }
@@ -841,19 +891,23 @@ namespace RePlays.Library {
                 foreach (var root in roots.Where(r => r.Kind == RootKind.External && !string.IsNullOrEmpty(r.Path)).OrderBy(r => r.Id, StringComparer.Ordinal)) {
                     runs.TryGetValue(root.Id, out var run);
                     counts.TryGetValue(root.Id, out var c);
-                    if (!root.Watch) {
+                    // a folder the user keeps in the list without watching it is shown like one that is watched (it has a name and a
+                    // path to give back); one that only holds imported items is only counted
+                    bool kept = !root.Watch && unwatchedKept.Contains(root.Id);
+                    bool shown = root.Watch || kept;
+                    if (!shown) {
                         if (c.All == 0) continue;
                         if (++references > t.MaxReferenceRootsInStatus) continue;
                     }
                     var entry = new WatchRootStatus {
                         Id = root.Id,
-                        Kind = root.Watch ? "watched" : "reference",
-                        Label = root.Watch ? root.Label : null,
-                        Path = root.Watch ? root.Path : null,
+                        Kind = root.Watch ? "watched" : kept ? "unwatched" : "reference",
+                        Label = shown ? root.Label : null,
+                        Path = shown ? root.Path : null,
                         Enabled = root.Enabled,
                         Recursive = root.Recursive,
-                        GameFrom = root.Watch ? root.GameFrom : null,
-                        FixedGame = root.Watch ? root.FixedGame : null,
+                        GameFrom = shown ? root.GameFrom : null,
+                        FixedGame = shown ? root.FixedGame : null,
                         StableSeconds = root.StableSeconds,
                         LastScanUtc = root.LastScanUtc,
                         Items = c.All,
@@ -866,7 +920,7 @@ namespace RePlays.Library {
                         NextScanUtc = run == null ? null : run.NextScanUtc,
                         Scan = run?.Last,
                         LastScanComplete = run?.Last != null && !run.Last.Incomplete,
-                        State = run is { Scanning: true } ? "scanning" : root.State == RootState.Offline ? "offline" : root.Watch && !root.Enabled ? "disabled" : "online",
+                        State = run is { Scanning: true } ? "scanning" : root.State == RootState.Offline ? "offline" : kept ? "unwatched" : root.Watch && !root.Enabled ? "disabled" : "online",
                     };
                     status.Roots.Add(entry);
                 }
@@ -875,7 +929,7 @@ namespace RePlays.Library {
                 foreach (var no in rejected) {
                     status.Roots.Add(new WatchRootStatus {
                         Id = no.Id,
-                        Kind = "watched",
+                        Kind = no.Setting.watch ? "watched" : "unwatched",
                         Label = BoundText(no.Setting.label, RootRegistry.MaxLabelLength),
                         Path = BoundText(no.Setting.path, 1024),
                         State = "rejected",

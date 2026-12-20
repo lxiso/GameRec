@@ -200,16 +200,22 @@ const RootRow: React.FC<{
   onEdit: () => void;
   onTogglePause: () => void;
   onRescan: () => void;
-  onStop: () => void;
-}> = ({ root, busy, onEdit, onTogglePause, onRescan, onStop }) => {
+  onStart: () => void;
+  onStop: (forgetItems: boolean) => void;
+}> = ({ root, busy, onEdit, onTogglePause, onRescan, onStart, onStop }) => {
   const { t, i18n } = useTranslation();
   const [confirming, setConfirming] = useState(false);
+  const [starting, setStarting] = useState(false);
+  // kept in the list without being monitored: nothing is added from it
+  const unwatched = root.kind === 'unwatched';
   const name = rootName(root);
   const last = whenText(root.lastScanUtc);
   const rejected = root.state === 'rejected';
   // a folder that is not there: the same scan request, said as what the user wants to do (see if it is back)
   const offline = root.state === 'offline';
   const canAct = !busy && !!root.path;
+  // a kept folder is only looked at when it holds videos
+  const canRescan = unwatched ? root.items > 0 : root.enabled;
 
   return (
     <li className='border rounded p-2 flex flex-col gap-1' aria-label={name}>
@@ -219,6 +225,7 @@ const RootRow: React.FC<{
           {codeText(t, i18n, 'rootsState_', root.state)}
         </span>
       </div>
+      {unwatched && <span className='text-sm'>{t('rootsUnwatchedNote')}</span>}
       {root.path && <span className='text-sm break-all text-gray-700 dark:text-gray-400'>{root.path}</span>}
       {rejected && (
         <span role='alert' className='text-sm text-red-600'>
@@ -234,23 +241,33 @@ const RootRow: React.FC<{
         </span>
       )}
       {!rejected && root.lastScanComplete === false && last && <span className='text-sm'>{t('rootsScanIncomplete')}</span>}
-      {root.state === 'online' && root.watcher === 'unavailable' && <span className='text-sm'>{t('rootsWatcherUnavailable')}</span>}
+      {!unwatched && root.state === 'online' && root.watcher === 'unavailable' && <span className='text-sm'>{t('rootsWatcherUnavailable')}</span>}
       {root.lastError && (
         <span role='alert' className='text-sm text-red-600'>
           {t('rootsLastError', { error: root.lastError })}
         </span>
       )}
       <div className='flex flex-row flex-wrap gap-4'>
-        <button type='button' className='underline' disabled={!canAct} aria-label={t('rootsEditAria', { name })} onClick={onEdit}>
-          {t('rootsEdit')}
-        </button>
-        <button type='button' className='underline' disabled={!canAct} aria-label={t(root.enabled ? 'rootsPauseAria' : 'rootsResumeAria', { name })} onClick={onTogglePause}>
-          {root.enabled ? t('rootsPause') : t('rootsResume')}
-        </button>
+        {unwatched ? (
+          !starting && (
+            <button type='button' className='underline' disabled={!canAct || rejected} aria-label={t('rootsStartAria', { name })} onClick={() => setStarting(true)}>
+              {t('rootsStart')}
+            </button>
+          )
+        ) : (
+          <>
+            <button type='button' className='underline' disabled={!canAct} aria-label={t('rootsEditAria', { name })} onClick={onEdit}>
+              {t('rootsEdit')}
+            </button>
+            <button type='button' className='underline' disabled={!canAct} aria-label={t(root.enabled ? 'rootsPauseAria' : 'rootsResumeAria', { name })} onClick={onTogglePause}>
+              {root.enabled ? t('rootsPause') : t('rootsResume')}
+            </button>
+          </>
+        )}
         <button
           type='button'
           className='underline'
-          disabled={busy || !root.enabled || rejected || !!root.scanQueued}
+          disabled={busy || !canRescan || rejected || !!root.scanQueued}
           aria-label={t(offline ? 'rootsRetryAria' : 'rootsRescanAria', { name })}
           onClick={onRescan}
         >
@@ -258,29 +275,69 @@ const RootRow: React.FC<{
         </button>
         {!confirming && (
           <button type='button' className='underline' disabled={busy} aria-label={t('rootsStopAria', { name })} onClick={() => setConfirming(true)}>
-            {t('rootsStop')}
+            {t(unwatched ? 'rootsRemoveFromList' : 'rootsStop')}
           </button>
         )}
       </div>
-      {confirming && (
-        <div role='alertdialog' aria-label={t('rootsStopTitle', { name })} className='flex flex-col gap-1 border border-yellow-600 rounded p-2'>
-          <span>{t('rootsStopConfirm', { name })}</span>
+      {starting && (
+        <div role='alertdialog' aria-label={t('rootsStartTitle', { name })} className='flex flex-col gap-1 border border-yellow-600 rounded p-2'>
+          <span>{t('rootsStartConfirm', { name })}</span>
           <div className='flex flex-row gap-4'>
             <button
               type='button'
               className='underline'
               disabled={busy}
               onClick={() => {
-                setConfirming(false);
-                onStop();
+                setStarting(false);
+                onStart();
               }}
             >
-              {t('rootsStopYes')}
+              {t('rootsStartYes')}
             </button>
-            <button type='button' className='underline' onClick={() => setConfirming(false)}>
-              {t('rootsStopNo')}
+            <button type='button' className='underline' onClick={() => setStarting(false)}>
+              {t('rootsStartNo')}
             </button>
           </div>
+        </div>
+      )}
+      {confirming && (
+        <div role='alertdialog' aria-label={t('rootsStopTitle', { name })} className='flex flex-col gap-1 border border-yellow-600 rounded p-2'>
+          <span>{t(unwatched ? 'rootsRemoveConfirm' : 'rootsStopConfirm', { name })}</span>
+          <div className='flex flex-row flex-wrap gap-4'>
+            <button
+              type='button'
+              className='underline'
+              disabled={busy}
+              onClick={() => {
+                setConfirming(false);
+                onStop(false);
+              }}
+            >
+              {t(unwatched ? 'rootsRemoveYes' : 'rootsStopYes')}
+            </button>
+            {root.items > 0 && (
+              <button
+                type='button'
+                className='underline'
+                disabled={busy}
+                aria-describedby={`root-forget-${root.id}`}
+                onClick={() => {
+                  setConfirming(false);
+                  onStop(true);
+                }}
+              >
+                {t('rootsStopForget', { count: root.items })}
+              </button>
+            )}
+            <button type='button' className='underline' onClick={() => setConfirming(false)}>
+              {t(unwatched ? 'rootsRemoveNo' : 'rootsStopNo')}
+            </button>
+          </div>
+          {root.items > 0 && (
+            <span id={`root-forget-${root.id}`} className='text-sm'>
+              {t('rootsStopForgetNote', { count: root.items })}
+            </span>
+          )}
         </div>
       )}
     </li>
@@ -290,7 +347,16 @@ const RootRow: React.FC<{
 export function outcomeText(t: TFunction, i18n: I18n, o: Outcome): string {
   if (o.ok) {
     if (o.op === 'upsert') return t(o.offline ? 'rootsSavedOffline' : 'rootsSaved');
-    if (o.op === 'remove') return t('rootsStopped');
+    if (o.op === 'remove') {
+      // the user asked for the videos to leave the library as well: say what was done, and what was not
+      if (o.forgetCode) return `${t('rootsStopped')} ${codeText(t, i18n, 'rootsForget', o.forgetCode)}`;
+      if (typeof o.forgotten === 'number') {
+        const partial = (o.forgetFailed ?? 0) > 0 ? ` ${t('rootsForgetFailed', { count: o.forgetFailed ?? 0 })}` : '';
+        const kept = (o.forgetKept ?? 0) > 0 ? ` ${t('rootsForgetKept', { count: o.forgetKept ?? 0 })}` : '';
+        return `${t('rootsStoppedForgot', { count: o.forgotten })}${kept}${partial}`;
+      }
+      return t('rootsStopped');
+    }
     return t('rootsRescanQueued');
   }
   const base = o.op === 'rescan' ? codeText(t, i18n, 'rootsScanRefused', o.code ?? 'Unknown') : codeText(t, i18n, 'rootsRejection', o.code ?? 'Unknown');
@@ -320,7 +386,9 @@ export const RootsPanel: React.FC = () => {
     if (outcome.ok) setForm(null);
   }, [outcome]);
 
-  const watched = (state?.roots ?? []).filter((r) => r.kind === 'watched');
+  // the folders of the settings: the ones that are monitored and the ones that are kept without being monitored
+  const listed = (state?.roots ?? []).filter((r) => r.kind === 'watched' || r.kind === 'unwatched');
+  const watched = listed.filter((r) => r.kind === 'watched');
   const editing = form && form !== 'new' ? watched.find((r) => r.id === form) : undefined;
   // the folder being edited went away (removed elsewhere): the form goes with it
   useEffect(() => {
@@ -373,9 +441,9 @@ export const RootsPanel: React.FC = () => {
           {codeText(t, i18n, 'rootsPick', roots.pickNotice)}
         </span>
       )}
-      {state && watched.length === 0 && form !== 'new' && <span className='text-sm'>{t('rootsEmpty')}</span>}
+      {state && listed.length === 0 && form !== 'new' && <span className='text-sm'>{t('rootsEmpty')}</span>}
       <ul className='flex flex-col gap-2' aria-label={t('rootsListLabel')}>
-        {watched.map((root) =>
+        {listed.map((root) =>
           form === root.id ? (
             <li key={root.id}>
               <RootForm
@@ -397,7 +465,8 @@ export const RootsPanel: React.FC = () => {
               onEdit={() => setForm(root.id)}
               onTogglePause={() => roots.upsert({ ...draftOf(root), enabled: !root.enabled })}
               onRescan={() => roots.rescan(root.id)}
-              onStop={() => roots.remove(root.id)}
+              onStart={() => roots.upsert({ ...draftOf(root), watch: true })}
+              onStop={(forgetItems) => roots.remove(root.id, forgetItems)}
             />
           ),
         )}
@@ -417,7 +486,7 @@ export const RootsPanel: React.FC = () => {
         />
       ) : (
         <div className='flex flex-row gap-4'>
-          <button type='button' className='underline' disabled={!state || watched.length >= 32} onClick={() => setForm('new')}>
+          <button type='button' className='underline' disabled={!state || listed.length >= 32} onClick={() => setForm('new')}>
             {t('rootsAdd')}
           </button>
           {watched.some((r) => r.enabled && r.state !== 'rejected') && (

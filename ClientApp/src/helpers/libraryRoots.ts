@@ -18,11 +18,12 @@ export interface WatchScanCounts {
 
 export interface WatchedRoot {
   id: string;
-  // watched: a folder the user chose; reference: a folder that only holds imported items (not shown for editing)
-  kind: 'watched' | 'reference';
+  // watched: a folder the user chose and that is monitored. unwatched: one that is kept in the list but not monitored (watch off: it only
+  // says whether its videos are there, and nothing is added from it). reference: a folder that only holds imported items (not listed)
+  kind: 'watched' | 'unwatched' | 'reference';
   label?: string | null;
   path?: string | null;
-  state: 'online' | 'offline' | 'disabled' | 'scanning' | 'rejected';
+  state: 'online' | 'offline' | 'disabled' | 'scanning' | 'rejected' | 'unwatched';
   enabled: boolean;
   recursive: boolean;
   gameFrom: GameFrom;
@@ -54,6 +55,12 @@ export interface RootRequest {
   conflictRootId?: string | null;
   promoted?: boolean;
   offline?: boolean;
+  // a removal that also asked for the videos of the folder to leave the library: how many left, how many stayed because they are not
+  // references and how many could not leave; forgetCode says why nothing was done
+  forgotten?: number | null;
+  forgetKept?: number | null;
+  forgetFailed?: number | null;
+  forgetCode?: string | null;
 }
 
 export interface RootsState {
@@ -84,6 +91,8 @@ export interface RootDraft {
   gameFrom: GameFrom;
   fixedGame?: string;
   stableSeconds: number;
+  // left out: monitored (what a folder added here is). Sent only when the user changes it
+  watch?: boolean;
 }
 
 // a message the host turns down (RootsNotice) or the dialog of the folder cancels
@@ -151,6 +160,7 @@ export function upsertMessage(draft: RootDraft) {
     stableSeconds: draft.stableSeconds,
   };
   if (draft.id) root.id = draft.id;
+  if (typeof draft.watch === 'boolean') root.watch = draft.watch;
   const label = (draft.label ?? '').trim();
   if (label) root.label = label;
   if (draft.gameFrom === 'fixed') root.fixedGame = (draft.fixedGame ?? '').trim();
@@ -165,6 +175,10 @@ export interface Outcome {
   id?: string | null;
   // what the user should know although it worked: the folder is not there now
   offline?: boolean;
+  forgotten?: number | null;
+  forgetKept?: number | null;
+  forgetFailed?: number | null;
+  forgetCode?: string | null;
 }
 
 let requestCount = 0;
@@ -238,7 +252,18 @@ export function useWatchedRoots(enabled = true) {
         // an answer to something that is not what is waited for (an old one, after the time-out, or one with no request id) changes
         // the state only: the same operation on the same folder, sent again, is not the one that was given up
         if (request && mine && request.op === mine.op && request.requestId === mine.requestId) {
-          settle({ op: request.op, ok: request.ok === true, code: request.code, detail: request.detail, id: request.id, offline: request.offline });
+          settle({
+            op: request.op,
+            ok: request.ok === true,
+            code: request.code,
+            detail: request.detail,
+            id: request.id,
+            offline: request.offline,
+            forgotten: request.forgotten,
+            forgetKept: request.forgetKept,
+            forgetFailed: request.forgetFailed,
+            forgetCode: request.forgetCode,
+          });
         }
         return;
       }
@@ -301,7 +326,8 @@ export function useWatchedRoots(enabled = true) {
   );
 
   const upsert = useCallback((draft: RootDraft) => request('upsert', 'RootsUpsert', upsertMessage(draft)), [request]);
-  const remove = useCallback((id: string) => request('remove', 'RootsRemove', { id }), [request]);
+  // forgetItems: the videos the folder brought go out of the library too (never a file of the folder). Off unless asked
+  const remove = useCallback((id: string, forgetItems = false) => request('remove', 'RootsRemove', forgetItems ? { id, forgetItems: true } : { id }), [request]);
   const rescan = useCallback((id?: string) => request('rescan', 'RootsRescan', id ? { id } : {}), [request]);
 
   const pickFolder = useCallback(() => {

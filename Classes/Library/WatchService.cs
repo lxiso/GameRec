@@ -22,6 +22,8 @@ namespace RePlays.Library {
         public Action<string> Log { get; set; } = _ => { };
         // the dialog that chooses a folder (null where there is none)
         public Func<string> PickFolder { get; set; }
+        // items that went out of the library with their folder (what the host made for them, the pictures, goes too)
+        public Action<IReadOnlyList<string>> ItemsForgotten { get; set; }
         public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
         public IRootProbe Probe { get; set; } = DiskRootProbe.Instance;
         public IImportFiles Files { get; set; } = DiskImportFiles.Instance;
@@ -77,7 +79,7 @@ namespace RePlays.Library {
             });
             // a manual relink takes the turn of the scheduler, so that a scan does not write the old place back
             o.Import.Exclusive = work => Scheduler.Exclusive(work);
-            Coordinator = new WatchCoordinator(Scheduler, Registry, o.ReadSettings, o.UpdateSettings, o.Send, o.Log, o.PickFolder);
+            Coordinator = new WatchCoordinator(Scheduler, Registry, o.ReadSettings, o.UpdateSettings, o.Send, o.Log, o.PickFolder) { ItemsForgotten = o.ItemsForgotten };
         }
 
         // true only while the scheduler is running: this is what the interface is told about the monitoring

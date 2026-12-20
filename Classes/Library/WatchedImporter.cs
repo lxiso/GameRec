@@ -111,6 +111,12 @@ namespace RePlays.Library {
             }
         }
 
+        // the references of a folder go out of the library (after Forget: nothing of it waits). Only the index changes
+        public RootForgetReport ForgetItems(string rootId) {
+            Forget(rootId);
+            return import.ForgetRoot(rootId);
+        }
+
         // the second readings that are due: what is stable goes to the queue, what is gone is dropped
         public List<WatchStepResult> Poll() {
             var results = new List<WatchStepResult>();

@@ -558,7 +558,7 @@ namespace RePlays.Tests {
         public void Settings_that_changed_without_a_message_are_read_again_after_the_poll() {
             using var h = new HostEnv();
             h.Drive();
-            lock (h.Settings) h.Settings.roots.Add(new LibraryRootSetting { path = h.Obs });
+            lock (h.Settings) h.Settings.roots.Add(new LibraryRootSetting { path = h.Obs, watch = true });
             h.Drive();
             Assert.DoesNotContain(h.Env.Store.Roots, r => r.Watch);
 

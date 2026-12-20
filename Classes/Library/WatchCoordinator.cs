@@ -37,6 +37,9 @@ namespace RePlays.Library {
 
         public bool FolderPickerAvailable => pickFolder != null;
 
+        // told which items went out of the library when a folder was stopped with its items (the host removes the pictures it made)
+        public Action<IReadOnlyList<string>> ItemsForgotten { get; set; }
+
         // ---------------------------------------------------------------- messages from the interface
 
         public void List() => Guard("RootsList", () => SendState(null));
@@ -95,7 +98,9 @@ namespace RePlays.Library {
                     path = root.Path,
                     label = root.Label,
                     enabled = root.Enabled ?? true,
-                    watch = true,
+                    // absent is watched (a folder added in the interface is). False keeps the folder in the list and only says whether
+                    // what it holds is there: nothing is brought in
+                    watch = root.Watch ?? true,
                     recursive = root.Recursive ?? true,
                     gameFrom = root.GameFrom ?? "parentFolder",
                     fixedGame = root.FixedGame,
@@ -159,19 +164,30 @@ namespace RePlays.Library {
                 bool done = update(library => {
                     found = (library.roots?.RemoveAll(r => registry.IdFor(r) == message.Id) ?? 0) > 0;
                 });
-                if (!found) {
-                    result.Code = "UnknownRoot";
+                // the settings were not written at all: whether the folder was there is not known
+                if (!done) {
+                    result.Code = "SettingsFailed";
                     SendState(result);
                     return;
                 }
-                if (!done) {
-                    result.Code = "SettingsFailed";
+                if (!found) {
+                    result.Code = "UnknownRoot";
                     SendState(result);
                     return;
                 }
                 result.Ok = true;
                 // what it holds stays in the library, and no file is touched: the folder stops being watched at the next turn
                 scheduler.Reconfigure();
+                // unless the user also asked for the items to go: only the index changes, and never a file of the folder
+                if (message.ForgetItems == true) {
+                    var report = scheduler.StopAndForget(message.Id, ItemsForgotten);
+                    result.ForgetCode = report == null ? "NotReady" : report.Code;
+                    if (report != null) {
+                        result.Forgotten = report.Forgotten;
+                        result.ForgetKept = report.Kept;
+                        result.ForgetFailed = report.Failed;
+                    }
+                }
                 SendState(result);
             }, () => requestId);
         }
@@ -262,6 +278,8 @@ namespace RePlays.Library {
         sealed class IdMessage {
             public string RequestId { get; set; }
             public string Id { get; set; }
+            // RootsRemove: take the items of the folder out of the library as well (false or absent: they stay)
+            public bool? ForgetItems { get; set; }
         }
 
         sealed class RootMessage {
@@ -269,6 +287,8 @@ namespace RePlays.Library {
             public string Path { get; set; }
             public string Label { get; set; }
             public bool? Enabled { get; set; }
+            // false: kept in the list and only looked at (see LibraryRootSetting.watch). Absent: true
+            public bool? Watch { get; set; }
             public bool? Recursive { get; set; }
             public string GameFrom { get; set; }
             public string FixedGame { get; set; }
