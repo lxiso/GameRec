@@ -24,6 +24,8 @@ import {
   useLibraryQuery,
   selectionKey,
   withUnavailable,
+  isScreenshot,
+  videoTab,
   PAGE_SIZE,
   LibraryFilters,
 } from '../helpers/library';
@@ -115,8 +117,8 @@ export const VideosPage: React.FC<Props> = ({
           : library.items.map(itemToVideo)
         : legacyVideos == null
           ? legacyVideos
-          : withUnavailable(legacyVideos, unavailableVideos, sortBy),
-    [filtering, library.loading, library.items, legacyVideos, unavailableVideos, sortBy],
+          : withUnavailable(legacyVideos, unavailableVideos, sortBy, unavailable.items.length >= unavailable.total),
+    [filtering, library.loading, library.items, legacyVideos, unavailableVideos, sortBy, unavailable.items.length, unavailable.total],
   );
 
   useEffect(() => {
@@ -319,7 +321,8 @@ export const VideosPage: React.FC<Props> = ({
             //@ts-ignore
             customScrollParent={customScrollParent}
             totalCount={videos.length}
-            endReached={() => filtering && library.loadMore()}
+            // the list the application pushed is whole; what is asked of the library comes by pages, as the user reaches the end
+            endReached={() => (filtering ? library.loadMore() : askUnavailable && unavailable.loadMore())}
             overscan={4}
             listClassName={
               videoView === 'grid'
@@ -328,7 +331,7 @@ export const VideosPage: React.FC<Props> = ({
             }
             itemClassName={'shadow-lg h-90 md:w-auto cursor-pointer m-auto my-4'}
             itemContent={(index) =>
-              videoType === 'Screenshots' ? (
+              isScreenshot(videos[index], videoType) ? (
                 <ScreenshotCard
                   key={videos[index].fileName}
                   game={videos[index].game}
@@ -340,6 +343,10 @@ export const VideosPage: React.FC<Props> = ({
                   width={videos[index].metadata.screenshot?.width}
                   height={videos[index].metadata.screenshot?.height}
                   checked={selected.has(selectionKey(videos[index]))}
+                  state={videos[index].state}
+                  external={videos[index].external}
+                  thumbUrl={videos[index].thumbUrl}
+                  onRemoveReference={() => removeReferences(videos[index].id ? [videos[index].id!] : [])}
                   onChange={(e) => onVideoSelected(e, videos[index])}
                 />
               ) : (
@@ -347,7 +354,7 @@ export const VideosPage: React.FC<Props> = ({
                 key={videos[index].fileName}
                 game={videos[index].game}
                 video={videos[index].fileName}
-                videoType={videoType}
+                videoType={videoTab(videos[index], videoType)}
                 folder={videos[index].folder}
                 date={videos[index].date}
                 size={videos[index].size}

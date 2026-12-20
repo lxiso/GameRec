@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { addEventListener, postMessage, removeEventListener } from './messenger';
+import { addEventListener, removeEventListener } from './messenger';
+import { requestVideos } from './retrieveVideos';
 import { isNewRevision } from './library';
 
 // the host says the items of the library changed (a folder it watches brought something in, a file went missing, a folder went
@@ -39,7 +40,7 @@ export function useLibraryChanged(listing: { game: string; sortBy: string }): nu
       timer = setTimeout(() => {
         timer = null;
         setRevision(seen.current);
-        postMessage('RetrieveVideos', { game: listingRef.current.game, sortBy: listingRef.current.sortBy });
+        requestVideos(listingRef.current);
       }, LIBRARY_CHANGED_DEBOUNCE_MS);
     };
     addEventListener('message', handler);

@@ -22,6 +22,8 @@ namespace RePlays.Utils {
     public class RetrieveVideos {
         public string game { get; set; }
         public string sortBy { get; set; }
+        // the interface numbers its requests; the answer repeats it. Absent in the requests of an old interface
+        public string requestId { get; set; }
     }
 
     // by the identity the library gives a media: the interface does not say where the file is
@@ -265,7 +267,7 @@ namespace RePlays.Utils {
                         videoSortSettings.game = data.game;
                         videoSortSettings.sortBy = data.sortBy;
                         var t = await Task.Run(() => GetAllVideos(
-                            videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView
+                            videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView, data.requestId
                         ));
                         SendMessage(t);
                     }

@@ -284,12 +284,16 @@ namespace RePlays.Utils {
             return JsonSerializer.Serialize(webMessage);
         }
 
-        public static string GetAllVideos(string game, string sortBy, bool isRePlaysWebView = false) {
+        public static string GetAllVideos(string game, string sortBy, bool isRePlaysWebView = false) => GetAllVideos(game, sortBy, isRePlaysWebView, null);
+
+        // The answer to a RetrieveVideos of the interface carries the id of the request, so that an old answer that arrives after a
+        // newer one can be told apart; the lists the host pushes by itself carry none and are always taken
+        public static string GetAllVideos(string game, string sortBy, bool isRePlaysWebView, string requestId) {
             VideoList videoList = GetAllVideos(game, sortBy, true, isRePlaysWebView);
             if (videoList == null) return "{}";
             WebMessage webMessage = new() {
                 message = "RetrieveVideos",
-                data = JsonSerializer.Serialize(videoList)
+                data = videoList.ToJson(requestId)
             };
             return JsonSerializer.Serialize(webMessage);
         }

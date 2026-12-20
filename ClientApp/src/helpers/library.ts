@@ -144,6 +144,7 @@ export function itemToVideo(item: LibraryItem): Video {
     imported: item.origin === 'imported' ? true : undefined,
     external: item.external ? true : undefined,
     state: unavailableState(item.state),
+    kind: item.kind,
     mediaUrl: item.mediaUrl ?? undefined,
     thumbUrl: item.thumbUrl ?? undefined,
     metadata: item.metadata ?? { duration: item.durationSec ?? 0, fps: item.fps ?? undefined },
@@ -167,13 +168,29 @@ export function compareVideos(sortBy: string): (a: Video, b: Video) => number {
 
 // the list the application pushed (what is there) with what the library knows is not available now (offline, unreadable), in
 // the order the user chose. The same media in both is shown once, as the library says it is: its answer is the one that
-// carries the state
-export function withUnavailable(there: Video[], unavailable: Video[], sortBy: string): Video[] {
+// carries the state. The unavailable come by pages: while there are more to come (`complete` false) the list ends at the last one
+// that is here, because what would come after it may have others of them in between; reaching the end asks for the next page
+export function withUnavailable(there: Video[], unavailable: Video[], sortBy: string, complete = true): Video[] {
   if (unavailable.length === 0) return there;
   const ids = new Set(unavailable.map(selectionKey));
   const merged = there.filter((v) => !ids.has(selectionKey(v))).concat(unavailable);
   // a stable sort keeps the order the host gave to what it ordered the same
-  return merged.sort(compareVideos(sortBy));
+  merged.sort(compareVideos(sortBy));
+  if (complete) return merged;
+  const lastUnavailable = merged.reduce((at, v, i) => (ids.has(selectionKey(v)) ? i : at), -1);
+  return merged.slice(0, lastUnavailable + 1);
+}
+
+// the kind of card an item is drawn as. The library says what an item is (the view of what is missing mixes the tabs); a list
+// with no kind (the ones the application pushes) is drawn as its tab says
+export function isScreenshot(video: { kind?: string }, tab: string): boolean {
+  return video.kind ? video.kind === 'Screenshot' : tab === 'Screenshots';
+}
+
+// the tab a video card is made for: by what the item is, not by where the user happens to be
+export function videoTab(video: { kind?: string }, tab: string): string {
+  if (!video.kind) return tab;
+  return video.kind === 'Session' ? 'Sessions' : 'Clips';
 }
 
 // a notice of a change in the library is news only when it is of a revision not seen yet (the same one can come twice, and an

@@ -85,6 +85,9 @@ declare global {
     // folder any more (missing), or it cannot be read (unreadable). Absent: it is there. The lists the application pushes hold only
     // what is there; the others come from the library query
     state?: 'offline' | 'missing' | 'unreadable';
+    // what the library says the item is (Session, Clip, Screenshot...), when the item comes from a library query: the views that
+    // mix the tabs (what is missing) draw each by what it is. Absent in the lists the application pushes: the tab says
+    kind?: string;
   }
   interface ClipInfo {
     requestedSeconds: number;

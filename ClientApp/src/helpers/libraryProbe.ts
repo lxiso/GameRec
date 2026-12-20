@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { addEventListener, postMessage, removeEventListener } from './messenger';
+import { addEventListener, removeEventListener } from './messenger';
+import { requestVideos } from './retrieveVideos';
 
 // what the host (Classes/Library/ProbeQueue.cs) says of its background work: the probes and the pictures of the library
 export interface ProbeProgress {
@@ -43,7 +44,7 @@ export function useLibraryProbe(listing: { game: string; sortBy: string }): Prob
       setStatus((current) =>
         current.pending === progress.pending && current.paused === progress.paused ? current : { pending: progress.pending, paused: progress.paused },
       );
-      if (progress.updated > 0) postMessage('RetrieveVideos', { game: listingRef.current.game, sortBy: listingRef.current.sortBy });
+      if (progress.updated > 0) requestVideos(listingRef.current);
     };
     addEventListener('message', handler);
     return () => removeEventListener('message', handler);

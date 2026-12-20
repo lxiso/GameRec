@@ -15,6 +15,7 @@ import i18n from './internationalization/i18n';
 import { ContextMenuContext, ModalContext } from './Contexts';
 import { useLibraryProbe } from './helpers/libraryProbe';
 import { useLibraryChanged } from './helpers/libraryChanged';
+import { acceptVideos, requestVideos } from './helpers/retrieveVideos';
 
 function App() {
   const { t } = useTranslation();
@@ -95,6 +96,8 @@ function App() {
 
     switch (message) {
       case 'RetrieveVideos':
+        // an answer to a request that is not the latest one is old: a newer one is on its way (or already shown)
+        if (!acceptVideos(data.requestId)) break;
         setGameSort(data.game);
         setTypeSort(data.sortBy);
         setGameList(data.games);
@@ -219,7 +222,7 @@ function App() {
     }
     localStorage.removeItem('videoMetadataBookmarks');
     // refresh so the video list carries the migrated bookmarks
-    if (migrated) postMessage('RetrieveVideos', { game, sortBy });
+    if (migrated) requestVideos({ game, sortBy });
   }
 
   function handleMouseDown(e: MouseEvent) {
@@ -239,7 +242,7 @@ function App() {
       }
       setTimeout(function () {
         postMessage('Initialize');
-        postMessage('RetrieveVideos', { game: 'All Games', sortBy: 'Latest' });
+        requestVideos({ game: 'All Games', sortBy: 'Latest' });
 
         addEventListener('message', handleWebViewMessages);
         document.body.appendChild(document.createElement('initialized'));

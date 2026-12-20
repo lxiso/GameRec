@@ -49,7 +49,7 @@ describe('the background work of the library, as the interface sees it', () => {
     const { rerender } = renderHook(({ game, sortBy }) => useLibraryProbe({ game, sortBy }), { initialProps: { game: 'All Games', sortBy: 'Latest' } });
     rerender({ game: 'CS2', sortBy: 'Largest' });
     send('LibraryProbeProgress', { pending: 4, paused: false, updated: 3 });
-    expect(posted).toEqual([{ message: 'RetrieveVideos', data: { game: 'CS2', sortBy: 'Largest' } }]);
+    expect(posted).toEqual([{ message: 'RetrieveVideos', data: { game: 'CS2', sortBy: 'Largest', requestId: expect.stringMatching(/^rv\d+$/) } }]);
   });
 
   it('stops listening when it is unmounted', () => {

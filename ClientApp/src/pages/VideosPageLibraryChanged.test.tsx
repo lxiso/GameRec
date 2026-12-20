@@ -23,8 +23,11 @@ vi.mock('../components/Button', () => ({
   ),
 }));
 vi.mock('react-virtuoso', () => ({
-  VirtuosoGrid: ({ totalCount, itemContent }: any) => (
+  VirtuosoGrid: ({ totalCount, itemContent, endReached }: any) => (
     <div>
+      <button type='button' onClick={() => endReached?.()}>
+        endReached
+      </button>
       {Array.from({ length: totalCount }, (_, i) => (
         <div key={i}>{itemContent(i)}</div>
       ))}
@@ -36,6 +39,7 @@ vi.mock('../components/Card', () => ({
     <label>
       <input type='checkbox' aria-label={`select ${p.video}`} checked={!!p.checked} onChange={p.onChange} />
       {p.video}
+      <span>{`card:${p.videoType}`}</span>
       {p.state && <span>{`state:${p.state}`}</span>}
       {p.external && (
         <button type='button' onClick={p.onRemoveReference}>
@@ -45,7 +49,16 @@ vi.mock('../components/Card', () => ({
     </label>
   ),
 }));
-vi.mock('../components/ScreenshotCard', () => ({ default: () => null }));
+vi.mock('../components/ScreenshotCard', () => ({
+  default: (p: any) => (
+    <label>
+      <input type='checkbox' aria-label={`select ${p.fileName}`} checked={!!p.checked} onChange={p.onChange} />
+      {p.fileName}
+      <span>shot</span>
+      {p.state && <span>{`state:${p.state}`}</span>}
+    </label>
+  ),
+}));
 vi.mock('../components/VideoSortControls', () => ({ default: () => null }));
 vi.mock('../integrations/league', () => ({ fetchAndUpdateLatestLeagueVersionIfNeeded: () => {} }));
 
@@ -109,7 +122,7 @@ describe('the list after the library changed', () => {
     act(() => {
       vi.advanceTimersByTime(300);
     });
-    expect(posted.filter((p) => p.message === 'RetrieveVideos')).toEqual([{ message: 'RetrieveVideos', data: { game: 'All Games', sortBy: 'Latest' } }]);
+    expect(posted.filter((p) => p.message === 'RetrieveVideos')).toEqual([{ message: 'RetrieveVideos', data: { game: 'All Games', sortBy: 'Latest', requestId: expect.stringMatching(/^rv\d+$/) } }]);
     // the library is asked again too, for what the pushed lists do not hold
     expect(queries().length).toBeGreaterThan(before);
     fireEvent.click(screen.getByText('push'));
@@ -165,7 +178,7 @@ describe('the hook that hears of the changes', () => {
     act(() => {
       vi.advanceTimersByTime(1000);
     });
-    expect(retrieves()).toEqual([{ message: 'RetrieveVideos', data: { game: 'Rocket League', sortBy: 'Largest' } }]);
+    expect(retrieves()).toEqual([{ message: 'RetrieveVideos', data: { game: 'Rocket League', sortBy: 'Largest', requestId: expect.stringMatching(/^rv\d+$/) } }]);
     expect(screen.getByTestId('rev')).toHaveTextContent('5');
   });
 
@@ -428,5 +441,99 @@ describe('the toast of the videos that came in by themselves', () => {
     posted.length = 0;
     render(withNotify(undefined));
     expect(posted.some((p) => p.message === 'RootsList')).toBe(false);
+  });
+});
+
+describe('the missing view draws each item by what it is', () => {
+  const openIn = (tab: string) => {
+    render(page([video('a.mp4')], { videoType: tab }));
+    fireEvent.click(screen.getByLabelText(/libraryMissingOnly/));
+  };
+  const gone = [
+    item('gone-shot.png', { kind: 'Screenshot', state: 'missing', external: true, origin: 'imported' }),
+    item('gone-clip.mp4', { kind: 'Clip', state: 'missing' }),
+    item('gone-session.mkv', { kind: 'Session', state: 'missing' }),
+  ];
+
+  it.each(['Sessions', 'Clips', 'Screenshots'])('draws a missing screenshot as a screenshot, and a missing video as a video, from the %s tab', (tab) => {
+    openIn(tab);
+    const q = last('q');
+    expect(q.kinds).toBeUndefined();
+    answer(q.requestId, gone);
+    const shot = screen.getByLabelText('select gone-shot.png').closest('label')!;
+    expect(shot).toHaveTextContent('shot');
+    expect(shot).not.toHaveTextContent('card:');
+    expect(shot).toHaveTextContent('state:missing');
+    const clip = screen.getByLabelText('select gone-clip.mp4').closest('label')!;
+    expect(clip).toHaveTextContent('card:Clips');
+    expect(clip).toHaveTextContent('state:missing');
+    expect(clip).not.toHaveTextContent('shot');
+    const session = screen.getByLabelText('select gone-session.mkv').closest('label')!;
+    expect(session).toHaveTextContent('card:Sessions');
+    expect(session).toHaveTextContent('state:missing');
+  });
+
+  it('keeps drawing a normal screenshot of the screenshots tab, and a normal video of the other tabs, by their tab', () => {
+    const { unmount } = render(page([video('s.png')], { videoType: 'Screenshots' }));
+    expect(screen.getByLabelText('select s.png').closest('label')).toHaveTextContent('shot');
+    unmount();
+    render(page([video('c.mp4')], { videoType: 'Sessions' }));
+    expect(screen.getByLabelText('select c.mp4').closest('label')).toHaveTextContent('card:Sessions');
+  });
+});
+
+describe('the unavailable that are more than a page', () => {
+  const many = (n: number, from = 0) =>
+    Array.from({ length: n }, (_, i) => item(`off-${String(from + i).padStart(4, '0')}.mp4`, { state: 'offline', external: true, origin: 'imported', capturedAt: new Date(Date.UTC(2025, 0, 1) + (from + i) * 1000).toISOString() }));
+  const names = () => screen.getAllByRole('checkbox').map((x) => x.getAttribute('aria-label') ?? '').filter((x) => x.startsWith('select ')).map((x) => x.replace('select ', ''));
+
+  it('asks for a page of them on opening, not for all, and for the next one only when the user reaches the end', () => {
+    // the pushed list is older than every unavailable item, so it is the tail of the list
+    render(page([video('ok.mp4', { date: '2024-01-01T00:00:00' })]));
+    const first = last('u');
+    expect(first.offset).toBe(0);
+    expect(first.limit).toBe(200);
+    // the host orders by newest first
+    answer(first.requestId, many(201).reverse().slice(0, 200), 201);
+    expect(queries('u')).toHaveLength(1);
+    // the pushed video is after the 200 loaded and could be followed by others of them: not shown yet
+    expect(names()).toHaveLength(200);
+    expect(screen.queryByLabelText('select ok.mp4')).toBeNull();
+
+    fireEvent.click(screen.getByText('endReached'));
+    const next = last('u');
+    expect(next.offset).toBe(200);
+    expect(next.limit).toBe(200);
+    answer(next.requestId, many(1).reverse(), 201);
+    const all = names();
+    expect(all).toHaveLength(202);
+    expect(all.at(-1)).toBe('ok.mp4');
+    expect(all).toContain('off-0000.mp4');
+    // all of them were loaded: reaching the end asks nothing more
+    fireEvent.click(screen.getByText('endReached'));
+    expect(queries('u')).toHaveLength(2);
+  });
+
+  it('puts the ones of the next page where the order says, with the others, and keeps the actions of the unavailable', () => {
+    render(page([video('mid.mp4', { date: new Date(Date.UTC(2025, 0, 1, 0, 0, 5)).toISOString() })]));
+    answer(last('u').requestId, many(10, 10).reverse().slice(0, 3), 4);
+    // newest first: off-0019, 0018, 0017 and nothing beyond them
+    expect(names()).toEqual(['off-0019.mp4', 'off-0018.mp4', 'off-0017.mp4']);
+    fireEvent.click(screen.getByText('endReached'));
+    answer(last('u').requestId, [many(1, 16)[0]], 4);
+    expect(names().slice(0, 4)).toEqual(['off-0019.mp4', 'off-0018.mp4', 'off-0017.mp4', 'off-0016.mp4']);
+    expect(names().at(-1)).toBe('mid.mp4');
+    fireEvent.click(screen.getByLabelText('select off-0016.mp4'));
+    expect(screen.getByLabelText('select off-0016.mp4')).toBeChecked();
+    expect(screen.getByLabelText('select off-0016.mp4').closest('label')).toHaveTextContent('state:offline');
+    expect(screen.getByText('remove off-0016.mp4')).toBeInTheDocument();
+  });
+
+  it('asks for no more when all of them are already here', () => {
+    render(page([video('a.mp4')]));
+    answer(last('u').requestId, many(2), 2);
+    const before = queries('u').length;
+    fireEvent.click(screen.getByText('endReached'));
+    expect(queries('u')).toHaveLength(before);
   });
 });

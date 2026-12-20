@@ -2,6 +2,7 @@ using RePlays.Highlights;
 using RePlays.Services;
 using System;
 using System.Collections.Generic;
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace RePlays.Utils {
@@ -18,6 +19,15 @@ namespace RePlays.Utils {
         public List<Video> screenshots { get; set; }
         public long screenshotsSize { get; set; }
         public List<Video> corrupted { get; set; }
+
+        // What is sent to the interface. When it asked, the id of its request goes along (an old answer is told from the latest by
+        // it); the lists the host pushes by itself carry none
+        public string ToJson(string requestId = null) {
+            if (string.IsNullOrEmpty(requestId)) return JsonSerializer.Serialize(this);
+            var node = JsonSerializer.SerializeToNode(this).AsObject();
+            node["requestId"] = requestId;
+            return node.ToJsonString();
+        }
     }
 
     public class Video {
