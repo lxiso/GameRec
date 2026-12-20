@@ -169,6 +169,19 @@ describe('the lists of the application against answers that arrive late', () => 
     expect(shown()).toBe('All Games|Latest|base.mkv,new.mkv,later.mkv');
   });
 
+  it('drops the answer to the latest request when a newer push was already shown', async () => {
+    await start();
+    send('LibraryChanged', { revision: 1 });
+    act(() => {
+      vi.advanceTimersByTime(LIBRARY_CHANGED_DEBOUNCE_MS + 10);
+    });
+    const [, latest] = requests();
+    // the request built revision 9, but the push of revision 10 arrives first
+    reply('All Games', 'Latest', ['base.mkv', 'new.mkv'], undefined, 10);
+    reply('All Games', 'Latest', ['base.mkv'], latest.requestId, 9);
+    expect(shown()).toBe('All Games|Latest|base.mkv,new.mkv');
+  });
+
   it('drops a push made for the game and order before the ones asked for last', async () => {
     await start();
     reply('All Games', 'Latest', ['all.mkv'], requests()[0].requestId, 1);

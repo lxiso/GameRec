@@ -185,10 +185,30 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void A_root_id_with_a_trailing_newline_is_refused_and_changes_neither_the_settings_nor_the_store() {
+            using var h = new HostEnv();
+            var c = h.Service.Coordinator;
+            c.Upsert(Json(new { root = new { path = h.Obs } }));
+            string id = Last(h, "RootsState").GetProperty("request").GetProperty("id").GetString();
+            int saves = h.Saves;
+            var before = JsonSerializer.Serialize(h.Settings.roots);
+
+            h.Sent.Clear();
+            c.Upsert(Json(new { requestId = "q1", root = new { id = id + "\n", path = h.Obs, label = "x" } }));
+            c.Remove(Json(new { requestId = "q2", id = id + "\n" }));
+            c.Rescan(Json(new { requestId = "q3", id = id + "\n" }));
+
+            Assert.Equal(3, h.Messages("RootsNotice").Count);
+            Assert.Empty(h.Messages("RootsState"));
+            Assert.Equal(saves, h.Saves);
+            Assert.Equal(before, JsonSerializer.Serialize(h.Settings.roots));
+        }
+
+        [Fact]
         public void A_request_id_that_is_too_long_or_has_odd_characters_is_turned_down_and_not_echoed() {
             using var h = new HostEnv();
             var c = h.Service.Coordinator;
-            foreach (object bad in new object[] { new string('a', 65), "a b", "../x", "", 7 }) {
+            foreach (object bad in new object[] { new string('a', 65), "a b", "../x", "", 7, "q1\n" }) {
                 h.Sent.Clear();
                 c.Upsert(Json(new { requestId = bad, root = new { path = h.Obs } }));
                 c.Remove(Json(new { requestId = bad, id = "x" }));

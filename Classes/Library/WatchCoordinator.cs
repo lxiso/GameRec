@@ -13,7 +13,7 @@ namespace RePlays.Library {
         public const int MaxMessageChars = 16 * 1024;
         // a folder is typed or picked: nothing near the limit of the file system is a folder anyone watches
         public const int MaxPathChars = 4096;
-        static readonly Regex IdPattern = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant);
+        static readonly Regex IdPattern = new("\\A[A-Za-z0-9_-]{1,64}\\z", RegexOptions.CultureInvariant);
 
         readonly WatchScheduler scheduler;
         readonly RootRegistry registry;

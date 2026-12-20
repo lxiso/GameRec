@@ -62,6 +62,15 @@ describe('the requests for the lists', () => {
     expect(push('G', 'Latest', 10)).toBe(false);
   });
 
+  it('refuses the answer to the latest request when a newer push was already shown', () => {
+    const a = requestVideos({ game: 'G', sortBy: 'Latest' });
+    expect(push('G', 'Latest', 10)).toBe(true);
+    expect(acceptVideos({ requestId: a, game: 'G', sortBy: 'Latest', revision: 9 })).toBe(false);
+    expect(acceptVideos({ requestId: a, game: 'G', sortBy: 'Latest', revision: 10 })).toBe(true);
+    // an answer with no revision is still taken
+    expect(acceptVideos({ requestId: a, game: 'G', sortBy: 'Latest' })).toBe(true);
+  });
+
   it('refuses a push for a game or an order that is not the one asked for last', () => {
     const a = requestVideos({ game: 'G', sortBy: 'Latest' });
     expect(acceptVideos({ requestId: a, game: 'G', sortBy: 'Latest', revision: 3 })).toBe(true);

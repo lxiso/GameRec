@@ -63,7 +63,7 @@ namespace RePlays.Library {
         public const int MinStableSeconds = 1;
         public const int MaxStableSeconds = 3600;
         public const int MaxLabelLength = 100;
-        static readonly Regex IdPattern = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant);
+        static readonly Regex IdPattern = new("\\A[A-Za-z0-9_-]{1,64}\\z", RegexOptions.CultureInvariant);
         static readonly string[] GameFromValues = ["parentFolder", "fixed", "unassigned"];
 
         readonly JsonJournalStore store;
