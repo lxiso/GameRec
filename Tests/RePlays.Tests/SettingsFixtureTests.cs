@@ -16,7 +16,7 @@ namespace RePlays.Tests {
         [InlineData("userSettings.before-highlights.json")]
         [InlineData("userSettings.stage1.json")]
         [InlineData("userSettings.unverified.json")]
-        public void EveryOldFileMigratesToV2WithoutChangingAnythingElse(string name) {
+        public void EveryOldFileMigratesToTheCurrentVersionWithoutChangingAnythingElse(string name) {
             var root = Load(name);
             string before = root["captureSettings"].ToJsonString() + root["keybindSettings"].ToJsonString() + root["detectionSettings"].ToJsonString();
             Assert.Equal(1, SettingsMigration.VersionOf(root));
@@ -24,7 +24,7 @@ namespace RePlays.Tests {
             var result = SettingsMigration.Apply(root);
 
             Assert.True(result.Changed);
-            Assert.Equal(2, root["schemaVersion"].GetValue<int>());
+            Assert.Equal(SettingsMigration.CurrentVersion, root["schemaVersion"].GetValue<int>());
             Assert.Equal(before, root["captureSettings"].ToJsonString() + root["keybindSettings"].ToJsonString() + root["detectionSettings"].ToJsonString());
             // running it again does nothing
             Assert.False(SettingsMigration.Apply(root).Changed);

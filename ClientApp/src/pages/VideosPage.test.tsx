@@ -99,13 +99,14 @@ describe('the videos page', () => {
     expect(screen.getByLabelText('select G/new-ses.mp4')).not.toBeChecked();
   });
 
-  it('deletes by name what is selected, wherever it is in the list now', () => {
+  it('sends to the trash by id what is selected, wherever it is in the list now', () => {
     const { rerender } = render(page([A, B, C]));
     fireEvent.click(screen.getByLabelText('select G/c-ses.mp4'));
     rerender(page([C, A]));
     fireEvent.click(screen.getByText('componentVideoDeleteControlsItem04'));
-    const sent = posted.find((p) => p.message === 'Delete')!;
-    expect(sent.data).toEqual({ filePaths: ['G/c-ses.mp4'] });
+    const sent = posted.find((p) => p.message === 'LibraryMutate')!;
+    expect(sent.data).toMatchObject({ op: 'trash', target: { ids: ['idc'] } });
+    expect(posted.find((p) => p.message === 'Delete')).toBeUndefined();
   });
 
   it('drops from the selection what is gone from the list and does not delete it', () => {
@@ -114,7 +115,36 @@ describe('the videos page', () => {
     fireEvent.click(screen.getByLabelText('select G/b-ses.mp4'));
     rerender(page([B]));
     fireEvent.click(screen.getByText('componentVideoDeleteControlsItem04'));
-    expect(posted.find((p) => p.message === 'Delete')!.data).toEqual({ filePaths: ['G/b-ses.mp4'] });
+    expect(posted.find((p) => p.message === 'LibraryMutate')!.data).toMatchObject({ op: 'trash', target: { ids: ['idb'] } });
+  });
+
+  it('tells two videos with the same game and name apart by their id', () => {
+    // the same path in two roots: what is selected is the media, not the name
+    const external = { ...video('G', 'a-ses.mp4'), id: 'ext-a' };
+    render(page([A, external]));
+    const boxes = screen.getAllByLabelText('select G/a-ses.mp4');
+    expect(boxes).toHaveLength(2);
+    fireEvent.click(boxes[1]);
+    expect(boxes[0]).not.toBeChecked();
+    expect(boxes[1]).toBeChecked();
+    fireEvent.click(screen.getByText('componentVideoDeleteControlsItem04'));
+    expect(posted.find((p) => p.message === 'LibraryMutate')!.data).toMatchObject({ op: 'trash', target: { ids: ['ext-a'] } });
+  });
+
+  it('keeps the selection of a video that was renamed or moved, because it is the same media', () => {
+    const { rerender } = render(page([A, B]));
+    fireEvent.click(screen.getByLabelText('select G/a-ses.mp4'));
+    rerender(page([{ ...A, game: 'Other', fileName: 'renamed-ses.mp4' }, B]));
+    expect(screen.getByLabelText('select Other/renamed-ses.mp4')).toBeChecked();
+  });
+
+  it('still deletes by name a video that has no id yet', () => {
+    const fresh = video('G', 'new-ses.mp4');
+    render(page([fresh, A]));
+    fireEvent.click(screen.getByLabelText('select G/new-ses.mp4'));
+    fireEvent.click(screen.getByText('componentVideoDeleteControlsItem04'));
+    expect(posted.find((p) => p.message === 'Delete')!.data).toEqual({ filePaths: ['G/new-ses.mp4'] });
+    expect(posted.find((p) => p.message === 'LibraryMutate')).toBeUndefined();
   });
 
   it('selects a range with shift', () => {

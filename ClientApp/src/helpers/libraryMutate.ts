@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { addEventListener, postMessage, removeEventListener } from './messenger';
+import { selectionKey, videoKey } from './library';
 
 // what the host (Classes/Library/LibraryService.Mutations.cs) answers to a LibraryMutate
 export interface MutateResult {
@@ -43,17 +44,21 @@ export function summarize(result: MutateResult): MutateSummary {
   };
 }
 
-// the ids of the selected videos, in the order of the list, for the ones the library knows by id. A video that has no id yet
-// (the list of an old build, a file the library has not seen) is left out, and counted so that the interface can say so
+// the ids of the selected videos, in the order of the list, for the ones the library knows by id. A video that has no id yet (the list of an old build, a file the library has not seen) is left out, and counted so that the interface can say so
 export function idsOf(selectedKeys: ReadonlySet<string>, videos: { game: string; fileName: string; id?: string }[]): { ids: string[]; unknown: number } {
   const ids: string[] = [];
   let unknown = 0;
   for (const video of videos) {
-    if (!selectedKeys.has(`${video.game}/${video.fileName}`)) continue;
+    if (!selectedKeys.has(selectionKey(video))) continue;
     if (video.id) ids.push(video.id);
     else unknown++;
   }
   return { ids, unknown };
+}
+
+// the "game/file" names of the selected videos that have no id: what the messages that are still by path take
+export function pathsOf(selectedKeys: ReadonlySet<string>, videos: { game: string; fileName: string; id?: string }[]): string[] {
+  return videos.filter((v) => !v.id && selectedKeys.has(selectionKey(v))).map(videoKey);
 }
 
 export interface Mutations {

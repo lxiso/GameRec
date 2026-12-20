@@ -12,7 +12,7 @@ vi.mock('./messenger', () => ({
   },
 }));
 
-import { idsOf, MutateResult, summarize, useLibraryMutations } from './libraryMutate';
+import { idsOf, pathsOf, MutateResult, summarize, useLibraryMutations } from './libraryMutate';
 
 const deliver = (message: string, body: any) =>
   act(() => {
@@ -34,17 +34,27 @@ describe('the ids of a selection', () => {
   ];
 
   it('are the ids of the selected videos in the order of the list, and the ones with no id are counted', () => {
-    const picked = idsOf(new Set(['H/a-ses.mp4', 'G/b-ses.mp4', 'G/a-ses.mp4']), videos);
+    const picked = idsOf(new Set(['path:H/a-ses.mp4', 'path:G/b-ses.mp4', 'id:ida', 'id:idh']), videos);
     expect(picked.ids).toEqual(['ida', 'idh']);
     expect(picked.unknown).toBe(1);
   });
 
   it('tell two videos of the same name in different games apart', () => {
-    expect(idsOf(new Set(['H/a-ses.mp4']), videos).ids).toEqual(['idh']);
+    expect(idsOf(new Set(['id:idh']), videos).ids).toEqual(['idh']);
   });
 
   it('are empty when nothing is selected', () => {
     expect(idsOf(new Set(), videos)).toEqual({ ids: [], unknown: 0 });
+  });
+});
+
+describe('the paths of a selection', () => {
+  const videos = [
+    { game: 'G', fileName: 'a-ses.mp4', id: 'ida' },
+    { game: 'G', fileName: 'b-ses.mp4' },
+  ];
+  it('are only those of the videos that have no id', () => {
+    expect(pathsOf(new Set(['id:ida', 'path:G/b-ses.mp4']), videos)).toEqual(['G/b-ses.mp4']);
   });
 });
 

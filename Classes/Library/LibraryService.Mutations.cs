@@ -60,6 +60,7 @@ namespace RePlays.Library {
         public const int MaxBatch = 5000;
         public const int MaxAlbums = 500;
         public const int AlbumNameMax = 60;
+        public static readonly string[] TrashOps = ["trash", "restore", "purge", "emptyTrash"];
         public static readonly string[] MetadataOps = ["favorite", "unfavorite", "tagAdd", "tagRemove", "setTitle", "reclassify", "albumAdd", "albumRemove", "albumCreate", "albumRename", "albumDelete"];
 
         readonly object mutateGate = new();
@@ -76,12 +77,14 @@ namespace RePlays.Library {
             lock (mutateGate) {
                 var result = new MutateResult { RequestId = request?.RequestId, Op = request?.Op };
                 if (request == null || string.IsNullOrEmpty(request.Op)) return Refuse(result, "UnknownOp");
-                bool known = MetadataOps.Contains(request.Op) || request.Op == "setGame" || request.Op == "undo";
+                bool known = MetadataOps.Contains(request.Op) || request.Op == "setGame" || request.Op == "undo" || TrashOps.Contains(request.Op);
                 if (!known) return Refuse(result, "UnknownOp");
                 if (request.Op == "undo") return Undo(result);
 
                 // the albums are made and renamed and deleted by name, they have no items to resolve
                 if (request.Op is "albumCreate" or "albumRename" or "albumDelete") return AlbumOp(request, result);
+                // what is in the trash is not in the index any more: it is told by its trash id
+                if (request.Op is "restore" or "purge" or "emptyTrash") return TrashEntriesOp(request, result, progress, cancel);
 
                 var ids = ResolveTarget(request.Target, result);
                 if (ids == null) return result;
@@ -97,6 +100,9 @@ namespace RePlays.Library {
                 switch (request.Op) {
                     case "setGame":
                         SetGame(records, args, result, progress, cancel);
+                        break;
+                    case "trash":
+                        SendToTrash(records, result, progress, cancel);
                         break;
                     default:
                         MetadataBatch(request.Op, records, args, result);
@@ -390,7 +396,7 @@ namespace RePlays.Library {
                     result.Failed.Add(new MutateFailure { Id = record.Id, Code = "PathRefused", Message = detail });
                     continue;
                 }
-                var moved = MediaMover.MoveToGame(guarded, game, DiskFileOps.Instance, services.Log);
+                var moved = MediaMover.MoveToGame(guarded, game, files, services.Log);
                 if (!moved.Ok) {
                     result.Failed.Add(new MutateFailure { Id = record.Id, Code = moved.Code, Message = moved.Message });
                     continue;
@@ -400,7 +406,16 @@ namespace RePlays.Library {
                 var updated = record.Clone();
                 updated.Rel = moved.NewRel;
                 updated.Game = null;
-                facade.Store.Apply(JournalOp.Upsert(updated));
+                try {
+                    facade.Store.Apply(JournalOp.Upsert(updated));
+                }
+                catch (Exception e) {
+                    // the index cannot be told: the files go back, so that the file and the index say the same thing
+                    bool whole = MediaMover.Undo(moved, files, services.Log);
+                    services.Log($"Could not record the new game of {record.Rel}: {e.Message}");
+                    result.Failed.Add(new MutateFailure { Id = record.Id, Code = "JournalFailed", Message = whole ? e.Message : e.Message + " (the files could not be put back; the next scan finds them where they are)" });
+                    continue;
+                }
                 result.Ok++;
             }
             progress?.Invoke(records.Count, records.Count);

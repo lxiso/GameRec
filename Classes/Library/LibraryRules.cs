@@ -80,16 +80,38 @@ namespace RePlays.Library {
         }
     }
 
+    public static class RestoredName {
+        static readonly Regex Suffixed = new(@"^(?<stem>.*?)(?<suffix>-(ses|man|clp|shot|imp))$", RegexOptions.CultureInvariant);
+
+        // a media that comes back where another one is: it is not put over it. The mark goes before the suffix of the kind, so
+        // that the name still says what the file is (x_restored-ses.mp4, then x_restored_2-ses.mp4)
+        public static string Next(string fileName, Func<string, bool> exists) {
+            if (!exists(fileName)) return fileName;
+            string extension = Path.GetExtension(fileName);
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            var match = Suffixed.Match(stem);
+            string head = match.Success ? match.Groups["stem"].Value : stem;
+            string tail = match.Success ? match.Groups["suffix"].Value : "";
+            for (int i = 1; i < 10000; i++) {
+                string candidate = head + "_restored" + (i == 1 ? "" : "_" + i) + tail + extension;
+                if (!exists(candidate)) return candidate;
+            }
+            throw new IOException("no free name");
+        }
+    }
+
     // which session a clip came from: written down by the producers (the file name of the session, in the clip's
     // sidecar) and, for the clips from before that, inferred from the time, and marked as inferred
     public static class ParentLinker {
         // returns the records that changed. Never touches a record that is a parent already or that the user linked
         public static List<MediaRecord> Resolve(IReadOnlyList<MediaRecord> records) {
             var changed = new List<MediaRecord>();
+            // where the file system tells two folder names apart, so does the library
+            var names = OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
             var sessionsByFolder = records
                 .Where(r => r.State == ItemState.Ok && r.Kind == MediaKind.Session)
-                .GroupBy(r => Folder(r), StringComparer.OrdinalIgnoreCase)
-                .ToDictionary(g => g.Key, g => g.ToList(), StringComparer.OrdinalIgnoreCase);
+                .GroupBy(r => Folder(r), names)
+                .ToDictionary(g => g.Key, g => g.ToList(), names);
 
             foreach (var clip in records.Where(r => r.Kind is MediaKind.Clip or MediaKind.Replay or MediaKind.AutoClip)) {
                 if (clip.ParentId != null && !clip.ParentInferred) continue; // written by a producer
@@ -100,7 +122,7 @@ namespace RePlays.Library {
                 string parentId = null;
                 bool inferred = false;
                 if (!string.IsNullOrEmpty(clip.ParentFile)) {
-                    var named = sessions.FirstOrDefault(s => string.Equals(s.Rel.Substring(s.Rel.LastIndexOf('/') + 1), clip.ParentFile, StringComparison.OrdinalIgnoreCase));
+                    var named = sessions.FirstOrDefault(s => string.Equals(s.Rel.Substring(s.Rel.LastIndexOf('/') + 1), clip.ParentFile, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
                     parentId = named?.Id;
                 }
                 if (parentId == null) {

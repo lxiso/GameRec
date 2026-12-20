@@ -7,8 +7,10 @@ import VideoSortControls from '../components/VideoSortControls';
 import SelectionBar from '../components/SelectionBar';
 import {fetchAndUpdateLatestLeagueVersionIfNeeded} from '../integrations/league';
 import {useTranslation} from 'react-i18next';
-import {idsOf, useLibraryMutations} from '../helpers/libraryMutate';
+import {idsOf, pathsOf, useLibraryMutations} from '../helpers/libraryMutate';
 import LibraryToolbar from '../components/LibraryToolbar';
+import {LowDiskNotice} from '../components/StoragePanel';
+import {useLibraryStorage} from '../helpers/libraryStorage';
 import TimelineRail from '../components/TimelineRail';
 import {
   isFiltering,
@@ -17,7 +19,7 @@ import {
   rangeKeys,
   toggleKey,
   useLibraryQuery,
-  videoKey,
+  selectionKey,
   LibraryFilters,
 } from '../helpers/library';
 
@@ -51,6 +53,7 @@ export const VideosPage: React.FC<Props> = ({
   const [customScrollParent, setCustomScrollParent] = useState<HTMLElement | null>(null);
 
   const mutations = useLibraryMutations();
+  const storage = useLibraryStorage();
   const [text, setText] = useState('');
   const [favoritesOnly, setFavoritesOnly] = useState(false);
   const [month, setMonth] = useState<LibraryFilters['month']>(null);
@@ -101,17 +104,17 @@ export const VideosPage: React.FC<Props> = ({
 
   // whatever is no longer in the list is no longer selected
   useEffect(() => {
-    if (videos != null) setSelected((current) => pruneSelection(current, videos.map(videoKey)));
+    if (videos != null) setSelected((current) => pruneSelection(current, videos.map(selectionKey)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videos]);
 
   function onVideoSelected(e: React.ChangeEvent<HTMLInputElement>, video: Video) {
-    const key = videoKey(video);
+    const key = selectionKey(video);
     const on = (e.target as HTMLInputElement).checked;
     const shift = (e.nativeEvent as MouseEvent).shiftKey === true;
     if (shift && on && videos != null) {
       // shift-click selects everything from the last one chosen
-      const range = rangeKeys(videos.map(videoKey), anchor.current, key);
+      const range = rangeKeys(videos.map(selectionKey), anchor.current, key);
       setSelected((current) => {
         const next = new Set(current);
         range.forEach((k) => next.add(k));
@@ -124,9 +127,14 @@ export const VideosPage: React.FC<Props> = ({
   }
 
   function onVideoDelete() {
-    const filePaths = Array.from(selected);
+    // by identity where the library knows the media (it goes to the trash, in the recordings folder), by name only for what
+    // has no id yet
+    const list = videos ?? [];
+    const ids = idsOf(selected, list).ids;
+    const filePaths = pathsOf(selected, list);
     setSelected(new Set());
-    postMessage('Delete', {filePaths});
+    if (ids.length > 0) mutations.mutate('trash', ids);
+    if (filePaths.length > 0) postMessage('Delete', {filePaths});
   }
 
   function clearFilters() {
@@ -154,11 +162,18 @@ export const VideosPage: React.FC<Props> = ({
           onFavoritesOnly={setFavoritesOnly}
           onClear={clearFilters}
         />
+        {storage.info && (
+          <LowDiskNotice
+            lowDisk={storage.info.overview.lowDisk}
+            freeAfterEmptyingTrash={storage.info.overview.freeAfterEmptyingTrash}
+            trashBytes={storage.info.overview.trash.bytes}
+          />
+        )}
         <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
         {(selected.size > 0 || mutations.busy || mutations.result) && (
           <SelectionBar
             length={selected.size}
-            selectAll={() => setSelected(new Set((videos ?? []).map(videoKey)))}
+            selectAll={() => setSelected(new Set((videos ?? []).map(selectionKey)))}
             unSelectAll={() => setSelected(new Set())}
             deleteSelected={() => onVideoDelete()}
             onFavorite={(value) => mutations.mutate(value ? 'favorite' : 'unfavorite', idsOf(selected, videos ?? []).ids)}
@@ -212,7 +227,7 @@ export const VideosPage: React.FC<Props> = ({
                   size={videos[index].size}
                   width={videos[index].metadata.screenshot?.width}
                   height={videos[index].metadata.screenshot?.height}
-                  checked={selected.has(videoKey(videos[index]))}
+                  checked={selected.has(selectionKey(videos[index]))}
                   onChange={(e) => onVideoSelected(e, videos[index])}
                 />
               ) : (
@@ -251,7 +266,7 @@ export const VideosPage: React.FC<Props> = ({
                 thumb={videos[index].thumbnail}
                 autoClip={videos[index].metadata.autoClip}
                 clipInfo={videos[index].metadata.clip}
-                checked={selected.has(videoKey(videos[index]))}
+                checked={selected.has(selectionKey(videos[index]))}
                 favorite={videos[index].favorite}
                 onChange={(e) => onVideoSelected(e, videos[index])}
               />

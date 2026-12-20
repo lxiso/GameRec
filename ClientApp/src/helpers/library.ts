@@ -119,7 +119,13 @@ export function itemToVideo(item: LibraryItem): Video {
   };
 }
 
-// what the interface and the host call a video until the library has ids in every message
+// what a selection holds: the identity of the media, which does not change when it is moved or renamed, and which two roots
+// with the same game and file name do not share. A video with no id yet (the list of an old build) is known by its path
+export function selectionKey(v: { game: string; fileName: string; id?: string }): string {
+  return v.id ? `id:${v.id}` : `path:${v.game}/${v.fileName}`;
+}
+
+// what the host calls a video in the messages that are still by path (Delete, ShowInFolder)
 export function videoKey(v: { game: string; fileName: string }): string {
   return `${v.game}/${v.fileName}`;
 }

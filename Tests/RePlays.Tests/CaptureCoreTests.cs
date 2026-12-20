@@ -26,7 +26,7 @@ namespace RePlays.Tests {
             var result = SettingsMigration.Apply(root);
             Assert.True(result.Changed);
             Assert.Equal(1, result.FromVersion);
-            Assert.Equal(2, root["schemaVersion"].GetValue<int>());
+            Assert.Equal(SettingsMigration.CurrentVersion, root["schemaVersion"].GetValue<int>());
             // nothing else moved, renamed or dropped: the unverified values stay as the user had them
             Assert.Equal(144, root["captureSettings"]["frameRate"].GetValue<int>());
             Assert.True(root["captureSettings"]["captureHdr"].GetValue<bool>());
@@ -36,9 +36,9 @@ namespace RePlays.Tests {
 
         [Fact]
         public void CurrentVersionIsLeftAlone() {
-            var root = Parse("""{ "schemaVersion": 2 }""");
+            var root = Parse("""{ "schemaVersion": 3 }""");
             Assert.False(SettingsMigration.Apply(root).Changed);
-            Assert.False(SettingsMigration.Apply(Parse("""{ "schemaVersion": 3 }""")).Changed);
+            Assert.False(SettingsMigration.Apply(Parse("""{ "schemaVersion": 4 }""")).Changed);
         }
 
         [Fact]

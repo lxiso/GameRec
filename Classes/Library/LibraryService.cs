@@ -1,3 +1,4 @@
+using RePlays.Capture;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -18,10 +19,17 @@ namespace RePlays.Library {
         // every key, and anything that changes the library says so (see Changed)
         public static readonly TimeSpan RefreshAfter = TimeSpan.FromSeconds(10);
 
-        public LibraryService(LibraryFacade facade, ListingServices services, Func<DateTime> clock = null) {
+        // everything that changes a file of the library goes through this: it refuses the folders the library only reads
+        readonly IFileOps files;
+        readonly TrashService trash;
+        bool trashReconciled;
+
+        public LibraryService(LibraryFacade facade, ListingServices services, Func<DateTime> clock = null, IFileOps fileOps = null) {
             this.facade = facade;
             this.services = services;
             this.clock = clock ?? (() => DateTime.UtcNow);
+            files = new LibraryFileOps(fileOps ?? DiskFileOps.Instance, () => facade.Store.Roots);
+            trash = new TrashService(facade.Store, files, () => this.clock(), services.Log);
         }
 
         public JsonJournalStore Store => facade.Store;
@@ -35,6 +43,7 @@ namespace RePlays.Library {
             lock (refreshGate) {
                 if (clock() - lastRefreshUtc < RefreshAfter) return;
                 facade.Refresh();
+                ReconcileTrashOnce();
                 lastRefreshUtc = clock();
             }
         }

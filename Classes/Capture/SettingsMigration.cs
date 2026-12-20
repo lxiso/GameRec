@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json.Nodes;
 
 namespace RePlays.Capture {
@@ -9,14 +11,19 @@ namespace RePlays.Capture {
     // the shape of userSettings.json over the versions. v1 is every file written before this
     // field existed (the auto highlights of stage 1 included). v2 adds the per game profiles, the
     // clip shortcuts and the capture policy fields; all of them have defaults that reproduce what
-    // v1 did, so the step only stamps the version and nothing is moved or renamed
+    // v1 did, so the step only stamps the version and nothing is moved or renamed. v3 adds storageSettings.library (the
+    // library of stage 3): absent it means its defaults, and the folders of the extraVideoSaveDir list, which nothing ever
+    // read, become folders the library only reads (extraVideoSaveDir itself stays in the file for the builds before)
     public static class SettingsMigration {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public const string VersionKey = "schemaVersion";
 
         // sections that a settings page of an older build does not know about. An update from the UI
         // that lacks them must not turn them back into defaults
         public static readonly string[] PreservedSections = ["gameProfiles", "clipHotkeys", "highlightSettings"];
+
+        // the same for a section inside another one (the storage settings page does not know the library's)
+        public static readonly (string Parent, string Section)[] PreservedNested = [("storageSettings", "library")];
 
         public static int VersionOf(JsonObject root) {
             if (root != null && root[VersionKey] is JsonValue v && v.TryGetValue<int>(out int n) && n > 0) return n;
@@ -27,8 +34,34 @@ namespace RePlays.Capture {
             int from = VersionOf(root);
             if (from >= CurrentVersion) return new MigrationResult(false, from, from);
             // v1 -> v2: nothing is rewritten, the new sections are created with their defaults on load
+            // v2 -> v3: the same, plus the extra folders (never read until now) as read-only roots of the library
+            if (from < 3) MigrateExtraFolders(root);
             root[VersionKey] = CurrentVersion;
             return new MigrationResult(true, from, CurrentVersion);
+        }
+
+        static void MigrateExtraFolders(JsonObject root) {
+            if (root["storageSettings"] is not JsonObject storage || storage["library"] != null) return;
+            if (storage["extraVideoSaveDir"] is not JsonArray extra) return;
+            var roots = new JsonArray();
+            var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (JsonNode node in extra) {
+                string path = node is JsonValue v && v.TryGetValue<string>(out var s) ? s?.Trim() : null;
+                if (string.IsNullOrEmpty(path) || !seen.Add(path)) continue;
+                // read only (watch off) because nothing about these folders was ever promised, and a folder that was typed into a
+                // list must never become one the application can empty
+                roots.Add(new JsonObject {
+                    ["id"] = "r_" + Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))).Substring(0, 8).ToLowerInvariant(),
+                    ["path"] = path,
+                    ["label"] = path.TrimEnd('/', '\\').Split('/', '\\').Last(),
+                    ["enabled"] = true,
+                    ["watch"] = false,
+                    ["recursive"] = true,
+                    ["gameFrom"] = "parentFolder",
+                    ["stableSeconds"] = 5,
+                });
+            }
+            if (roots.Count > 0) storage["library"] = new JsonObject { ["roots"] = roots };
         }
 
         // sections the incoming settings do not carry are taken from what is saved now
@@ -39,6 +72,14 @@ namespace RePlays.Capture {
                 if (incoming.ContainsKey(section) && incoming[section] != null) continue;
                 if (current[section] is JsonNode node) {
                     incoming[section] = node.DeepClone();
+                    kept++;
+                }
+            }
+            foreach (var (parent, section) in PreservedNested) {
+                if (incoming[parent] is not JsonObject incomingParent || current[parent] is not JsonObject currentParent) continue;
+                if (incomingParent.ContainsKey(section) && incomingParent[section] != null) continue;
+                if (currentParent[section] is JsonNode node) {
+                    incomingParent[section] = node.DeepClone();
                     kept++;
                 }
             }

@@ -354,7 +354,11 @@ namespace RePlays.Utils {
         // what the interface asks of the library (queries, and the operations of the next steps)
         public static LibraryService GetLibraryService() {
             lock (listingLock) {
-                return libraryService ??= new LibraryService(GetLibraryFacade(), GetListingServices());
+                return libraryService ??= new LibraryService(GetLibraryFacade(), GetListingServices()) {
+                    // read when the cleanup runs: the user changes these while the application is open
+                    PolicyProvider = () => RetentionPolicyFactory.From(SettingsService.Settings.storageSettings.autoManageSpace, SettingsService.Settings.storageSettings.manageSpaceLimit, SettingsService.Settings.storageSettings.manageTimeLimit, SettingsService.Settings.storageSettings.library),
+                    References = new NoReferences(),
+                };
             }
         }
 

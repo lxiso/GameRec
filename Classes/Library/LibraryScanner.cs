@@ -21,9 +21,11 @@ namespace RePlays.Library {
 
         // can this path be said to be gone, if the scan did not find it
         public bool CoversPath(string rel) {
+            // the folders are compared as the file system compares them: on Windows a folder renamed in its case is the same folder
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             foreach (string folder in IncompleteFolders) {
                 if (folder.Length == 0) return false;
-                if (rel.StartsWith(folder + "/", StringComparison.Ordinal)) return false;
+                if (rel.StartsWith(folder + "/", cmp)) return false;
             }
             return true;
         }

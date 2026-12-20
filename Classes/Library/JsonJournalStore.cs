@@ -91,6 +91,16 @@ namespace RePlays.Library {
             }
         }
 
+        public IReadOnlyList<TrashEntry> Trash {
+            get {
+                lock (gate) return state.Trash.Select(t => t.Clone()).ToList();
+            }
+        }
+
+        public TrashEntry FindTrash(string trashId) {
+            lock (gate) return state.Trash.FirstOrDefault(t => t.TrashId == trashId)?.Clone();
+        }
+
         public int Count {
             get {
                 lock (gate) return items.Count;
@@ -189,6 +199,7 @@ namespace RePlays.Library {
             Item = op.Item?.Clone(),
             Root = op.Root?.Clone(),
             Album = op.Album?.Clone(),
+            Trash = op.Trash?.Clone(),
         };
 
         // writes the state as the new snapshot (keeping the one it replaces as the backup) and empties the journal. When
@@ -229,6 +240,7 @@ namespace RePlays.Library {
                 read.Items ??= new List<MediaRecord>();
                 read.Roots ??= new List<LibraryRoot>();
                 read.Albums ??= new List<LibraryAlbum>();
+                read.Trash ??= new List<TrashEntry>();
                 read.Meta ??= new Dictionary<string, string>();
                 return read;
             }
@@ -328,6 +340,12 @@ namespace RePlays.Library {
                     if (op.Root != null) {
                         target.Roots.RemoveAll(r => r.Id == op.Root.Id);
                         target.Roots.Add(op.Root);
+                    }
+                    break;
+                case JournalOp.UpsertTrash:
+                    if (op.Trash != null && !string.IsNullOrEmpty(op.Trash.TrashId)) {
+                        target.Trash.RemoveAll(t => t.TrashId == op.Trash.TrashId);
+                        target.Trash.Add(op.Trash);
                     }
                     break;
                 case JournalOp.UpsertAlbum:

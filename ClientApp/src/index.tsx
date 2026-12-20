@@ -302,6 +302,11 @@ declare global {
     autoManageSpace: boolean;
     manageSpaceLimit: number;
     manageTimeLimit: number;
+    // the library of stage 3: the trash and what the cleanup leaves alone
+    library?: {
+      trash: { enabled: boolean; retentionDays: number; maxSizeGb: number };
+      retention: { protectAlbumItems: boolean; includeAutoClips: boolean; writeGuardMinutes: number };
+    };
   }
   interface DetectionSettings {
     whitelist: CustomGame[];

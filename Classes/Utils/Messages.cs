@@ -415,35 +415,34 @@ namespace RePlays.Utils {
                     }
                     break;
                 case "Delete": {
+                        // what the buttons of the interface that are still by name ask for: it goes to the library's trash, in the
+                        // recordings folder only (what another root holds under the same name is not touched)
                         Delete data = JsonSerializer.Deserialize<Delete>(webMessage.data);
-                        foreach (var filePath in data.filePaths) {
-                            if (!TryResolveMedia(filePath, "Delete", out var media)) continue;
-                            var realFilePath = media.FullPath;
-                            var successfulDelete = false;
-                            var failedLoops = 0;
-                            while (!successfulDelete) {
-                                try {
-                                    DeleteVideo(media);
-                                    successfulDelete = true;
-                                }
-                                catch (MediaPathException e) {
-                                    // it changed after it was resolved (a link where there was none): not retried
-                                    Logger.WriteLine($"Delete: refused, {e.Reason}: {e.Message}");
-                                    break;
-                                }
-                                catch (Exception e) {
-                                    if (failedLoops == 5) {
-                                        DisplayModal("Failed to delete video (in use by another process?) \n " + realFilePath, "Delete Failed", "warning");
-                                        Logger.WriteLine($"Failed to delete video: {e.Message}");
-                                        break;
-                                    }
-                                    await Task.Delay(2000);
-                                    failedLoops++;
-                                }
-                            }
+                        var result = await Task.Run(() => GetLibraryService().TrashByKeys(data.filePaths ?? []));
+                        if (result.Failed.Count > 0) {
+                            Logger.WriteLine($"Delete: {result.Failed.Count} failed: {string.Join(", ", result.Failed.Select(f => f.Code))}");
+                            DisplayModal("Failed to delete video (in use by another process?)", "Delete Failed", "warning");
                         }
                         var t = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
                         SendMessage(t);
+                    }
+                    break;
+                case "LibraryStorage": {
+                        // the space, the trash and whether the disk is low, for the storage page
+                        SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryStorageInfo", data = LibraryService.Serialize(await Task.Run(() => GetLibraryService().StorageInfo())) }));
+                    }
+                    break;
+                case "LibraryRetentionPreview": {
+                        var preview = await Task.Run(() => GetLibraryService().PreviewRetention());
+                        SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryRetentionPreviewResult", data = LibraryService.Serialize(preview) }));
+                    }
+                    break;
+                case "LibraryRetentionRun": {
+                        var run = await Task.Run(() => GetLibraryService().RunRetention());
+                        SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryRetentionRunResult", data = LibraryService.Serialize(run) }));
+                        SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryStorageInfo", data = LibraryService.Serialize(await Task.Run(() => GetLibraryService().StorageInfo())) }));
+                        var refreshed = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
+                        SendMessage(refreshed);
                     }
                     break;
                 case "CreateClips": {

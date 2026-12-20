@@ -272,6 +272,9 @@ namespace RePlays.Utils {
         public int manageSpaceLimit { get { return _manageSpaceLimit; } set { _manageSpaceLimit = value; } }
         public int _manageTimeLimit = -1;
         public int manageTimeLimit { get { return _manageTimeLimit; } set { _manageTimeLimit = value; } }
+
+        // the library of stage 3: its roots, its trash, its retention and its import. The storage page does not know it
+        public RePlays.Library.LibrarySettings library { get; set; } = new();
     }
 
     public class UploadSettings {

@@ -70,6 +70,44 @@ namespace RePlays.Library {
         }
     }
 
+    // Restoring: the intent to bring it back is written before anything moves, so that a crash or a failed write can be told apart
+    public enum TrashState { Pending, InTrash, Restored, Purged, Lost, Aborted, Restoring }
+    public enum TrashReason { User, Retention, Pressure }
+
+    // a media taken out of the library and kept in the trash of its root, until it is restored or purged. It keeps what the
+    // library knew of it (the snapshot), so that restoring it gives back the same identity and what the user had said
+    public sealed class TrashEntry {
+        public string TrashId { get; set; }
+        public string MediaId { get; set; }
+        public string RootId { get; set; }
+        public string OriginalRel { get; set; }
+        public string OriginalGame { get; set; }
+        public DateTime TrashedUtc { get; set; }
+        public TrashReason Reason { get; set; }
+        public long SizeBytes { get; set; }
+        // where the video is, relative to the root: .trash/<trashId>/<file>
+        public string TrashRel { get; set; }
+        // the files next to it, relative to the root, and where each of them was
+        public List<TrashedFile> Sidecars { get; set; } = new();
+        public MediaRecord Snapshot { get; set; }
+        // where it is being brought back to, written with the intent (state Restoring)
+        public string RestoreRel { get; set; }
+        public TrashState State { get; set; }
+        public DateTime StateSinceUtc { get; set; }
+
+        public TrashEntry Clone() {
+            var copy = (TrashEntry)MemberwiseClone();
+            copy.Sidecars = (Sidecars ?? new List<TrashedFile>()).Select(s => new TrashedFile { Rel = s.Rel, OriginalRel = s.OriginalRel }).ToList();
+            copy.Snapshot = Snapshot?.Clone();
+            return copy;
+        }
+    }
+
+    public sealed class TrashedFile {
+        public string Rel { get; set; }
+        public string OriginalRel { get; set; }
+    }
+
     public sealed class LibraryState {
         public const int CurrentSchemaVersion = 1;
         public int SchemaVersion { get; set; } = CurrentSchemaVersion;
@@ -78,6 +116,7 @@ namespace RePlays.Library {
         public List<LibraryRoot> Roots { get; set; } = new();
         public List<MediaRecord> Items { get; set; } = new();
         public List<LibraryAlbum> Albums { get; set; } = new();
+        public List<TrashEntry> Trash { get; set; } = new();
         public Dictionary<string, string> Meta { get; set; } = new();
     }
 
@@ -86,6 +125,7 @@ namespace RePlays.Library {
         public const string RemoveItem = "removeItem";
         public const string UpsertRoot = "upsertRoot";
         public const string SetMeta = "setMeta";
+        public const string UpsertTrash = "upsertTrash";
         public const string UpsertAlbum = "upsertAlbum";
         public const string RemoveAlbum = "removeAlbum";
 
@@ -94,6 +134,7 @@ namespace RePlays.Library {
         public MediaRecord Item { get; set; }
         public LibraryRoot Root { get; set; }
         public LibraryAlbum Album { get; set; }
+        public TrashEntry Trash { get; set; }
         public string Id { get; set; }
         public string Key { get; set; }
         public string Value { get; set; }
@@ -101,6 +142,7 @@ namespace RePlays.Library {
         public static JournalOp Upsert(MediaRecord item) => new() { Op = UpsertItem, Item = item };
         public static JournalOp Remove(string id) => new() { Op = RemoveItem, Id = id };
         public static JournalOp ForRoot(LibraryRoot root) => new() { Op = UpsertRoot, Root = root };
+        public static JournalOp ForTrash(TrashEntry entry) => new() { Op = UpsertTrash, Trash = entry };
         public static JournalOp ForAlbum(LibraryAlbum album) => new() { Op = UpsertAlbum, Album = album };
         public static JournalOp RemoveAlbumOp(string id) => new() { Op = RemoveAlbum, Id = id };
         public static JournalOp Meta(string key, string value) => new() { Op = SetMeta, Key = key, Value = value };
