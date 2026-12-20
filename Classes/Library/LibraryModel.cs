@@ -17,6 +17,19 @@ namespace RePlays.Library {
         // the folder this root is, as it was when it was last looked at
         public string Path { get; set; }
 
+        // what the user said about a folder watched for new videos (E3.6). A root that nobody asked to watch (the folder of a
+        // file imported by reference, the old recordings folder) keeps Watch false: it is only looked at to say whether
+        // what it holds is still there. A snapshot from before reads with these defaults
+        public string Label { get; set; }
+        public bool Watch { get; set; }
+        // watching can be paused without forgetting the folder
+        public bool Enabled { get; set; } = true;
+        public bool Recursive { get; set; } = true;
+        // parentFolder | fixed | unassigned
+        public string GameFrom { get; set; } = "parentFolder";
+        public string FixedGame { get; set; }
+        public int StableSeconds { get; set; } = 5;
+
         public LibraryRoot Clone() => (LibraryRoot)MemberwiseClone();
     }
 

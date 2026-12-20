@@ -26,6 +26,22 @@ namespace RePlays.Library {
                 stem.EndsWith("-clp", StringComparison.Ordinal) || stem.EndsWith("-imp", StringComparison.Ordinal);
         }
 
+        // a video of someone else's folder: any name, and the extension in any case (a recorder writes .MP4)
+        public static bool IsVideoFile(string fileName) =>
+            VideoExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant());
+
+        static readonly string[] TransientExtensions = [".part", ".tmp", ".temp", ".crdownload", ".partial", ".download"];
+
+        // what a program names a file it is still making. Such a file has a video extension only by accident (~clip.mp4),
+        // and one that is a video in the end has the real name afterwards
+        public static bool IsTransientName(string fileName) {
+            if (fileName.StartsWith('~')) return true;
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            // clip.mp4.part has no video extension, clip.part.mp4 is a name some tools use while they write
+            string inner = Path.GetExtension(stem).ToLowerInvariant();
+            return inner.Length > 0 && TransientExtensions.Contains(inner);
+        }
+
         // false when the file is not one the library knows
         public static bool TryClassify(string fileName, bool hasAutoClip, bool hasClip, RootKind root, MediaOrigin origin, out MediaKind kind) {
             kind = MediaKind.Session;

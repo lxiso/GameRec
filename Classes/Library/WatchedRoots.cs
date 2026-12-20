@@ -1,0 +1,234 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace RePlays.Library {
+    public enum RootRejection {
+        None,
+        Empty,
+        NotAbsolute,
+        InvalidName,
+        NotFound,
+        NotADirectory,
+        // the folder, or a folder on the way to it, is a link (or any reparse point)
+        Link,
+        // the root of a volume: everything on the drive
+        TooBroad,
+        // the folder is the recordings folder, holds it, or is inside it
+        OverlapsRecordings,
+        // the folder is, holds or is inside another folder that is watched
+        OverlapsRoot,
+        // it is the folder of the application's own files
+        OverlapsReserved,
+        BadId,
+        BadSettings,
+        // the id is one that exists with another folder: its items are relative to the old one
+        PathChanged,
+        // the recordings folder or a root that cannot be watched
+        NotWatchable,
+        Unreadable,
+    }
+
+    public sealed class RootValidation {
+        public RootRejection Rejection { get; set; }
+        public string Detail { get; set; }
+        // the folder as the library will keep it: full, without a trailing separator
+        public string CanonicalPath { get; set; }
+        // the root that is in the way
+        public string ConflictRootId { get; set; }
+        public string RootId { get; set; }
+        // the folder was already a root that only reads (the folder of files imported by reference): it is the same root now, with
+        // its items, and starts to be watched
+        public bool Promoted { get; set; }
+        public bool Ok => Rejection == RootRejection.None;
+    }
+
+    public sealed class RootRegistryServices {
+        public IPathInspector Inspector { get; set; } = DiskPathInspector.Instance;
+        // the recordings folder, which no watched folder may overlap
+        public Func<string> LibraryFolder { get; set; }
+        // other folders that belong to the application (its settings, the trash): not to be watched either
+        public Func<IEnumerable<string>> ReservedFolders { get; set; } = () => [];
+        public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
+    }
+
+    // which folders are watched, and what is said about each. Only what the library keeps in its own store: no file is
+    // touched, and a folder that stops being watched is not forgotten, it goes on as a root that only reads
+    public sealed class RootRegistry {
+        public const int MinStableSeconds = 1;
+        public const int MaxStableSeconds = 3600;
+        public const int MaxLabelLength = 100;
+        static readonly Regex IdPattern = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant);
+        static readonly string[] GameFromValues = ["parentFolder", "fixed", "unassigned"];
+
+        readonly JsonJournalStore store;
+        readonly RootRegistryServices s;
+        readonly object gate = new();
+
+        public RootRegistry(JsonJournalStore store, RootRegistryServices services) {
+            this.store = store;
+            s = services;
+        }
+
+        // what registering this would do, without doing it
+        public RootValidation Validate(LibraryRootSetting setting) {
+            lock (gate) return Check(setting);
+        }
+
+        // validates, then keeps it in the store (one operation)
+        public RootValidation Register(LibraryRootSetting setting) {
+            lock (gate) {
+                var result = Check(setting);
+                if (!result.Ok) return result;
+                var existing = store.FindRoot(result.RootId);
+                var root = existing ?? new LibraryRoot { Id = result.RootId, Kind = RootKind.External, State = RootState.Online };
+                root.Kind = RootKind.External;
+                root.Path = result.CanonicalPath;
+                root.Watch = true;
+                root.Enabled = setting.enabled;
+                root.Recursive = setting.recursive;
+                root.GameFrom = setting.gameFrom ?? "parentFolder";
+                root.FixedGame = root.GameFrom == "fixed" ? GameNames.Sanitize(setting.fixedGame) : null;
+                root.StableSeconds = setting.stableSeconds;
+                root.Label = string.IsNullOrWhiteSpace(setting.label) ? null : setting.label.Trim();
+                try {
+                    store.Apply(JournalOp.ForRoot(root));
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    return new RootValidation { Rejection = RootRejection.Unreadable, Detail = "the index could not be written: " + e.Message, CanonicalPath = result.CanonicalPath, RootId = result.RootId };
+                }
+                return result;
+            }
+        }
+
+        // stops watching. What the root holds stays in the library and is still looked at to say whether it is there
+        public bool Unwatch(string rootId) {
+            lock (gate) {
+                var root = store.FindRoot(rootId);
+                if (root == null || root.Kind != RootKind.External || !root.Watch) return false;
+                root.Watch = false;
+                store.Apply(JournalOp.ForRoot(root));
+                return true;
+            }
+        }
+
+        RootValidation Check(LibraryRootSetting setting) {
+            if (setting == null) return Fail(RootRejection.Empty, "no folder");
+            string raw = setting.path;
+            if (string.IsNullOrWhiteSpace(raw)) return Fail(RootRejection.Empty, "no folder");
+            if (raw.Contains('\0')) return Fail(RootRejection.InvalidName, "null character");
+            bool windows = OperatingSystem.IsWindows();
+            if (!Path.IsPathFullyQualified(raw)) return Fail(RootRejection.NotAbsolute, "the path is not a full path");
+            if (windows && (raw.StartsWith(@"\\.\", StringComparison.Ordinal) || raw.StartsWith(@"\\?\", StringComparison.Ordinal) || raw.StartsWith("//./", StringComparison.Ordinal) || raw.StartsWith("//?/", StringComparison.Ordinal)))
+                return Fail(RootRejection.InvalidName, "device path");
+            string volume = Path.GetPathRoot(raw) ?? "";
+            string rest = raw.Substring(volume.Length);
+            foreach (string part in rest.Split(windows ? ['/', '\\'] : ['/'], StringSplitOptions.RemoveEmptyEntries)) {
+                var bad = MediaPathGuard.ValidateComponent(part, windows, out string detail);
+                if (bad != PathRejection.None) return Fail(RootRejection.InvalidName, detail);
+            }
+            string canonical;
+            try {
+                canonical = Path.GetFullPath(raw).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
+                return Fail(RootRejection.InvalidName, e.Message);
+            }
+            // the root of a drive ("D:\" or "/"), or of a share, is everything on it
+            string pathRoot = (Path.GetPathRoot(canonical) ?? "").TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            if (canonical.Length == 0 || string.Equals(canonical, pathRoot, ImportPaths.Comparison))
+                return Fail(RootRejection.TooBroad, "the root of a drive is too much to watch", canonical);
+
+            var settingsProblem = CheckSettings(setting);
+            if (settingsProblem != null) return Fail(RootRejection.BadSettings, settingsProblem, canonical);
+
+            // on the way: no link in any folder, and the folder itself is one that exists
+            string canonicalVolume = Path.GetPathRoot(canonical) ?? "";
+            string current = canonicalVolume;
+            foreach (string part in canonical.Substring(canonicalVolume.Length).Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)) {
+                current = Path.Combine(current, part);
+                PathEntryKind kind;
+                try {
+                    kind = s.Inspector.Inspect(current);
+                }
+                catch (Exception e) {
+                    return Fail(RootRejection.Unreadable, $"could not look at '{current}': {e.Message}", canonical);
+                }
+                bool last = string.Equals(current, canonical, ImportPaths.Comparison);
+                if (kind == PathEntryKind.Link) return Fail(RootRejection.Link, $"'{current}' is a link", canonical);
+                if (kind == PathEntryKind.Missing) return Fail(RootRejection.NotFound, "there is no such folder", canonical);
+                if (last && kind != PathEntryKind.Directory) return Fail(RootRejection.NotADirectory, "not a folder", canonical);
+            }
+
+            // the recordings folder, as the settings say it is and as the library last saw it
+            foreach (string library in LibraryFolders()) {
+                if (Overlaps(canonical, library)) return Fail(RootRejection.OverlapsRecordings, $"it overlaps the recordings folder ('{library}')", canonical);
+            }
+            foreach (string reserved in s.ReservedFolders?.Invoke() ?? []) {
+                if (!string.IsNullOrWhiteSpace(reserved) && Overlaps(canonical, reserved)) return Fail(RootRejection.OverlapsReserved, "it overlaps a folder of the application", canonical);
+            }
+
+            string id = setting.id;
+            if (!string.IsNullOrEmpty(id) && !IdPattern.IsMatch(id)) return Fail(RootRejection.BadId, "the id is not valid", canonical);
+            var roots = store.Roots;
+            LibraryRoot target = string.IsNullOrEmpty(id) ? null : roots.FirstOrDefault(r => r.Id == id);
+            if (target != null && target.Kind != RootKind.External) return Fail(RootRejection.NotWatchable, "that is the recordings folder", canonical);
+
+            // overlap among what the user watches: the same file would have two owners. A folder that only reads (the folder of
+            // something imported by reference) is not in the way, its files are known by their paths (the ledger)
+            LibraryRoot samePath = null;
+            foreach (var other in roots.Where(r => r.Kind == RootKind.External && !string.IsNullOrEmpty(r.Path))) {
+                if (target != null && other.Id == target.Id) continue;
+                bool same = ImportPaths.SameFolder(other.Path, canonical);
+                if (other.Watch) {
+                    if (same || Overlaps(canonical, other.Path)) return new RootValidation { Rejection = RootRejection.OverlapsRoot, Detail = $"it overlaps the watched folder '{other.Path}'", CanonicalPath = canonical, ConflictRootId = other.Id };
+                }
+                else if (same) samePath = other;
+            }
+
+            if (target != null) {
+                if (!string.IsNullOrEmpty(target.Path) && !ImportPaths.SameFolder(target.Path, canonical))
+                    return Fail(RootRejection.PathChanged, "a folder that is watched cannot be pointed somewhere else: stop watching it and add the new one", canonical);
+                return new RootValidation { CanonicalPath = canonical, RootId = target.Id, Promoted = !target.Watch };
+            }
+            if (samePath != null) return new RootValidation { CanonicalPath = canonical, RootId = samePath.Id, Promoted = true };
+            return new RootValidation { CanonicalPath = canonical, RootId = NewId(canonical) };
+        }
+
+        static string CheckSettings(LibraryRootSetting setting) {
+            string from = setting.gameFrom ?? "parentFolder";
+            if (!GameFromValues.Contains(from)) return "gameFrom is not one of " + string.Join(", ", GameFromValues);
+            if (from == "fixed" && GameNames.Sanitize(setting.fixedGame) == null) return "a fixed game needs a name that can be a folder name";
+            if (setting.stableSeconds < MinStableSeconds || setting.stableSeconds > MaxStableSeconds) return $"stableSeconds is between {MinStableSeconds} and {MaxStableSeconds}";
+            if (setting.label != null && setting.label.Length > MaxLabelLength) return "the label is too long";
+            return null;
+        }
+
+        List<string> LibraryFolders() {
+            var folders = new List<string>();
+            string current = null;
+            try {
+                current = s.LibraryFolder?.Invoke();
+            }
+            catch (Exception) {
+                // a settings read that fails: what the library last saw is still checked
+            }
+            if (!string.IsNullOrWhiteSpace(current)) folders.Add(current);
+            var main = store.FindRoot(LibraryIndexer.MainRootId);
+            if (main != null && !string.IsNullOrWhiteSpace(main.Path)) folders.Add(main.Path);
+            return folders;
+        }
+
+        // equal, one holds the other
+        public static bool Overlaps(string a, string b) =>
+            ImportPaths.SameFolder(a, b) || ImportPaths.IsUnder(a, b) || ImportPaths.IsUnder(b, a);
+
+        public static string NewId(string canonicalPath) =>
+            "ext_" + Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(ImportPaths.Key(canonicalPath))))[..8].ToLowerInvariant();
+
+        static RootValidation Fail(RootRejection why, string detail, string canonical = null) => new() { Rejection = why, Detail = detail, CanonicalPath = canonical };
+    }
+}
