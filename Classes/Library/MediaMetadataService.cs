@@ -19,6 +19,21 @@ namespace RePlays.Library {
         string ScreenshotThumbnail(string imagePath);
     }
 
+    // where the small pictures of a media are, when they are there. Looking never makes one
+    public static class ThumbnailFiles {
+        public static readonly string[] Extensions = [".jpg", ".webp", ".png"];
+
+        public static string Find(string mediaPath) {
+            string thumbs = Path.Combine(Path.GetDirectoryName(mediaPath), ".thumbs");
+            string stem = Path.GetFileNameWithoutExtension(mediaPath);
+            foreach (string ext in Extensions) {
+                string candidate = Path.Combine(thumbs, stem + ext);
+                if (File.Exists(candidate)) return candidate;
+            }
+            return null;
+        }
+    }
+
     // the .metadata next to each video, read, made (probing the video when there is none) and updated, one at a time.
     // The rules are the ones the application has always had; the probe, the folder it all happens in, the question of
     // which video is still being recorded and the log are given to it so that it can be tested on a temporary folder
@@ -66,31 +81,42 @@ namespace RePlays.Library {
             }
         }
 
+        // the probe is a process and takes as long as it takes: it is made outside the lock, so that whoever only reads a
+        // metadata (the listing of the library) is never held up behind it. Two callers can probe the same file at the same
+        // time; they find the same thing and the last write wins
         public VideoMetadata GetOrCreate(string videoPath) {
-            lock (gate) {
-                string metadataPath = SidecarPath(videoPath);
-                var metadata = Get(videoPath);
+            string metadataPath = SidecarPath(videoPath);
+            VideoMetadata existing;
+            lock (gate) existing = Get(videoPath);
 
-                if (metadata != null) {
-                    // a metadata created while its video was still recording has no duration yet, and one created before
-                    // fps was tracked has no fps - fill them in once the file is finished
-                    if ((metadata.duration == 0 || metadata.fps == 0) && !isBeingRecorded(videoPath)) {
-                        var probedDuration = metadata.duration > 0 ? metadata.duration : probe.Duration(videoPath);
-                        var probedFps = probedDuration > 0 ? probe.Fps(videoPath) : 0;
-                        if (probedDuration != metadata.duration || probedFps != metadata.fps) {
-                            metadata.duration = probedDuration;
-                            metadata.fps = probedFps;
-                            Write(metadataPath, metadata);
+            if (existing != null) {
+                // a metadata created while its video was still recording has no duration yet, and one created before
+                // fps was tracked has no fps - fill them in once the file is finished
+                if ((existing.duration == 0 || existing.fps == 0) && !isBeingRecorded(videoPath)) {
+                    var probedDuration = existing.duration > 0 ? existing.duration : probe.Duration(videoPath);
+                    var probedFps = probedDuration > 0 ? probe.Fps(videoPath) : 0;
+                    if (probedDuration != existing.duration || probedFps != existing.fps) {
+                        lock (gate) {
+                            // read again: someone may have written the sidecar (bookmarks, a rename) while the probe ran
+                            var current = Get(videoPath) ?? existing;
+                            current.duration = probedDuration;
+                            current.fps = probedFps;
+                            Write(metadataPath, current);
+                            return current;
                         }
                     }
-                    return metadata;
                 }
+                return existing;
+            }
 
-                metadata = new VideoMetadata();
-                metadata.duration = isBeingRecorded(videoPath) ? 0 : probe.Duration(videoPath);
-                metadata.fps = metadata.duration > 0 ? probe.Fps(videoPath) : 0;
-                metadata.filePath = metadataPath;
+            var metadata = new VideoMetadata();
+            metadata.duration = isBeingRecorded(videoPath) ? 0 : probe.Duration(videoPath);
+            metadata.fps = metadata.duration > 0 ? probe.Fps(videoPath) : 0;
+            metadata.filePath = metadataPath;
 
+            lock (gate) {
+                var made = Get(videoPath);
+                if (made != null) return made;
                 log($"Created video metadata for '{Path.GetFileName(videoPath)}'");
                 Write(metadataPath, metadata);
                 return metadata;

@@ -45,6 +45,8 @@ declare global {
     size: number;
     date: string;
     thumbnail: string;
+    // the picture is being made behind the list: a placeholder is shown until the list is sent again
+    thumbnailPending?: boolean;
     metadata: {
       duration: number;
       fps?: number;

@@ -160,6 +160,18 @@ namespace RePlays.Library {
 
         public void Apply(JournalOp op) => ApplyBatch([op]);
 
+        // changes one item as a read, a change and a write that nobody can come between: what the background work finds
+        // out about a video is put in without undoing what the user did to it a moment ago. False when the item is gone
+        public bool Update(string id, Func<MediaRecord, bool> change) {
+            lock (gate) {
+                if (!items.TryGetValue(id, out var item)) return false;
+                var copy = item.Clone();
+                if (!change(copy)) return true;
+                ApplyBatch([JournalOp.Upsert(copy)]);
+                return true;
+            }
+        }
+
         // one write for all of them: either the whole line group is in the journal or, after a crash, the part of it that
         // was written is read back one operation at a time
         public void ApplyBatch(IEnumerable<JournalOp> ops) {

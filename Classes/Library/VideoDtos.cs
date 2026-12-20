@@ -26,6 +26,9 @@ namespace RePlays.Utils {
         public string game { get; set; }
         public string fileName { get; set; }
         public string thumbnail { get; set; }
+        // the picture has not been made yet: it is being made behind the listing, and the interface shows a placeholder
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool thumbnailPending { get; set; }
         public string folder { get; set; }
         public VideoMetadata metadata { get; set; }
         // the identity of the video in the library, and what the user said about it there

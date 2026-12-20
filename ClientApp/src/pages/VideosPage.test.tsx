@@ -315,3 +315,26 @@ describe('the videos page', () => {
     });
   });
 });
+
+describe("the background work of the library", () => {
+  const withProbe = (probe?: { pending: number; paused: boolean }, videos: Video[] = [A]) => (
+    <VideosPage videoType="Sessions" gameList={["G"]} game="All Games" sortBy="Latest" videos={videos} size={0} scrollPos={0} setScrollPos={() => {}} probe={probe} />
+  );
+
+  it("says how much is left while the list is already shown, and that it waits for a recording", () => {
+    const { rerender } = render(withProbe({ pending: 7, paused: false }));
+    expect(screen.getByLabelText("select G/a-ses.mp4")).toBeInTheDocument();
+    expect(screen.getByText(/libraryProbeWorking/)).toHaveTextContent("\"count\":7");
+    rerender(withProbe({ pending: 7, paused: true }));
+    expect(screen.getByText(/libraryProbePaused/)).toBeInTheDocument();
+    rerender(withProbe({ pending: 0, paused: false }));
+    expect(screen.queryByText(/libraryProbe/)).toBeNull();
+  });
+
+  it("lists a video that has no picture yet without a broken image", () => {
+    const pending = { ...A, thumbnail: "", thumbnailPending: true } as Video;
+    const { container } = render(withProbe(undefined, [pending]));
+    expect(screen.getByLabelText("select G/a-ses.mp4")).toBeInTheDocument();
+    expect(Array.from(container.querySelectorAll("img")).every((img) => !(img.getAttribute("src") ?? "").includes(".thumbs/"))).toBe(true);
+  });
+});

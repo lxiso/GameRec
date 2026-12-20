@@ -278,6 +278,8 @@
     "libraryTimeline": "Timeline",
     "libraryNoResults": "No results for \"{{text}}\"",
     "libraryNoResultsFilters": "Nothing matches the filters",
+    "libraryProbeWorking": "Preparing thumbnails and durations ({{count}} left)",
+    "libraryProbePaused": "Thumbnails and durations wait for the recording to end ({{count}} left)",
     "libraryFavorite": "Favorite",
     "libraryUnfavorite": "Unfavorite",
     "libraryTagLabel": "Tag for the selected",

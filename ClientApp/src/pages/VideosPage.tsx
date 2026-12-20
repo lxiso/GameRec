@@ -11,6 +11,7 @@ import {idsOf, pathsOf, useLibraryMutations} from '../helpers/libraryMutate';
 import LibraryToolbar from '../components/LibraryToolbar';
 import {LowDiskNotice, PreviewList} from '../components/StoragePanel';
 import {useLibraryStorage} from '../helpers/libraryStorage';
+import type {ProbeStatus} from '../helpers/libraryProbe';
 import TimelineRail from '../components/TimelineRail';
 import {
   isFiltering,
@@ -32,6 +33,8 @@ interface Props {
   size: number;
   scrollPos: number;
   setScrollPos: Dispatch<SetStateAction<number>>;
+  // what the library is still making behind the list (probes, pictures)
+  probe?: ProbeStatus;
 }
 
 export const VideosPage: React.FC<Props> = ({
@@ -43,6 +46,7 @@ export const VideosPage: React.FC<Props> = ({
   size,
   scrollPos,
   setScrollPos,
+  probe,
 }) => {
   const {t} = useTranslation();
   // what is selected is a set of keys (game/file), not a position in a list: the list changes under the user (a new
@@ -167,6 +171,11 @@ export const VideosPage: React.FC<Props> = ({
           onFavoritesOnly={setFavoritesOnly}
           onClear={clearFilters}
         />
+        {probe && probe.pending > 0 && (
+          <div role='status' className='text-sm text-gray-500'>
+            {t(probe.paused ? 'libraryProbePaused' : 'libraryProbeWorking', {count: probe.pending})}
+          </div>
+        )}
         {storage.info && (
           <LowDiskNotice
             lowDisk={storage.info.overview.lowDisk}

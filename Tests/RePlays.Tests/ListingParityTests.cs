@@ -14,8 +14,14 @@ namespace RePlays.Tests {
         public Dictionary<string, (double duration, double fps)> Known { get; } = new(StringComparer.OrdinalIgnoreCase);
         public int DurationCalls;
         public int FpsCalls;
+        // the files asked about, in the order they were asked (the queue asks from one thread)
+        public List<string> Order { get; } = new();
+        // when set, a probe waits here before it answers: a probe that takes as long as a real one
+        public System.Threading.ManualResetEventSlim Gate { get; set; }
         public double Duration(string videoPath) {
             DurationCalls++;
+            Gate?.Wait(TimeSpan.FromSeconds(20));
+            Order.Add(Path.GetFileName(videoPath));
             return Known.TryGetValue(Path.GetFileName(videoPath), out var k) ? k.duration : 0;
         }
         public double Fps(string videoPath) {
@@ -34,6 +40,7 @@ namespace RePlays.Tests {
             if (File.Exists(thumb)) return thumb;
             // a video the tool cannot make a picture of: the path comes back and there is no file
             if (path.Contains("nothumb")) return thumb;
+            if (path.Contains("throws")) throw new IOException("the picture tool failed");
             Directory.CreateDirectory(dir);
             File.WriteAllBytes(thumb, [1, 2, 3]);
             Made++;
@@ -49,7 +56,10 @@ namespace RePlays.Tests {
         public FakeProbe Probe { get; } = new();
         public FakeThumbs Thumbs { get; } = new();
         public string Recording;
+        // a recording is going somewhere: the background work waits
+        public volatile bool AnyRecording;
         public List<string> Log { get; } = new();
+        public void AddLog(string line) { lock (Log) Log.Add(line); }
         public ListingServices Services { get; }
         public LibraryFacade Facade { get; }
         string playsFolder;
@@ -61,12 +71,13 @@ namespace RePlays.Tests {
                 PlaysFolder = () => playsFolder,
                 IsBeingRecorded = path => Recording != null && string.Equals(path, Recording, StringComparison.OrdinalIgnoreCase),
                 Thumbnails = Thumbs,
+                IsRecording = () => AnyRecording,
                 FolderUrl = (file, web) => web ? "file://root" : "http://media",
-                Log = Log.Add,
+                Log = AddLog,
                 Zone = TimeZoneInfo.Local,
             };
-            Services.Metadata = new MediaMetadataService(() => playsFolder, Probe, Services.IsBeingRecorded, DiskFileOps.Instance, Log.Add);
-            Facade = new LibraryFacade(new JsonJournalStore(StoreDir, null, () => DateTime.Now, Log.Add), Services, () => new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc));
+            Services.Metadata = new MediaMetadataService(() => playsFolder, Probe, Services.IsBeingRecorded, DiskFileOps.Instance, AddLog);
+            Facade = new LibraryFacade(new JsonJournalStore(StoreDir, null, () => DateTime.Now, AddLog), Services, () => new DateTime(2026, 12, 16, 12, 0, 0, DateTimeKind.Utc), TimeSpan.FromMilliseconds(5), TimeSpan.Zero);
         }
 
         public void UsePlaysFolder(string path) {
@@ -116,9 +127,17 @@ namespace RePlays.Tests {
         }
 
         public VideoList Legacy(string game, string sortBy, bool web = false) => LegacyListing.Build(Services, game, sortBy, web);
-        public VideoList Indexed(string game, string sortBy, bool web = false) => Facade.Build(game, sortBy, web);
+        // the first listing, as the interface gets it: what the queue has not done yet is not in it
+        public VideoList IndexedFirst(string game, string sortBy, bool web = false) => Facade.Build(game, sortBy, web);
+        // the listing once the background work on what the first one found missing is finished
+        public VideoList Indexed(string game, string sortBy, bool web = false) {
+            Facade.Build(game, sortBy, web);
+            Assert.True(Facade.Probes.WaitUntilIdle(TimeSpan.FromSeconds(20)), "the background work did not finish");
+            return Facade.Build(game, sortBy, web);
+        }
 
         public void Dispose() {
+            Facade.Probes.Dispose();
             try {
                 foreach (var dir in Directory.EnumerateDirectories(Base, "*", SearchOption.AllDirectories).ToArray()) {
                     var info = new DirectoryInfo(dir);
@@ -136,7 +155,22 @@ namespace RePlays.Tests {
         static string Describe(Video v) =>
             $"{v.game}|{v.fileName}|{v.size}|{v.thumbnail}|{v.folder}|{v.date.Ticks}|d={v.metadata.duration}|f={v.metadata.fps}|k={v.metadata.kills}|auto={v.metadata.autoClip != null}|clip={v.metadata.clip != null}|shot={v.metadata.screenshot != null}";
 
+        // the one intended difference from the disk walk (design 5.1): a video the picture could not be made of is listed, with
+        // thumbnailPending, where the walk dropped it. Parity is held on the rest
+        static VideoList WithoutThumbless(VideoList list) {
+            static List<Video> Keep(List<Video> videos) => videos.Where(v => !v.thumbnailPending).ToList();
+            var result = new VideoList {
+                game = list.game, games = list.games, sortBy = list.sortBy,
+                sessions = Keep(list.sessions), clips = Keep(list.clips), screenshots = Keep(list.screenshots), corrupted = Keep(list.corrupted),
+            };
+            result.sessionsSize = result.sessions.Sum(v => v.size);
+            result.clipsSize = result.clips.Sum(v => v.size);
+            result.screenshotsSize = result.screenshots.Sum(v => v.size);
+            return result;
+        }
+
         static void AssertSameLists(VideoList expected, VideoList actual, bool sameOrder) {
+            actual = WithoutThumbless(actual);
             Assert.Equal(expected.game, actual.game);
             Assert.Equal(expected.sortBy, actual.sortBy);
             Assert.Equal(expected.games, actual.games);
@@ -216,7 +250,10 @@ namespace RePlays.Tests {
             var list = h.Indexed("All Games", "Largest");
             Assert.Contains(list.corrupted, v => v.fileName == "unfinished-ses.mp4");
             Assert.Contains(list.corrupted, v => v.fileName == "old-man.mov");
-            Assert.DoesNotContain(list.sessions, v => v.fileName == "nothumb-ses.mp4");
+            // listed, with a placeholder: the disk walk dropped it
+            var nothumb = Assert.Single(list.sessions, v => v.fileName == "nothumb-ses.mp4");
+            Assert.True(nothumb.thumbnailPending);
+            Assert.Equal("", nothumb.thumbnail);
             Assert.Contains("CS2", list.games);
         }
 
@@ -238,15 +275,18 @@ namespace RePlays.Tests {
         // ---- what the index does better, and what it must not do
 
         [Fact]
-        public void With_a_game_chosen_only_that_game_is_probed_while_the_disk_walk_probes_them_all() {
-            using var legacy = new ListingHarness();
-            using var indexed = new ListingHarness();
-            legacy.Populate();
-            indexed.Populate();
-            legacy.Legacy("CS2", "Latest");
-            indexed.Indexed("CS2", "Latest");
-            Assert.True(indexed.Probe.DurationCalls < legacy.Probe.DurationCalls, $"{indexed.Probe.DurationCalls} vs {legacy.Probe.DurationCalls}");
-            Assert.True(indexed.Thumbs.Made == legacy.Thumbs.Made);
+        public void With_a_game_chosen_that_game_is_probed_first_and_the_others_after() {
+            using var h = new ListingHarness();
+            h.Populate();
+            h.IndexedFirst("CS2", "Latest");
+            Assert.True(h.Facade.Probes.WaitUntilIdle(TimeSpan.FromSeconds(20)));
+            // CS2's videos that were not probed come before every video of the other games that was not
+            var order = h.Probe.Order;
+            var cs2 = Directory.GetFiles(Path.Combine(h.Root, "CS2")).Select(Path.GetFileName).ToHashSet();
+            int lastCs2 = order.FindLastIndex(cs2.Contains);
+            int firstOther = order.FindIndex(n => !cs2.Contains(n));
+            Assert.True(lastCs2 >= 0);
+            Assert.True(firstOther < 0 || lastCs2 < firstOther, string.Join(",", order));
         }
 
         [Fact]
@@ -273,7 +313,8 @@ namespace RePlays.Tests {
             Assert.Equal(ProbeState.Done, probed.Probe);
             Assert.Equal(2400, probed.DurationSec);
             Assert.Equal(144, probed.Fps);
-            Assert.Equal(ProbeState.Pending, items.Single(i => i.Rel == "CS2/unfinished-ses.mp4").Probe);
+            // it was probed and gave nothing: a damaged video (and not one that is still waiting to be probed)
+            Assert.Equal(ProbeState.Failed, items.Single(i => i.Rel == "CS2/unfinished-ses.mp4").Probe);
         }
 
         [Fact]
@@ -318,10 +359,13 @@ namespace RePlays.Tests {
             indexed.Indexed("All Games", "Latest");
             Assert.True(indexed.Facade.Store.Compact());
 
-            var again = new LibraryFacade(new JsonJournalStore(indexed.StoreDir, null, () => DateTime.Now, indexed.Log.Add), indexed.Services);
+            var again = new LibraryFacade(new JsonJournalStore(indexed.StoreDir, null, () => DateTime.Now, indexed.AddLog), indexed.Services);
             File.WriteAllText(Path.Combine(indexed.StoreDir, JsonJournalStore.SnapshotName), "garbage");
             File.Delete(Path.Combine(indexed.StoreDir, JsonJournalStore.BackupName));
+            again.Build("All Games", "Largest", false);
+            Assert.True(again.Probes.WaitUntilIdle(TimeSpan.FromSeconds(20)));
             var result = again.Build("All Games", "Largest", false);
+            again.Probes.Dispose();
             AssertSameLists(legacy.Legacy("All Games", "Largest"), result, true);
             Assert.NotEmpty(Directory.GetFiles(indexed.StoreDir, "library.json.corrupt-*"));
         }

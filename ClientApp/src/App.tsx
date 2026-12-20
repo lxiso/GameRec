@@ -13,6 +13,7 @@ import Modal from './components/Modal';
 import Toast from './components/Toast';
 import i18n from './internationalization/i18n';
 import { ContextMenuContext, ModalContext } from './Contexts';
+import { useLibraryProbe } from './helpers/libraryProbe';
 
 function App() {
   const { t } = useTranslation();
@@ -51,6 +52,10 @@ function App() {
   const [screenshotTotal, setScreenshotTotal] = useState(0);
   const [screenshotScroll, setScreenshotScroll] = useState(0);
   const [userSettings, setUserSettings] = useState<UserSettings>();
+  // the probes and pictures the library makes behind the lists; when it has made something the lists are asked for again
+  const probe = useLibraryProbe({ game, sortBy });
+  // the damaged videos the user was told about: told again only when they are others (the lists are asked for again as the pictures come)
+  const shownCorrupted = useRef('');
 
   useEffect(() => {
     if (userSettings?.generalSettings.language) {
@@ -82,7 +87,9 @@ function App() {
         setClipTotal(data.clipsSize);
         setSessionTotal(data.sessionsSize);
 
-        if (data.corrupted.length !== 0) {
+        const corruptedKey = data.corrupted.map((v: Video) => `${v.game}/${v.fileName}`).sort().join('|');
+        if (data.corrupted.length !== 0 && corruptedKey !== shownCorrupted.current) {
+          shownCorrupted.current = corruptedKey;
           setModalData({
             title: t('componentCorruptedVideoItem01').replace('$n', data.corrupted.length),
             context: (
@@ -108,6 +115,8 @@ function App() {
           });
           setModalConfirm(() => () => {});
           setModalOpen(true);
+        } else if (data.corrupted.length === 0) {
+          shownCorrupted.current = '';
         }
         break;
       case 'DisplayModal':
@@ -474,6 +483,7 @@ function App() {
                       {' '}
                       <VideosPage
                         key={'Sessions'}
+                        probe={probe}
                         videoType={'Sessions'}
                         gameList={gameList}
                         game={game}
@@ -488,6 +498,7 @@ function App() {
                       {' '}
                       <VideosPage
                         key={'Clips'}
+                        probe={probe}
                         videoType={'Clips'}
                         gameList={gameList}
                         game={game}
@@ -502,6 +513,7 @@ function App() {
                       {' '}
                       <VideosPage
                         key={'Screenshots'}
+                        probe={probe}
                         videoType={'Screenshots'}
                         gameList={gameList}
                         game={game}

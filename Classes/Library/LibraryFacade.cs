@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 
 namespace RePlays.Library {
     // everything the listing needs from the outside, in one place: the folder, what is being recorded, the metadata, the
@@ -12,6 +13,8 @@ namespace RePlays.Library {
     public sealed class ListingServices {
         public Func<string> PlaysFolder { get; set; }
         public Func<string, bool> IsBeingRecorded { get; set; } = _ => false;
+        // is anything being recorded at all: the background work waits while it is
+        public Func<bool> IsRecording { get; set; } = () => false;
         public MediaMetadataService Metadata { get; set; }
         public IThumbnailMaker Thumbnails { get; set; }
         // the "folder" of a Video: where the interface builds the address of the file from
@@ -151,13 +154,17 @@ namespace RePlays.Library {
         readonly object gate = new();
         bool loaded;
 
-        public LibraryFacade(JsonJournalStore store, ListingServices services, Func<DateTime> utcNow = null) {
+        public LibraryFacade(JsonJournalStore store, ListingServices services, Func<DateTime> utcNow = null, TimeSpan? probePoll = null, TimeSpan? probeNotifyEvery = null) {
             this.store = store;
             this.services = services;
             this.utcNow = utcNow ?? (() => DateTime.UtcNow);
+            Probes = new ProbeQueue(Process, () => services.IsRecording(), null, probePoll, probeNotifyEvery, services.Log);
         }
 
         public JsonJournalStore Store => store;
+
+        // the probes and the pictures, made one at a time behind the listing (see ProbeQueue). Listing does not wait for them
+        public ProbeQueue Probes { get; }
 
         void EnsureLoaded() {
             if (loaded) return;
@@ -204,22 +211,27 @@ namespace RePlays.Library {
                     corrupted = [],
                 };
 
+                var visible = new List<string>();
                 foreach (var media in listed.Ordered) {
                     string full = FullPath(rootFull, media.Rel);
                     if (!File.Exists(full)) continue;
                     string fileName = media.FileName;
                     DateTime date = media.CapturedAtUtc.ToLocalTime();
+                    // only what is there already is looked at: what is not is asked of the queue, and the media is listed
+                    // without its picture (the interface shows a placeholder) until the queue has made it
+                    string thumb = ThumbnailFiles.Find(full);
+                    bool pending = media.Probe == ProbeState.Pending;
+                    if (thumb == null || (media.Kind != MediaKind.Screenshot && media.Probe != ProbeState.Done)) visible.Add(media.Id);
 
                     if (media.Kind == MediaKind.Screenshot) {
-                        var shotThumb = services.Thumbnails.ScreenshotThumbnail(full);
-                        if (!File.Exists(shotThumb)) continue;
                         var shot = new Video {
                             size = media.Size,
                             metadata = services.Metadata.GetOrCreateScreenshot(full),
                             date = date,
                             fileName = fileName,
                             game = media.Game,
-                            thumbnail = Path.GetFileName(shotThumb),
+                            thumbnail = thumb == null ? "" : Path.GetFileName(thumb),
+                            thumbnailPending = thumb == null,
                             folder = services.FolderUrl(full, isRePlaysWebView),
                             id = media.Id,
                             favorite = media.Favorite,
@@ -230,24 +242,26 @@ namespace RePlays.Library {
                         continue;
                     }
 
-                    // the metadata is the one thing read from the file system here, and the probe is made once: what it
-                    // finds is put in the index, so the next listing does not ask again
-                    var metadata = services.Metadata.GetOrCreate(full);
-                    RememberProbe(media.Id, metadata);
+                    // the sidecar is read when it is there, never made here: the duration the index knows stands in for the
+                    // one a probe has not found yet
+                    var metadata = services.Metadata.Get(full) ?? new VideoMetadata { filePath = MediaMetadataService.SidecarPath(full) };
+                    if (metadata.duration == 0 && media.DurationSec > 0) {
+                        metadata.duration = media.DurationSec.Value;
+                        if (metadata.fps == 0 && media.Fps > 0) metadata.fps = media.Fps.Value;
+                    }
                     var video = new Video {
                         size = media.Size,
                         metadata = metadata,
                         date = date,
                         fileName = fileName,
                         game = media.Game,
+                        thumbnail = thumb == null ? "" : Path.GetFileName(thumb),
+                        thumbnailPending = thumb == null,
                         folder = services.FolderUrl(full, isRePlaysWebView),
                         id = media.Id,
                         favorite = media.Favorite,
                         tags = media.Tags,
                     };
-                    var thumb = services.Thumbnails.VideoThumbnail(full, metadata.duration);
-                    if (!File.Exists(thumb)) continue;
-                    video.thumbnail = Path.GetFileName(thumb);
 
                     if (media.Kind == MediaKind.Session) {
                         videoList.sessions.Add(video);
@@ -257,8 +271,10 @@ namespace RePlays.Library {
                         videoList.clips.Add(video);
                         videoList.clipsSize += video.size;
                     }
-                    if (video.metadata.duration == 0) videoList.corrupted.Add(video);
+                    // a video whose length is not known yet is not a damaged one: it is said to be damaged only once it was probed
+                    if (video.metadata.duration == 0 && !pending) videoList.corrupted.Add(video);
                 }
+                QueueWork(visible, listed.Ordered.Select(m => m.Id).ToHashSet(StringComparer.Ordinal));
                 services.Log($"Parsed '{videoList.sessions.Count + videoList.clips.Count}' video files from the index. Sessions: {videoList.sessions.Count}, Clips: {videoList.clips.Count}, Corrupted: {videoList.corrupted.Count}.");
                 return videoList;
             }
@@ -266,16 +282,49 @@ namespace RePlays.Library {
 
         static string FullPath(string rootFull, string rel) => Path.Combine(rootFull, rel.Replace('/', Path.DirectorySeparatorChar));
 
-        void RememberProbe(string id, VideoMetadata metadata) {
+        // what the listing found missing goes to the queue, the visible first (in the order they are listed), then the rest of
+        // the library that was never probed. Nothing here touches the disk
+        void QueueWork(List<string> visible, HashSet<string> listedIds) {
+            Probes.EnqueueRange(visible, ProbePriority.Visible);
+            var background = store.Items
+                .Where(i => i.RootId == LibraryIndexer.MainRootId && i.State == ItemState.Ok && i.Probe != ProbeState.Done && i.Kind != MediaKind.Screenshot && !listedIds.Contains(i.Id))
+                .OrderByDescending(i => i.CapturedAtUtc)
+                .Select(i => i.Id);
+            Probes.EnqueueRange(background, ProbePriority.Background);
+        }
+
+        // the work on one media, on the thread of the queue: the probe, the picture, and what was found put in the index.
+        // Nothing here holds the lock of the listing, so a listing is never held up behind a process
+        ProbeJobResult Process(string id, CancellationToken cancel) {
             var record = store.Find(id);
-            if (record == null) return;
+            if (record == null || record.RootId != LibraryIndexer.MainRootId) return ProbeJobResult.Missing;
+            string root = Path.GetFullPath(services.PlaysFolder()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            string full = FullPath(root, record.Rel);
+            if (!File.Exists(full)) return ProbeJobResult.Missing;
+            // still being written: probing it now would give a duration of 0 or a part of it
+            if (services.IsBeingRecorded(full)) return ProbeJobResult.Skipped;
+            cancel.ThrowIfCancellationRequested();
+
+            if (record.Kind == MediaKind.Screenshot) {
+                services.Metadata.GetOrCreateScreenshot(full);
+                string shot = services.Thumbnails.ScreenshotThumbnail(full);
+                return File.Exists(shot) ? ProbeJobResult.Done : ProbeJobResult.Failed;
+            }
+
+            var metadata = services.Metadata.GetOrCreate(full);
+            cancel.ThrowIfCancellationRequested();
             bool probed = metadata.duration > 0 && metadata.fps > 0;
-            if (record.DurationSec == metadata.duration && record.Fps == metadata.fps && (record.Probe == ProbeState.Done) == probed) return;
-            record.DurationSec = metadata.duration;
-            record.Fps = metadata.fps;
-            // a file the recorder is still writing, or one that gave no duration: asked again next time
-            record.Probe = probed ? ProbeState.Done : ProbeState.Pending;
-            store.Apply(JournalOp.Upsert(record));
+            store.Update(id, r => {
+                var state = probed ? ProbeState.Done : ProbeState.Failed;
+                if (r.DurationSec == metadata.duration && r.Fps == metadata.fps && r.Probe == state) return false;
+                r.DurationSec = metadata.duration;
+                r.Fps = metadata.fps;
+                r.Probe = state;
+                return true;
+            });
+            cancel.ThrowIfCancellationRequested();
+            string thumb = services.Thumbnails.VideoThumbnail(full, metadata.duration);
+            return probed && File.Exists(thumb) ? ProbeJobResult.Done : ProbeJobResult.Failed;
         }
     }
 }

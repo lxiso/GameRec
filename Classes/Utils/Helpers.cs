@@ -341,6 +341,7 @@ namespace RePlays.Utils {
                 return listingServices ??= new ListingServices {
                     PlaysFolder = GetPlaysFolder,
                     IsBeingRecorded = IsBeingRecorded,
+                    IsRecording = () => RecordingService.IsRecording,
                     Metadata = new MediaMetadataService(GetPlaysFolder, new RealProbe(), IsBeingRecorded, DiskFileOps.Instance, line => Logger.WriteLine(line)),
                     Thumbnails = new RealThumbnails(),
                     FolderUrl = FolderUrlOf,
@@ -366,8 +367,25 @@ namespace RePlays.Utils {
 
         static LibraryFacade GetLibraryFacade() {
             lock (listingLock) {
-                return libraryFacade ??= new LibraryFacade(new JsonJournalStore(Path.Combine(GetCfgFolder(), "library"), DiskFileOps.Instance, null, line => Logger.WriteLine(line)), GetListingServices());
+                if (libraryFacade != null) return libraryFacade;
+                libraryFacade = new LibraryFacade(new JsonJournalStore(Path.Combine(GetCfgFolder(), "library"), DiskFileOps.Instance, null, line => Logger.WriteLine(line)), GetListingServices());
+                // the interface is told when the background work has made something it can show (and when it waits for a
+                // recording to end); a process that ends takes the queue down with it, after the job in hand
+                libraryFacade.Probes.Progress = progress => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage {
+                    message = "LibraryProbeProgress",
+                    data = LibraryService.Serialize(new { pending = progress.Pending, paused = progress.Paused, updated = progress.Updated }),
+                }));
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => ShutdownLibrary();
+                return libraryFacade;
             }
+        }
+
+        // stops the background work of the library: what is waiting is dropped, the job in hand is told to stop. Safe to call
+        // more than once, and when the library was never used
+        public static void ShutdownLibrary() {
+            LibraryFacade facade;
+            lock (listingLock) facade = libraryFacade;
+            facade?.Probes.Dispose(TimeSpan.FromSeconds(3));
         }
 
         // where the interface fetches the files of a video from: the web server, or the files themselves when the

@@ -12,6 +12,8 @@ namespace RePlays.Library {
         public DateTime CapturedAtUtc { get; set; }
         public MediaKind Kind { get; set; }
         public double? DurationSec { get; set; }
+        public double? Fps { get; set; }
+        public ProbeState Probe { get; set; }
         public ItemState State { get; set; }
         public bool Favorite { get; set; }
         public List<string> Tags { get; set; } = new();
@@ -67,6 +69,8 @@ namespace RePlays.Library {
                     CapturedAtUtc = record.CapturedAtUtc,
                     Kind = record.KindOverride ?? record.Kind,
                     DurationSec = record.DurationSec,
+                    Fps = record.Fps,
+                    Probe = record.Probe,
                     State = record.State,
                     Favorite = record.Favorite,
                     Tags = record.Tags.ToList(),
