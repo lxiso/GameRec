@@ -37,7 +37,7 @@ namespace RePlays.Library {
 
     // the part of the library that brings in what the user has recorded elsewhere. Core only: it is asked with paths and gives
     // plans and reports; the picker, the drop and the screens come after (E3.5b)
-    public sealed class ImportService {
+    public sealed partial class ImportService {
         public const string NoGame = "Sem jogo";
         public const int MaxRows = 5000;
         public const string PartSuffix = ".part";
@@ -791,12 +791,16 @@ namespace RePlays.Library {
 
             var now = s.Clock();
             string source = Path.Combine(root.Path, item.Rel.Replace('/', Path.DirectorySeparatorChar));
-            var ledger = store.Ledger.FirstOrDefault(l => l.MediaId == mediaId)
-                ?? new LedgerEntry { PathKey = ImportPaths.Key(source), Size = item.SizeBytes, MtimeUtc = item.MtimeUtc, Fp = item.Fp, MediaId = mediaId };
-            ledger.State = LedgerState.Ignored;
-            ledger.SinceUtc = now;
+            // every path this media was brought in from (a relink leaves the old one in the ledger): all are "taken out"
+            var entries = store.Ledger.Where(l => l.MediaId == mediaId).ToList();
+            if (entries.Count == 0) entries.Add(new LedgerEntry { PathKey = ImportPaths.Key(source), Size = item.SizeBytes, MtimeUtc = item.MtimeUtc, Fp = item.Fp, MediaId = mediaId });
 
-            var ops = new List<JournalOp> { JournalOp.Remove(mediaId), JournalOp.ForLedger(ledger) };
+            var ops = new List<JournalOp> { JournalOp.Remove(mediaId) };
+            foreach (var ledger in entries) {
+                ledger.State = LedgerState.Ignored;
+                ledger.SinceUtc = now;
+                ops.Add(JournalOp.ForLedger(ledger));
+            }
             foreach (var album in store.Albums.Where(a => a.MediaIds.Contains(mediaId))) {
                 album.MediaIds.Remove(mediaId);
                 ops.Add(JournalOp.ForAlbum(album));

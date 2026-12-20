@@ -317,6 +317,15 @@ namespace RePlays.Utils {
                         GetImportCoordinator().Cancel();
                     }
                     break;
+                case "LibraryRelinkPick": {
+                        // the dialog opens here, on the interface thread; the relink then runs on its own and answers LibraryRelinkResult
+                        _ = GetRelinkCoordinator().Pick(webMessage.data);
+                    }
+                    break;
+                case "LibraryRelink": {
+                        _ = GetRelinkCoordinator().Relink(webMessage.data);
+                    }
+                    break;
                 case "RootsList": {
                         await Task.Run(() => GetWatchService().Coordinator.List());
                     }

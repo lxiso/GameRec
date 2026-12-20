@@ -273,6 +273,12 @@ namespace RePlays.Library {
 
         public void Wake() => wake.Set();
 
+        // work that must not run in the middle of a turn: the index is rewritten by someone else (the user's "Locate...") and a scan
+        // that read the old state would write it back. It waits for the turn in hand; the thread is not stopped
+        public T Exclusive<T>(Func<T> work) {
+            lock (tickGate) return work();
+        }
+
         // "scan now": one folder, or all of them with null
         public ScanRequestOutcome RequestScan(string rootId) {
             var now = s.Clock();

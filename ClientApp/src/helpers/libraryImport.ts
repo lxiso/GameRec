@@ -79,6 +79,8 @@ export interface LibraryCapabilities {
   watcher: boolean;
   // a dialog that chooses a folder to watch (Windows); elsewhere the folder is typed
   folderPicker?: boolean;
+  // the host answers "Locate..." for a missing video (LibraryRelink, LibraryRelinkPick)
+  relink?: boolean;
 }
 
 // the reserved name the host gives to a video of no game; the interface shows it translated and edits it as empty

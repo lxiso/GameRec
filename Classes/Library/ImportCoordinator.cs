@@ -15,6 +15,8 @@ namespace RePlays.Library {
         // watcher: the monitoring of folders is running (a scheduler that started and has not failed), see WatchService.IsFunctional
         public static object Describe(bool picker, bool watcher = false, bool folderPicker = false) => new {
             picker,
+            // "Locate..." for a missing video: the host answers LibraryRelink and LibraryRelinkPick
+            relink = true,
             // a dialog that chooses a folder to watch (Windows); elsewhere the folder is typed
             folderPicker,
             // a typed path or folder works wherever the host runs: it is the way in where there is no dialog

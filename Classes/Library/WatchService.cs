@@ -75,6 +75,8 @@ namespace RePlays.Library {
                 OnChanged = Changed,
                 Timings = o.Timings,
             });
+            // a manual relink takes the turn of the scheduler, so that a scan does not write the old place back
+            o.Import.Exclusive = work => Scheduler.Exclusive(work);
             Coordinator = new WatchCoordinator(Scheduler, Registry, o.ReadSettings, o.UpdateSettings, o.Send, o.Log, o.PickFolder);
         }
 

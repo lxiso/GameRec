@@ -15,6 +15,9 @@ import {useAutoImportNews} from '../helpers/libraryAutoImport';
 import type {ProbeStatus} from '../helpers/libraryProbe';
 import TimelineRail from '../components/TimelineRail';
 import ImportDialog from '../components/ImportDialog';
+import {LocateDialog, RelinkNotice} from '../components/RelinkPanel';
+import {useLibraryRelink} from '../helpers/libraryRelink';
+import {useCapabilities} from '../helpers/capabilities';
 import {
   isFiltering,
   itemToVideo,
@@ -77,6 +80,10 @@ export const VideosPage: React.FC<Props> = ({
   const [month, setMonth] = useState<LibraryFilters['month']>(null);
   const [missingOnly, setMissingOnly] = useState(false);
   const [importing, setImporting] = useState(false);
+  // "Locate..." for a missing reference: the dialog of the host where there is one, else a field for the path
+  const libraryCaps = useCapabilities('global')?.library;
+  const relink = useLibraryRelink(libraryCaps?.picker === true);
+  const canLocate = libraryCaps?.relink === true;
   // emptying the trash or running the cleanup changes the space the warning is about
   useEffect(() => {
     if (mutations.result || storage.lastRun) storage.refresh();
@@ -274,6 +281,8 @@ export const VideosPage: React.FC<Props> = ({
           </div>
         )}
         {importing && <ImportDialog games={gameList} onClose={() => setImporting(false)} />}
+        <LocateDialog relink={relink} />
+        <RelinkNotice relink={relink} />
         <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
         {(selected.size > 0 || mutations.busy || mutations.result) && (
           <SelectionBar
@@ -390,6 +399,8 @@ export const VideosPage: React.FC<Props> = ({
                 thumbUrl={videos[index].thumbUrl}
                 state={videos[index].state}
                 onRemoveReference={() => removeReferences(videos[index].id ? [videos[index].id!] : [])}
+                onLocate={canLocate && videos[index].id ? () => relink.locate(videos[index].id!) : undefined}
+                locating={relink.busyId !== null}
                 autoClip={videos[index].metadata.autoClip}
                 clipInfo={videos[index].metadata.clip}
                 checked={selected.has(selectionKey(videos[index]))}

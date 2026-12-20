@@ -35,6 +35,9 @@ interface Props {
   state?: 'offline' | 'missing' | 'unreadable';
   // takes a reference out of the library (the file is not touched)
   onRemoveReference?: () => void;
+  // "Locate...": points a reference that is missing at the file the user chooses. Offered only for a missing reference
+  onLocate?: () => void;
+  locating?: boolean;
   autoClip?: AutoClipInfo;
   clipInfo?: ClipInfo;
   checked?: boolean;
@@ -62,6 +65,8 @@ export const Card: React.FC<Props> = ({
   thumbUrl,
   state,
   onRemoveReference,
+  onLocate,
+  locating,
   autoClip,
   clipInfo,
   checked,
@@ -75,6 +80,7 @@ export const Card: React.FC<Props> = ({
 
   const modalCtx = useContext(ModalContext);
   const unavailable = state !== undefined;
+  const canLocate = state === 'missing' && external === true && onLocate !== undefined;
   // loose equality: win is null in metadata without a result, undefined when absent
   const resultText = win == null ? null : (win ? 'Win' : 'Loss');
   const resultColor = win == null ? null : `text-${win ? 'green' : 'red'}-500`;
@@ -171,6 +177,14 @@ export const Card: React.FC<Props> = ({
                   {t('componentsCardItem02')}
                 </div>
               )}
+              {canLocate && (
+                <div
+                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  onClick={() => !locating && onLocate?.()}
+                >
+                  {t('libraryRelinkAction')}
+                </div>
+              )}
               {external ? (
                 // the file is not deleted from here, only the library forgets it
                 <div
@@ -205,6 +219,19 @@ export const Card: React.FC<Props> = ({
           </div>
         </div>
       </div>
+      {canLocate && (
+        // outside the link: a button inside it would also open the (absent) video. Always visible: the menu shows on hover only
+        <div className='absolute z-50 w-full flex justify-center' style={{ top: '35%' }}>
+          <button
+            type='button'
+            className='px-3 py-1 rounded bg-blue-600 text-white text-xs disabled:opacity-60'
+            disabled={locating}
+            onClick={() => onLocate?.()}
+          >
+            {t('libraryRelinkAction')}
+          </button>
+        </div>
+      )}
       <Link
         className={'rounded-lg' + (unavailable ? ' opacity-60' : '')}
         aria-disabled={unavailable ? true : undefined}

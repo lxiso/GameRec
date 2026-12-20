@@ -19,6 +19,18 @@ namespace RePlays.Utils {
             return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
         }
 
+        // one file, for "Locate...": the dialog opens in the folder the video was in when that folder is still there
+        public static string PickOne(string initialDirectory) {
+            using var dialog = new System.Windows.Forms.OpenFileDialog {
+                Multiselect = false,
+                CheckFileExists = true,
+                Title = "Locate the video",
+                Filter = "Video files (*.mp4;*.mkv;*.mov;*.flv)|*.mp4;*.mkv;*.mov;*.flv|All files (*.*)|*.*",
+            };
+            if (!string.IsNullOrEmpty(initialDirectory) && System.IO.Directory.Exists(initialDirectory)) dialog.InitialDirectory = initialDirectory;
+            return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.FileName : null;
+        }
+
         public static List<string> Pick() {
             using var dialog = new System.Windows.Forms.OpenFileDialog {
                 Multiselect = true,
@@ -35,6 +47,8 @@ namespace RePlays.Utils {
         public const bool FolderAvailable = false;
 
         public static string PickFolder() => null;
+
+        public static string PickOne(string initialDirectory) => null;
 
         public static List<string> Pick() => new List<string>();
 #endif

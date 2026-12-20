@@ -147,3 +147,47 @@ describe('the card of what is not there now', () => {
     expect(screen.getByTestId('where')).toHaveTextContent('/player/G/v.mp4/Clips');
   });
 });
+
+describe('"Locate..." on the card of a video that is missing', () => {
+  const reference = { id: 'ref1', external: true, imported: true };
+
+  it('is a visible button and a menu entry for a missing reference, and asks for that video only', () => {
+    const onLocate = vi.fn();
+    renderCard({ ...reference, state: 'missing', onLocate });
+    const entries = screen.getAllByText('libraryRelinkAction');
+    // the button, and the entry of the menu
+    expect(entries).toHaveLength(2);
+    fireEvent.click(screen.getByRole('button', { name: 'libraryRelinkAction' }));
+    expect(onLocate).toHaveBeenCalledTimes(1);
+    fireEvent.click(entries.find((e) => e.tagName === 'DIV')!);
+    expect(onLocate).toHaveBeenCalledTimes(2);
+    // the button is not inside the link: it does not open the player for a file that is not there
+    expect(document.querySelector('a')!.contains(screen.getByRole('button', { name: 'libraryRelinkAction' }))).toBe(false);
+    expect(posted).toEqual([]);
+  });
+
+  it('is off while the host works on a video, and does nothing then', () => {
+    const onLocate = vi.fn();
+    renderCard({ ...reference, state: 'missing', onLocate, locating: true });
+    expect(screen.getByRole('button', { name: 'libraryRelinkAction' })).toBeDisabled();
+    fireEvent.click(screen.getAllByText('libraryRelinkAction').find((e) => e.tagName === 'DIV')!);
+    expect(onLocate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['offline reference', { ...reference, state: 'offline' }],
+    ['unreadable reference', { ...reference, state: 'unreadable' }],
+    ['reference that is there', { ...reference }],
+    ['recording that is missing', { id: 'local1', state: 'missing' }],
+  ])('is not offered for a %s', (_, props) => {
+    renderCard({ ...props, onLocate: vi.fn() });
+    expect(screen.queryByText('libraryRelinkAction')).toBeNull();
+  });
+
+  it('is not offered when the host does not answer it (no handler)', () => {
+    renderCard({ ...reference, state: 'missing' });
+    expect(screen.queryByText('libraryRelinkAction')).toBeNull();
+    // taking it out of the library is still there
+    expect(screen.getByText('libraryRemoveFromLibrary')).toBeInTheDocument();
+  });
+});

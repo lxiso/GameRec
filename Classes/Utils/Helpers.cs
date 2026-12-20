@@ -410,6 +410,25 @@ namespace RePlays.Utils {
             }
         }
 
+        static RelinkCoordinator relinkCoordinator;
+
+        // "Locate..." for a video that is missing. The dialog exists on Windows only; elsewhere the interface sends a typed path.
+        // When it works, the list and the interface are told that the library changed
+        public static RelinkCoordinator GetRelinkCoordinator() {
+            lock (listingLock) {
+                return relinkCoordinator ??= new RelinkCoordinator(
+                    (mediaId, path) => GetLibraryService().Import.Relink(mediaId, path),
+                    (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
+                    NativeImportPicker.Available ? NativeImportPicker.PickOne : null,
+                    mediaId => GetLibraryService().Import.FolderOf(mediaId),
+                    () => {
+                        GetLibraryService().Changed();
+                        WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryChanged", data = LibraryService.Serialize(new { revision = GetLibraryFacade().Store.Revision }) }));
+                    },
+                    line => Logger.WriteLine(line));
+            }
+        }
+
         static WatchService watchService;
         static readonly object settingsWriteLock = new();
 
