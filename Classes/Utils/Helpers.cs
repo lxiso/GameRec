@@ -402,6 +402,65 @@ namespace RePlays.Utils {
             }
         }
 
+        static WatchService watchService;
+        static readonly object settingsWriteLock = new();
+
+        // the folders outside the library that are watched for new videos: the periodic scan, the watchers that make it come
+        // sooner, the import of what is new. Built on first use; the host starts it (StartLibraryWatch). It reads the folders and
+        // the interval from storageSettings.library, stops while a recording goes on, and writes only the settings and the index
+        public static WatchService GetWatchService() {
+            lock (listingLock) {
+                return watchService ??= new WatchService(new WatchServiceOptions {
+                    Store = GetLibraryFacade().Store,
+                    Import = GetLibraryService().Import,
+                    // what a listing does first: the store is loaded and the recordings folder is brought in line with the disk
+                    Prepare = () => GetLibraryFacade().Refresh(),
+                    ReadSettings = () => SettingsService.Settings.storageSettings.library ??= new LibrarySettings(),
+                    UpdateSettings = change => {
+                        lock (settingsWriteLock) {
+                            change(SettingsService.Settings.storageSettings.library ??= new LibrarySettings());
+                            SettingsService.SaveSettings();
+                        }
+                        return true;
+                    },
+                    LibraryFolder = GetPlaysFolder,
+                    // the folder of the settings and of the library's own files is not one to be watched
+                    ReservedFolders = () => [GetCfgFolder()],
+                    IsRecording = () => RecordingService.IsRecording,
+                    IsBeingRecorded = IsBeingRecorded,
+                    LibraryChanged = () => GetLibraryService().Changed(),
+                    Send = (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
+                    Log = line => Logger.WriteLine(line),
+                });
+            }
+        }
+
+        // starts the watching of the folders (once, and only if the library works): it does not hold the caller
+        public static void StartLibraryWatch() {
+            try {
+                GetWatchService().Start();
+            }
+            catch (Exception e) {
+                Logger.WriteLine($"The watching of folders could not start: {e}");
+            }
+        }
+
+        // what the interface is told about the monitoring of folders: true only while it runs. Does not start anything
+        public static bool LibraryWatchFunctional {
+            get {
+                WatchService service;
+                lock (listingLock) service = watchService;
+                return service != null && service.IsFunctional;
+            }
+        }
+
+        // the settings were saved: the folders and the interval are read again at the next turn (and only if it was ever started)
+        public static void ReloadLibraryWatch() {
+            WatchService service;
+            lock (listingLock) service = watchService;
+            service?.Reconfigure();
+        }
+
         public static LibraryPage QueryLibrary(LibraryQuery query, bool isRePlaysWebView) => GetLibraryService().Query(query, isRePlaysWebView);
 
         static LibraryFacade GetLibraryFacade() {
@@ -423,7 +482,12 @@ namespace RePlays.Utils {
         // more than once, and when the library was never used
         public static void ShutdownLibrary() {
             LibraryFacade facade;
-            lock (listingLock) facade = libraryFacade;
+            WatchService watch;
+            lock (listingLock) {
+                facade = libraryFacade;
+                watch = watchService;
+            }
+            watch?.Stop(TimeSpan.FromSeconds(3));
             facade?.Probes.Dispose(TimeSpan.FromSeconds(3));
         }
 

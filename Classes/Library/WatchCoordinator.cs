@@ -1,0 +1,219 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+
+namespace RePlays.Library {
+    // what the interface asks about the watched folders (RootsList, RootsUpsert, RootsRemove, RootsRescan) and what the host
+    // answers (RootsState, and RootsNotice for a message that is turned down). The interface is not trusted: a message is
+    // bounded and checked field by field, a folder is checked again by the RootRegistry, and the only thing that is written
+    // is the settings (never a folder of the user's). It never throws at the caller
+    public sealed class WatchCoordinator {
+        public const int MaxMessageChars = 16 * 1024;
+        // a folder is typed or picked: nothing near the limit of the file system is a folder anyone watches
+        public const int MaxPathChars = 4096;
+        static readonly Regex IdPattern = new("^[A-Za-z0-9_-]{1,64}$", RegexOptions.CultureInvariant);
+
+        readonly WatchScheduler scheduler;
+        readonly RootRegistry registry;
+        readonly Func<LibrarySettings> read;
+        // changes the settings of the library and keeps them (true: it was done)
+        readonly Func<Action<LibrarySettings>, bool> update;
+        readonly Action<string, string> send;
+        readonly Action<string> log;
+
+        public WatchCoordinator(WatchScheduler scheduler, RootRegistry registry, Func<LibrarySettings> read, Func<Action<LibrarySettings>, bool> update, Action<string, string> send, Action<string> log = null) {
+            this.scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
+            this.registry = registry ?? throw new ArgumentNullException(nameof(registry));
+            this.read = read ?? throw new ArgumentNullException(nameof(read));
+            this.update = update ?? throw new ArgumentNullException(nameof(update));
+            this.send = send ?? throw new ArgumentNullException(nameof(send));
+            this.log = log ?? (_ => { });
+        }
+
+        // ---------------------------------------------------------------- messages from the interface
+
+        public void List() => Guard("RootsList", () => SendState(null));
+
+        public void Upsert(string json) => Guard("RootsUpsert", () => {
+            if (!Parse<UpsertMessage>(json, "RootsUpsert", out var message)) return;
+            var root = message?.Root;
+            if (root == null || root.Path == null) {
+                Notice("BadRequest");
+                return;
+            }
+            if (root.Path.Length > MaxPathChars) {
+                Notice("PathTooLong");
+                return;
+            }
+            if (root.Id != null && !IdPattern.IsMatch(root.Id)) {
+                Notice("BadRequest");
+                return;
+            }
+            if ((root.FixedGame?.Length ?? 0) > 200 || (root.Label?.Length ?? 0) > RootRegistry.MaxLabelLength * 4) {
+                Notice("BadRequest");
+                return;
+            }
+            var setting = new LibraryRootSetting {
+                id = string.IsNullOrEmpty(root.Id) ? null : root.Id,
+                path = root.Path,
+                label = root.Label,
+                enabled = root.Enabled ?? true,
+                watch = true,
+                recursive = root.Recursive ?? true,
+                gameFrom = root.GameFrom ?? "parentFolder",
+                fixedGame = root.FixedGame,
+                stableSeconds = root.StableSeconds ?? 5,
+            };
+            // the id is kept in the settings, so that the folder is the same one whatever else changes
+            setting.id = registry.IdFor(setting);
+            var result = new WatchRequestResult { Op = "upsert", Id = setting.id };
+            var checkedRoot = registry.Validate(setting, keepKnownOffline: true);
+            if (!checkedRoot.Ok) {
+                result.Code = checkedRoot.Rejection.ToString();
+                result.Detail = WatchScheduler.Bound(checkedRoot.Detail);
+                result.ConflictRootId = checkedRoot.ConflictRootId;
+                SendState(result);
+                return;
+            }
+            setting.id = checkedRoot.RootId;
+            result.Id = checkedRoot.RootId;
+            result.Promoted = checkedRoot.Promoted;
+            result.Offline = checkedRoot.Offline;
+            // the folder is kept as the registry sees it, so that the setting and the store say the same thing
+            setting.path = checkedRoot.CanonicalPath;
+            bool tooMany = false;
+            bool done = update(library => {
+                library.roots ??= new List<LibraryRootSetting>();
+                int at = library.roots.FindIndex(r => registry.IdFor(r) == setting.id);
+                if (at < 0 && library.roots.Count >= WatchTimings.MaxRoots) {
+                    tooMany = true;
+                    return;
+                }
+                if (at >= 0) library.roots[at] = setting;
+                else library.roots.Add(setting);
+            });
+            if (tooMany) {
+                result.Code = "TooManyRoots";
+                SendState(result);
+                return;
+            }
+            if (!done) {
+                result.Code = "SettingsFailed";
+                SendState(result);
+                return;
+            }
+            result.Ok = true;
+            scheduler.Reconfigure();
+            SendState(result);
+        });
+
+        public void Remove(string json) => Guard("RootsRemove", () => {
+            if (!Parse<IdMessage>(json, "RootsRemove", out var message)) return;
+            if (message?.Id == null || !IdPattern.IsMatch(message.Id)) {
+                Notice("BadRequest");
+                return;
+            }
+            var result = new WatchRequestResult { Op = "remove", Id = message.Id };
+            bool found = false;
+            bool done = update(library => {
+                found = (library.roots?.RemoveAll(r => registry.IdFor(r) == message.Id) ?? 0) > 0;
+            });
+            if (!found) {
+                result.Code = "UnknownRoot";
+                SendState(result);
+                return;
+            }
+            if (!done) {
+                result.Code = "SettingsFailed";
+                SendState(result);
+                return;
+            }
+            result.Ok = true;
+            // what it holds stays in the library, and no file is touched: the folder stops being watched at the next turn
+            scheduler.Reconfigure();
+            SendState(result);
+        });
+
+        public void Rescan(string json) => Guard("RootsRescan", () => {
+            if (!Parse<IdMessage>(json, "RootsRescan", out var message)) return;
+            string id = message?.Id;
+            if (id != null && !IdPattern.IsMatch(id)) {
+                Notice("BadRequest");
+                return;
+            }
+            var outcome = scheduler.RequestScan(id);
+            var result = new WatchRequestResult { Op = "rescan", Id = id, Ok = outcome == ScanRequestOutcome.Queued };
+            if (!result.Ok) result.Code = outcome.ToString();
+            SendState(result);
+        });
+
+        // ---------------------------------------------------------------- what is sent
+
+        public void SendState(WatchRequestResult result) {
+            var status = scheduler.Status();
+            status.Request = result;
+            Send("RootsState", status);
+        }
+
+        void Notice(string code) => Send("RootsNotice", new { code });
+
+        void Send(string message, object data) {
+            try {
+                send(message, LibraryService.Serialize(data));
+            }
+            catch (Exception e) {
+                log($"{message}: could not be sent: {e.Message}");
+            }
+        }
+
+        // a message that cannot be read is turned down with a notice, and says nothing of what was in it
+        bool Parse<T>(string json, string name, out T message) where T : class {
+            message = null;
+            if (json == null || json.Length > MaxMessageChars) {
+                log($"{name}: refused a message of {(json?.Length ?? 0)} characters");
+                Notice(json == null ? "BadRequest" : "TooLarge");
+                return false;
+            }
+            try {
+                message = JsonSerializer.Deserialize<T>(json, LibraryJson.Options);
+                return true;
+            }
+            catch (Exception e) when (e is JsonException or NotSupportedException) {
+                log($"{name}: refused a malformed message: {e.GetType().Name}");
+                Notice("BadRequest");
+                return false;
+            }
+        }
+
+        void Guard(string name, Action work) {
+            try {
+                work();
+            }
+            catch (Exception e) {
+                log($"{name}: {e}");
+                Notice("Unexpected");
+            }
+        }
+
+        sealed class UpsertMessage {
+            public RootMessage Root { get; set; }
+        }
+
+        sealed class IdMessage {
+            public string Id { get; set; }
+        }
+
+        sealed class RootMessage {
+            public string Id { get; set; }
+            public string Path { get; set; }
+            public string Label { get; set; }
+            public bool? Enabled { get; set; }
+            public bool? Recursive { get; set; }
+            public string GameFrom { get; set; }
+            public string FixedGame { get; set; }
+            public int? StableSeconds { get; set; }
+        }
+    }
+}

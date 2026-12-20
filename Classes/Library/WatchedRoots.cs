@@ -43,6 +43,8 @@ namespace RePlays.Library {
         // the folder was already a root that only reads (the folder of files imported by reference): it is the same root now, with
         // its items, and starts to be watched
         public bool Promoted { get; set; }
+        // the folder is not there now, and it is one that was registered before: it is kept (a drive that was pulled)
+        public bool Offline { get; set; }
         public bool Ok => Rejection == RootRejection.None;
     }
 
@@ -74,14 +76,16 @@ namespace RePlays.Library {
         }
 
         // what registering this would do, without doing it
-        public RootValidation Validate(LibraryRootSetting setting) {
-            lock (gate) return Check(setting);
+        public RootValidation Validate(LibraryRootSetting setting, bool keepKnownOffline = false) {
+            lock (gate) return Check(setting, keepKnownOffline);
         }
 
-        // validates, then keeps it in the store (one operation)
-        public RootValidation Register(LibraryRootSetting setting) {
+        // validates, then keeps it in the store (one operation). With keepKnownOffline, a root that is already registered
+        // with this id and this folder is accepted when the folder is not there (a drive that is pulled, a share that is down):
+        // its settings can still be changed, and it is the scan that says it is offline
+        public RootValidation Register(LibraryRootSetting setting, bool keepKnownOffline = false) {
             lock (gate) {
-                var result = Check(setting);
+                var result = Check(setting, keepKnownOffline);
                 if (!result.Ok) return result;
                 var existing = store.FindRoot(result.RootId);
                 var root = existing ?? new LibraryRoot { Id = result.RootId, Kind = RootKind.External, State = RootState.Online };
@@ -104,6 +108,23 @@ namespace RePlays.Library {
             }
         }
 
+        // the id a setting stands for: the one it carries, or else the root already kept for that folder, or the one a new
+        // root of that folder would get. Null when the setting has no usable full path
+        public string IdFor(LibraryRootSetting setting) {
+            if (setting == null) return null;
+            if (!string.IsNullOrEmpty(setting.id)) return setting.id;
+            if (string.IsNullOrWhiteSpace(setting.path) || setting.path.Contains('\0') || !Path.IsPathFullyQualified(setting.path)) return null;
+            string canonical;
+            try {
+                canonical = Path.GetFullPath(setting.path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
+                return null;
+            }
+            var same = store.Roots.FirstOrDefault(r => r.Kind == RootKind.External && !string.IsNullOrEmpty(r.Path) && ImportPaths.SameFolder(r.Path, canonical));
+            return same?.Id ?? NewId(canonical);
+        }
+
         // stops watching. What the root holds stays in the library and is still looked at to say whether it is there
         public bool Unwatch(string rootId) {
             lock (gate) {
@@ -115,7 +136,7 @@ namespace RePlays.Library {
             }
         }
 
-        RootValidation Check(LibraryRootSetting setting) {
+        RootValidation Check(LibraryRootSetting setting, bool keepKnownOffline) {
             if (setting == null) return Fail(RootRejection.Empty, "no folder");
             string raw = setting.path;
             if (string.IsNullOrWhiteSpace(raw)) return Fail(RootRejection.Empty, "no folder");
@@ -148,6 +169,7 @@ namespace RePlays.Library {
             // on the way: no link in any folder, and the folder itself is one that exists
             string canonicalVolume = Path.GetPathRoot(canonical) ?? "";
             string current = canonicalVolume;
+            bool offline = false;
             foreach (string part in canonical.Substring(canonicalVolume.Length).Split([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar], StringSplitOptions.RemoveEmptyEntries)) {
                 current = Path.Combine(current, part);
                 PathEntryKind kind;
@@ -155,11 +177,21 @@ namespace RePlays.Library {
                     kind = s.Inspector.Inspect(current);
                 }
                 catch (Exception e) {
+                    if (IsKnownRoot(setting, canonical, keepKnownOffline)) {
+                        offline = true;
+                        break;
+                    }
                     return Fail(RootRejection.Unreadable, $"could not look at '{current}': {e.Message}", canonical);
                 }
                 bool last = string.Equals(current, canonical, ImportPaths.Comparison);
                 if (kind == PathEntryKind.Link) return Fail(RootRejection.Link, $"'{current}' is a link", canonical);
-                if (kind == PathEntryKind.Missing) return Fail(RootRejection.NotFound, "there is no such folder", canonical);
+                if (kind == PathEntryKind.Missing) {
+                    if (IsKnownRoot(setting, canonical, keepKnownOffline)) {
+                        offline = true;
+                        break;
+                    }
+                    return Fail(RootRejection.NotFound, "there is no such folder", canonical);
+                }
                 if (last && kind != PathEntryKind.Directory) return Fail(RootRejection.NotADirectory, "not a folder", canonical);
             }
 
@@ -192,7 +224,7 @@ namespace RePlays.Library {
             if (target != null) {
                 if (!string.IsNullOrEmpty(target.Path) && !ImportPaths.SameFolder(target.Path, canonical))
                     return Fail(RootRejection.PathChanged, "a folder that is watched cannot be pointed somewhere else: stop watching it and add the new one", canonical);
-                return new RootValidation { CanonicalPath = canonical, RootId = target.Id, Promoted = !target.Watch };
+                return new RootValidation { CanonicalPath = canonical, RootId = target.Id, Promoted = !target.Watch, Offline = offline };
             }
             if (samePath != null) return new RootValidation { CanonicalPath = canonical, RootId = samePath.Id, Promoted = true };
             return new RootValidation { CanonicalPath = canonical, RootId = NewId(canonical) };
@@ -205,6 +237,13 @@ namespace RePlays.Library {
             if (setting.stableSeconds < MinStableSeconds || setting.stableSeconds > MaxStableSeconds) return $"stableSeconds is between {MinStableSeconds} and {MaxStableSeconds}";
             if (setting.label != null && setting.label.Length > MaxLabelLength) return "the label is too long";
             return null;
+        }
+
+        // the same id, the same folder as what is registered: a folder that cannot be seen now is not a reason to forget it
+        bool IsKnownRoot(LibraryRootSetting setting, string canonical, bool keepKnownOffline) {
+            if (!keepKnownOffline || string.IsNullOrEmpty(setting.id)) return false;
+            var known = store.FindRoot(setting.id);
+            return known != null && known.Kind == RootKind.External && !string.IsNullOrEmpty(known.Path) && ImportPaths.SameFolder(known.Path, canonical);
         }
 
         List<string> LibraryFolders() {

@@ -224,6 +224,13 @@ namespace RePlays.Services {
             if (oldSettings.captureSettings.encoder != Settings.captureSettings.encoder) {
                 ((LibObsRecorder)RecordingService.ActiveRecorder).GetAvailableRateControls();
             }
+            // the folders watched by the library and the interval may have changed
+            try {
+                Functions.ReloadLibraryWatch();
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Could not reload the watched folders: " + e.Message);
+            }
             // the shortcuts may have changed, and what the profile of the running game says with them
             try {
                 HotkeyRegistry.Reload();

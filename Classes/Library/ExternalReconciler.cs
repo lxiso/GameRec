@@ -14,15 +14,29 @@ namespace RePlays.Library {
     public sealed class DiskRootProbe : IRootProbe {
         public static readonly DiskRootProbe Instance = new();
         public TimeSpan Timeout { get; set; } = TimeSpan.FromSeconds(3);
+        // what asks the disk: a test hands in one that hangs
+        public Func<string, bool> Exists { get; set; } = Directory.Exists;
+
+        // the asks that did not answer yet, by folder: a share that hangs holds one thread of the pool, not one more at every look
+        readonly Dictionary<string, Task<bool>> hanging = new(StringComparer.Ordinal);
 
         public bool IsAvailable(string path) {
             if (string.IsNullOrWhiteSpace(path)) return false;
-            // the call itself cannot be cancelled: when it hangs, it is left to finish on its own and the folder counts as not there
-            var task = Task.Run(() => Directory.Exists(path));
+            Task<bool> task;
+            lock (hanging) {
+                // the call itself cannot be cancelled: when it hangs, it is left to finish on its own and the folder counts as not there
+                if (hanging.TryGetValue(path, out task) && !task.IsCompleted) return false;
+                var exists = Exists;
+                task = Task.Run(() => exists(path));
+                hanging[path] = task;
+            }
             try {
-                return task.Wait(Timeout) && task.Result;
+                bool answered = task.Wait(Timeout);
+                if (answered) lock (hanging) if (hanging.TryGetValue(path, out var current) && current == task) hanging.Remove(path);
+                return answered && task.Result;
             }
             catch (AggregateException) {
+                lock (hanging) hanging.Remove(path);
                 return false;
             }
         }

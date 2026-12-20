@@ -73,6 +73,13 @@ namespace RePlays.Library {
 
         public void Forget(string path) => entries.Remove(path);
 
+        // everything that was waiting in one folder (it stopped being watched, or it went away)
+        public int ForgetRoot(string rootId) {
+            var paths = entries.Where(e => e.Value.Candidate.RootId == rootId).Select(e => e.Key).ToList();
+            foreach (string path in paths) entries.Remove(path);
+            return paths.Count;
+        }
+
         static void Restart(Entry entry, long size, DateTime mtimeUtc, DateTime now) {
             entry.Size = size;
             entry.MtimeUtc = mtimeUtc;

@@ -12,13 +12,14 @@ namespace RePlays.Library {
         // spike S4 (WebView2 AdditionalObjects / WebKitGTK text/uri-list): not verified, and nothing in the host receives a drop
         public const bool DragPathsVerified = false;
 
-        public static object Describe(bool picker) => new {
+        // watcher: the monitoring of folders is running (a scheduler that started and has not failed), see WatchService.IsFunctional
+        public static object Describe(bool picker, bool watcher = false) => new {
             picker,
             // a typed path or folder works wherever the host runs: it is the way in where there is no dialog
             pathField = true,
             dragPaths = DragPathsVerified,
-            // the monitoring of folders is E3.6
-            watcher = false,
+            // said by the host only when the scheduler of the watched folders is running
+            watcher,
         };
     }
 

@@ -310,6 +310,25 @@ namespace RePlays.Utils {
                         GetImportCoordinator().Cancel();
                     }
                     break;
+                case "RootsList": {
+                        await Task.Run(() => GetWatchService().Coordinator.List());
+                    }
+                    break;
+                case "RootsUpsert": {
+                        await Task.Run(() => GetWatchService().Coordinator.Upsert(webMessage.data));
+                        // the settings page holds a copy of the settings: it gets the one that has the folder in it
+                        SendMessage(GetUserSettings());
+                    }
+                    break;
+                case "RootsRemove": {
+                        await Task.Run(() => GetWatchService().Coordinator.Remove(webMessage.data));
+                        SendMessage(GetUserSettings());
+                    }
+                    break;
+                case "RootsRescan": {
+                        await Task.Run(() => GetWatchService().Coordinator.Rescan(webMessage.data));
+                    }
+                    break;
                 case "GetCapabilities": {
                         // what this machine and this scope (global or a game) can offer, for the settings page
                         string scope = null;

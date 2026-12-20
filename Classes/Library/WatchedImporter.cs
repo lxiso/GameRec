@@ -101,6 +101,16 @@ namespace RePlays.Library {
             return taken;
         }
 
+        // a folder that stopped being watched, or that is not there: what waited for it is dropped (a later scan offers it
+        // again), and no file of it is looked at, which on a share that does not answer would hold the caller
+        public int Forget(string rootId) {
+            lock (gate) {
+                int dropped = stabilizer.ForgetRoot(rootId);
+                dropped += ready.RemoveAll(p => p.Candidate.RootId == rootId);
+                return dropped;
+            }
+        }
+
         // the second readings that are due: what is stable goes to the queue, what is gone is dropped
         public List<WatchStepResult> Poll() {
             var results = new List<WatchStepResult>();

@@ -126,6 +126,8 @@ namespace RePlays {
             SettingsService.UpdateGpuManufacturer();
             SettingsService.SaveSettings();
             StorageService.ManageStorage();
+            // the folders outside the library: scanned in the background, one thing at a time, and not while recording
+            StartLibraryWatch();
             KeybindService.Start();
             PurgeTempVideos();
             PurgeStaging();
