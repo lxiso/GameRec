@@ -23,6 +23,7 @@ namespace RePlays.Library {
         // the files the library keeps outside the recordings folder (references): how the interface is told where to fetch
         // them, and the pictures made for them. Without them an external media is listed with no address and no picture
         public ExternalMediaLinks ExternalLinks { get; set; }
+        public IExternalFileInspector ExternalInspector { get; set; }
         public IExternalThumbnailMaker ExternalThumbnails { get; set; }
         public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.Local;
     }
@@ -167,6 +168,16 @@ namespace RePlays.Library {
 
         public JsonJournalStore Store => store;
 
+        ExternalMediaResolver externalResolver;
+
+        // the checks of a reference before it is read or its file is named to the interface (the same ones the server makes)
+        public ExternalMediaResolver ExternalResolver => externalResolver ??= new ExternalMediaResolver(store, () => null, services.ExternalInspector);
+
+        // the file address of a reference, or null. The address of the server needs none, and the listing does not ask the disk about
+        // a file it only names by id; a file address (an opt-in) is given only for a file that was checked whole
+        public string VerifiedFileAddress(string mediaId, bool isRePlaysWebView) =>
+            services.ExternalLinks != null && services.ExternalLinks.WantsFileUri(isRePlaysWebView) ? ExternalResolver.ResolveVideo(mediaId) : null;
+
         // the probes and the pictures, made one at a time behind the listing (see ProbeQueue). Listing does not wait for them
         public ProbeQueue Probes { get; }
 
@@ -296,7 +307,7 @@ namespace RePlays.Library {
         void AddExternal(ListedMedia media, VideoList videoList, List<string> visible, bool isRePlaysWebView) {
             var root = store.FindRoot(media.RootId);
             if (root == null || string.IsNullOrEmpty(root.Path) || media.Kind == MediaKind.Screenshot) return;
-            string full = Path.Combine(root.Path, media.Rel.Replace('/', Path.DirectorySeparatorChar));
+            string verified = VerifiedFileAddress(media.Id, isRePlaysWebView);
             string thumb = services.ExternalThumbnails?.Find(media.Id);
             if (thumb == null && services.ExternalThumbnails != null) visible.Add(media.Id);
             var video = new Video {
@@ -313,7 +324,7 @@ namespace RePlays.Library {
                 tags = media.Tags,
                 imported = true,
                 external = true,
-                mediaUrl = services.ExternalLinks?.MediaUrl(media.Id, media.FileName, full, isRePlaysWebView),
+                mediaUrl = services.ExternalLinks?.MediaUrl(media.Id, media.FileName, verified, isRePlaysWebView),
                 thumbUrl = thumb == null ? null : services.ExternalLinks?.ThumbnailUrl(media.Id),
             };
             // a reference weighs nothing on the disk of the library: it is shown with its size but not counted in the sizes of the lists
@@ -340,9 +351,12 @@ namespace RePlays.Library {
             if (services.ExternalThumbnails == null || string.IsNullOrEmpty(root.Path)) return ProbeJobResult.Failed;
             if (record.State == ItemState.Missing) return ProbeJobResult.Missing;
             if (root.State == RootState.Offline) return ProbeJobResult.Skipped;
-            string full = Path.Combine(root.Path, record.Rel.Replace('/', Path.DirectorySeparatorChar));
             if (services.ExternalThumbnails.Find(record.Id) != null) return ProbeJobResult.Done;
-            if (!File.Exists(full)) return ProbeJobResult.Missing;
+            // the checks the server makes before it opens the file: the index may be damaged, and something on the way may have
+            // become a link since the import. A process is never given a path that was not checked
+            var resolution = ExternalResolver.Resolve(record, root, out string full);
+            if (resolution == ExternalResolution.Gone) return ProbeJobResult.Missing;
+            if (resolution != ExternalResolution.Ok) return ProbeJobResult.Failed;
             if (record.DurationSec is not > 0) return ProbeJobResult.Failed;
             cancel.ThrowIfCancellationRequested();
             return services.ExternalThumbnails.Make(full, record.DurationSec.Value, record.Id, cancel) != null ? ProbeJobResult.Done : ProbeJobResult.Failed;

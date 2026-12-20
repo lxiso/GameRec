@@ -15,13 +15,31 @@ namespace RePlays.Library {
         public static bool IsValid(string id) => id != null && Shape.IsMatch(id);
     }
 
+    // what the resolver asks of the disk about one step of a path (a seam, so that a link or a slow volume can be put in a test)
+    public interface IExternalFileInspector {
+        // exists: the entry is there; link: it is a link of any kind (where it leads is not known)
+        void Inspect(string path, bool directory, out bool exists, out bool link);
+    }
+
+    sealed class DiskInspector : IExternalFileInspector {
+        public void Inspect(string path, bool directory, out bool exists, out bool link) {
+            FileSystemInfo info = directory ? new DirectoryInfo(path) : new FileInfo(path);
+            exists = info.Exists;
+            link = exists && ExternalMediaResolver.IsLink(info);
+        }
+    }
+
+    public enum ExternalResolution { Ok, Rejected, Gone }
+
     public sealed class ExternalMediaResolver {
         readonly JsonJournalStore store;
         readonly Func<string> thumbsFolder;
+        readonly IExternalFileInspector inspector;
 
-        public ExternalMediaResolver(JsonJournalStore store, Func<string> thumbsFolder) {
+        public ExternalMediaResolver(JsonJournalStore store, Func<string> thumbsFolder, IExternalFileInspector inspector = null) {
             this.store = store;
             this.thumbsFolder = thumbsFolder;
+            this.inspector = inspector ?? new DiskInspector();
         }
 
         // the file of the media, or null: not an id of ours, not a media, not in a folder the library reads, an extension that
@@ -33,33 +51,58 @@ namespace RePlays.Library {
             var record = store.Find(mediaId);
             if (record == null || record.State == ItemState.Missing) return null;
             var root = store.FindRoot(record.RootId);
-            if (root == null || root.Kind != RootKind.External || root.State == RootState.Offline || string.IsNullOrEmpty(root.Path)) return null;
-            if (!MediaKinds.VideoExtensions.Contains(Path.GetExtension(record.Rel).ToLowerInvariant())) return null;
+            if (root == null || root.Kind != RootKind.External || root.State == RootState.Offline) return null;
+            return Resolve(record, root, out string full) == ExternalResolution.Ok ? full : null;
+        }
 
-            string[] parts = record.Rel.Split('/');
-            foreach (string part in parts) {
-                if (MediaPathGuard.ValidateComponent(part, OperatingSystem.IsWindows(), out _) != PathRejection.None) return null;
-            }
-            string rootFull;
-            string full;
-            try {
-                rootFull = Path.GetFullPath(root.Path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-                full = Path.GetFullPath(Path.Combine(rootFull, string.Join(Path.DirectorySeparatorChar, parts)));
-            }
-            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
-                return null;
-            }
-            if (!ImportPaths.IsUnder(full, rootFull)) return null;
+        // the same checks for a record and a root the caller already has (the worker of the pictures). Gone: the path is sound
+        // and the file is not there; Rejected: the path, or something on the way, is not to be followed
+        public ExternalResolution Resolve(MediaRecord record, LibraryRoot root, out string full) {
+            full = null;
+            if (!TryPlan(record, root, out string rootFull, out string[] parts, out string candidate)) return ExternalResolution.Rejected;
 
             // nothing below the root may be a link: where it leads is not known (the root itself is the user's choice)
             string current = rootFull;
             for (int i = 0; i < parts.Length; i++) {
                 current = Path.Combine(current, parts[i]);
                 bool last = i == parts.Length - 1;
-                FileSystemInfo info = last ? new FileInfo(current) : new DirectoryInfo(current);
-                if (!info.Exists || IsLink(info)) return null;
+                bool exists;
+                bool link;
+                try {
+                    inspector.Inspect(current, !last, out exists, out link);
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    return ExternalResolution.Rejected;
+                }
+                if (link) return ExternalResolution.Rejected;
+                if (!exists) return ExternalResolution.Gone;
             }
-            return full;
+            full = candidate;
+            return ExternalResolution.Ok;
+        }
+
+        // what can be said of the path without asking the disk anything: the shape of the record, the extension, the names and
+        // that the result is under the root
+        public bool IsPlausible(MediaRecord record, LibraryRoot root) => TryPlan(record, root, out _, out _, out _);
+
+        static bool TryPlan(MediaRecord record, LibraryRoot root, out string rootFull, out string[] parts, out string full) {
+            rootFull = null;
+            parts = null;
+            full = null;
+            if (record == null || root == null || root.Kind != RootKind.External || string.IsNullOrEmpty(root.Path) || string.IsNullOrEmpty(record.Rel)) return false;
+            if (!MediaKinds.VideoExtensions.Contains(Path.GetExtension(record.Rel).ToLowerInvariant())) return false;
+            parts = record.Rel.Split('/');
+            foreach (string part in parts) {
+                if (MediaPathGuard.ValidateComponent(part, OperatingSystem.IsWindows(), out _) != PathRejection.None) return false;
+            }
+            try {
+                rootFull = Path.GetFullPath(root.Path).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                full = Path.GetFullPath(Path.Combine(rootFull, string.Join(Path.DirectorySeparatorChar, parts)));
+            }
+            catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
+                return false;
+            }
+            return ImportPaths.IsUnder(full, rootFull);
         }
 
         // the small picture of the media, in the folder of the application (never next to the file), or null
@@ -75,7 +118,7 @@ namespace RePlays.Library {
             return file.Exists && !IsLink(file) ? file.FullName : null;
         }
 
-        static bool IsLink(FileSystemInfo info) {
+        internal static bool IsLink(FileSystemInfo info) {
             try {
                 return info.LinkTarget != null || (info.Attributes & FileAttributes.ReparsePoint) != 0;
             }
@@ -107,11 +150,16 @@ namespace RePlays.Library {
             this.fileUriAllowed = fileUriAllowed ?? (() => false);
         }
 
-        // the file name is only there for the type the browser guesses from it; the server looks the media up by id
-        public string MediaUrl(string mediaId, string fileName, string fullPath, bool isRePlaysWebView) {
-            if (isRePlaysWebView && fullPath != null && fileUriAllowed()) {
+        // whether a file address may be given at all: when it may, the caller must check the file completely first
+        // (ExternalMediaResolver) and pass the path that was found; otherwise no path is needed and the disk is not asked
+        public bool WantsFileUri(bool isRePlaysWebView) => isRePlaysWebView && fileUriAllowed();
+
+        // the file name is only there for the type the browser guesses from it; the server looks the media up by id.
+        // verifiedPath: a file the resolver found whole, never a path put together from the index
+        public string MediaUrl(string mediaId, string fileName, string verifiedPath, bool isRePlaysWebView) {
+            if (verifiedPath != null && WantsFileUri(isRePlaysWebView)) {
                 try {
-                    return new Uri(fullPath).AbsoluteUri;
+                    return new Uri(verifiedPath).AbsoluteUri;
                 }
                 catch (UriFormatException) {
                     // the server is the way back

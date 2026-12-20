@@ -133,6 +133,16 @@ namespace RePlays.Tests {
             Assert.Null(rig.Resolver().ResolveVideo("bad1"));
         }
 
+        [Fact]
+        public void A_reference_without_a_relative_path_is_not_served() {
+            using var rig = new ReferenceRig();
+            var record = rig.Reference("a.mp4");
+            record.Rel = null;
+            rig.Env.Store.Apply(JournalOp.Upsert(record));
+
+            Assert.Null(rig.Resolver().ResolveVideo(record.Id));
+        }
+
         [RequiresJunctionFact]
         public void A_folder_that_became_a_link_on_the_way_to_the_file_is_refused() {
             using var rig = new ReferenceRig();

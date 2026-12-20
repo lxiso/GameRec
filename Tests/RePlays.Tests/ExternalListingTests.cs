@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
+using System.Threading.Tasks;
 using Xunit;
 
 namespace RePlays.Tests {
@@ -76,7 +77,103 @@ namespace RePlays.Tests {
         public void Dispose() => H.Dispose();
     }
 
+    sealed class RefusingExternalInspector : IExternalFileInspector {
+        readonly string refused;
+        public RefusingExternalInspector(string refused) => this.refused = refused;
+        public void Inspect(string path, bool directory, out bool exists, out bool link) {
+            exists = directory ? Directory.Exists(path) : File.Exists(path);
+            link = string.Equals(path, refused, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+        }
+    }
+
+    sealed class WaitingExternalInspector : IExternalFileInspector {
+        readonly string delayed;
+        public ManualResetEventSlim Entered { get; } = new();
+        public ManualResetEventSlim Release { get; } = new();
+        public WaitingExternalInspector(string delayed) => this.delayed = delayed;
+        public void Inspect(string path, bool directory, out bool exists, out bool link) {
+            if (string.Equals(path, delayed, OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal)) {
+                Entered.Set();
+                Release.Wait(TimeSpan.FromSeconds(20));
+            }
+            exists = directory ? Directory.Exists(path) : File.Exists(path);
+            link = false;
+        }
+    }
+
     public class ImportedListingTests {
+        [Fact]
+        public void A_slow_external_volume_does_not_hold_up_the_list_or_the_query_in_server_mode() {
+            using var x = new ImportedHarness();
+            string source = x.Put("a.mp4", 500);
+            var reference = x.Bring(ImportMode.Reference, source);
+            var inspector = new WaitingExternalInspector(source);
+            x.H.Services.ExternalInspector = inspector;
+            try {
+                var first = Task.Run(() => x.H.Facade.Build("All Games", "Latest", false));
+                Assert.True(first.Wait(TimeSpan.FromSeconds(5)), "the list waited for the external volume");
+                Assert.StartsWith("http://srv/media/TOK/", Assert.Single(first.Result.clips, v => v.id == reference.Id).mediaUrl);
+                Assert.True(inspector.Entered.Wait(TimeSpan.FromSeconds(5)), "the background worker did not start");
+                var query = Task.Run(() => x.Library.Query(new LibraryQuery { Kinds = ["Import"] }, false));
+                Assert.True(query.Wait(TimeSpan.FromSeconds(5)), "the query waited for the external volume");
+                Assert.StartsWith("http://srv/media/TOK/", Assert.Single(query.Result.Items, i => i.Id == reference.Id).MediaUrl);
+            }
+            finally {
+                inspector.Release.Set();
+            }
+            Assert.True(x.H.Facade.Probes.WaitUntilIdle(TimeSpan.FromSeconds(20)));
+        }
+
+        [Fact]
+        public void File_uri_opt_in_uses_a_reference_only_after_it_is_verified() {
+            using var x = new ImportedHarness();
+            string source = x.Put("a b.mp4", 500);
+            var reference = x.Bring(ImportMode.Reference, source);
+            x.H.Services.ExternalLinks = new ExternalMediaLinks(() => "http://srv/media/TOK", () => true);
+
+            var list = x.H.Facade.Build("All Games", "Latest", true);
+            Assert.Equal(new Uri(source).AbsoluteUri, Assert.Single(list.clips, v => v.id == reference.Id).mediaUrl);
+            var page = x.Library.Query(new LibraryQuery { Kinds = ["Import"] }, true);
+            Assert.Equal(new Uri(source).AbsoluteUri, Assert.Single(page.Items, i => i.Id == reference.Id).MediaUrl);
+            Assert.True(x.H.Facade.Probes.WaitUntilIdle(TimeSpan.FromSeconds(20)));
+        }
+
+        [Fact]
+        public void A_reference_that_became_a_link_is_never_given_to_ffmpeg_or_as_a_file_uri() {
+            using var x = new ImportedHarness();
+            string source = x.Put("a.mp4", 500);
+            var reference = x.Bring(ImportMode.Reference, source);
+            x.H.Services.ExternalInspector = new RefusingExternalInspector(source);
+            x.H.Services.ExternalLinks = new ExternalMediaLinks(() => "http://srv/media/TOK", () => true);
+
+            var list = x.H.Facade.Build("All Games", "Latest", true);
+            var shown = Assert.Single(list.clips, v => v.id == reference.Id);
+            Assert.StartsWith("http://srv/media/TOK/", shown.mediaUrl);
+            Assert.True(x.H.Facade.Probes.WaitUntilIdle(TimeSpan.FromSeconds(20)));
+            Assert.Equal(0, x.Runner.Count);
+
+            var page = x.Library.Query(new LibraryQuery { Kinds = ["Import"] }, true);
+            Assert.StartsWith("http://srv/media/TOK/", Assert.Single(page.Items, i => i.Id == reference.Id).MediaUrl);
+        }
+
+        [Fact]
+        public void A_reference_with_a_path_outside_its_root_is_never_given_to_ffmpeg_or_as_a_file_uri() {
+            using var x = new ImportedHarness();
+            var reference = x.Bring(ImportMode.Reference, x.Put("a.mp4", 500));
+            x.H.Services.ExternalLinks = new ExternalMediaLinks(() => "http://srv/media/TOK", () => true);
+            reference.Rel = "../outside.mp4";
+            x.H.Facade.Store.Apply(JournalOp.Upsert(reference));
+
+            var list = x.H.Facade.Build("All Games", "Latest", true);
+            var shown = Assert.Single(list.clips, v => v.id == reference.Id);
+            Assert.StartsWith("http://srv/media/TOK/", shown.mediaUrl);
+            Assert.True(x.H.Facade.Probes.WaitUntilIdle(TimeSpan.FromSeconds(20)));
+            Assert.Equal(0, x.Runner.Count);
+
+            var page = x.Library.Query(new LibraryQuery { Kinds = ["Import"] }, true);
+            Assert.StartsWith("http://srv/media/TOK/", Assert.Single(page.Items, i => i.Id == reference.Id).MediaUrl);
+        }
+
         [Fact]
         public void A_reference_and_a_copy_are_in_the_lists_the_cards_are_made_from() {
             using var x = new ImportedHarness();

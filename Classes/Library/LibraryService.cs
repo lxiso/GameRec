@@ -73,12 +73,12 @@ namespace RePlays.Library {
             var record = facade.Store.Find(item.Id);
             if (record == null) return;
             var root = facade.Store.FindRoot(record.RootId);
-            string baseFolder = root != null && root.Kind == RootKind.External && root.Path != null ? root.Path : rootFull;
-            string full = Path.Combine(baseFolder, record.Rel.Replace('/', Path.DirectorySeparatorChar));
+            if (string.IsNullOrEmpty(record.Rel)) return;
+            string full = Path.Combine(rootFull, record.Rel.Replace('/', Path.DirectorySeparatorChar));
             // a file of an external root is not served by the recordings folder: it is fetched by its id (see ExternalMediaFileProvider),
             // from the address the host makes, and its picture is the application's own. The sidecar is not read: there is none
             if (root != null && root.Kind == RootKind.External) {
-                item.MediaUrl = services.ExternalLinks?.MediaUrl(record.Id, item.FileName, full, isRePlaysWebView);
+                item.MediaUrl = services.ExternalLinks?.MediaUrl(record.Id, item.FileName, facade.VerifiedFileAddress(record.Id, isRePlaysWebView), isRePlaysWebView);
                 if (services.ExternalThumbnails != null) {
                     if (services.ExternalThumbnails.Find(record.Id) != null) item.ThumbUrl = services.ExternalLinks?.ThumbnailUrl(record.Id);
                     else if (record.State == ItemState.Ok) withoutPicture.Add(record.Id);
@@ -105,7 +105,8 @@ namespace RePlays.Library {
             var record = facade.Store.Find(mediaId);
             if (record == null) return null;
             var root = facade.Store.FindRoot(record.RootId);
-            if (root != null && root.Kind == RootKind.External) return new ExternalMediaResolver(facade.Store, () => null).ResolveVideo(mediaId);
+            if (root != null && root.Kind == RootKind.External) return facade.ExternalResolver.ResolveVideo(mediaId);
+            if (string.IsNullOrEmpty(record.Rel)) return null;
             string full = Path.GetFullPath(Path.Combine(RootFull, record.Rel.Replace('/', Path.DirectorySeparatorChar)));
             return ImportPaths.IsUnder(full, RootFull) && File.Exists(full) ? full : null;
         }
