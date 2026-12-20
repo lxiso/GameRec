@@ -431,6 +431,7 @@ namespace RePlays.Utils {
                     LibraryChanged = () => GetLibraryService().Changed(),
                     Send = (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
                     Log = line => Logger.WriteLine(line),
+                    PickFolder = NativeImportPicker.FolderAvailable ? NativeImportPicker.PickFolder : null,
                 });
             }
         }

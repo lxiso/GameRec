@@ -291,6 +291,54 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void The_folder_dialog_only_answers_a_path_and_registers_and_writes_nothing() {
+            string picked = null;
+            using var h = new HostEnv(o => o.PickFolder = () => picked);
+            picked = h.Obs;
+            h.Service.Coordinator.PickFolder();
+            Assert.Equal(picked, Last(h, "RootsPicked").GetProperty("path").GetString());
+            Assert.Empty(h.Settings.roots);
+            Assert.True(h.Service.Coordinator.FolderPickerAvailable);
+        }
+
+        [Theory]
+        [InlineData(null, "PickCancelled")]
+        [InlineData("", "PickCancelled")]
+        [InlineData("   ", "PickCancelled")]
+        public void A_closed_folder_dialog_is_a_cancel_not_an_error(string chosen, string code) {
+            using var h = new HostEnv(o => o.PickFolder = () => chosen);
+            h.Service.Coordinator.PickFolder();
+            Assert.Equal(code, Notice(h));
+            Assert.Empty(h.Messages("RootsPicked"));
+        }
+
+        [Fact]
+        public void A_folder_dialog_that_throws_or_returns_a_huge_path_or_is_missing_is_told_without_throwing() {
+            using (var h = new HostEnv(o => o.PickFolder = () => throw new InvalidOperationException("no window"))) {
+                h.Service.Coordinator.PickFolder();
+                Assert.Equal("PickFailed", Notice(h));
+            }
+            using (var h = new HostEnv(o => o.PickFolder = () => new string('a', WatchCoordinator.MaxPathChars + 1))) {
+                h.Service.Coordinator.PickFolder();
+                Assert.Equal("PathTooLong", Notice(h));
+                Assert.Empty(h.Messages("RootsPicked"));
+            }
+            using (var h = new HostEnv()) {
+                Assert.False(h.Service.Coordinator.FolderPickerAvailable);
+                h.Service.Coordinator.PickFolder();
+                Assert.Equal("PickerUnavailable", Notice(h));
+            }
+        }
+
+        [Fact]
+        public void The_capabilities_say_whether_a_folder_dialog_exists() {
+            var on = JsonSerializer.SerializeToElement(ImportCapabilities.Describe(true, true, true), LibraryJson.Options);
+            Assert.True(on.GetProperty("folderPicker").GetBoolean());
+            var off = JsonSerializer.SerializeToElement(ImportCapabilities.Describe(true), LibraryJson.Options);
+            Assert.False(off.GetProperty("folderPicker").GetBoolean());
+        }
+
+        [Fact]
         public void The_default_description_still_says_no_watcher() {
             var json = JsonSerializer.SerializeToElement(ImportCapabilities.Describe(true), LibraryJson.Options);
             Assert.False(json.GetProperty("watcher").GetBoolean());

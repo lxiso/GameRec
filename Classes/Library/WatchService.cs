@@ -20,6 +20,8 @@ namespace RePlays.Library {
         public Action LibraryChanged { get; set; }
         public Action<string, string> Send { get; set; } = (_, _) => { };
         public Action<string> Log { get; set; } = _ => { };
+        // the dialog that chooses a folder (null where there is none)
+        public Func<string> PickFolder { get; set; }
         public Func<DateTime> Clock { get; set; } = () => DateTime.UtcNow;
         public IRootProbe Probe { get; set; } = DiskRootProbe.Instance;
         public IImportFiles Files { get; set; } = DiskImportFiles.Instance;
@@ -73,7 +75,7 @@ namespace RePlays.Library {
                 OnChanged = Changed,
                 Timings = o.Timings,
             });
-            Coordinator = new WatchCoordinator(Scheduler, Registry, o.ReadSettings, o.UpdateSettings, o.Send, o.Log);
+            Coordinator = new WatchCoordinator(Scheduler, Registry, o.ReadSettings, o.UpdateSettings, o.Send, o.Log, o.PickFolder);
         }
 
         // true only while the scheduler is running: this is what the interface is told about the monitoring

@@ -22,19 +22,51 @@ namespace RePlays.Library {
         readonly Func<Action<LibrarySettings>, bool> update;
         readonly Action<string, string> send;
         readonly Action<string> log;
+        // the dialog that chooses a folder, null where there is none (Linux, until spike S5)
+        readonly Func<string> pickFolder;
 
-        public WatchCoordinator(WatchScheduler scheduler, RootRegistry registry, Func<LibrarySettings> read, Func<Action<LibrarySettings>, bool> update, Action<string, string> send, Action<string> log = null) {
+        public WatchCoordinator(WatchScheduler scheduler, RootRegistry registry, Func<LibrarySettings> read, Func<Action<LibrarySettings>, bool> update, Action<string, string> send, Action<string> log = null, Func<string> pickFolder = null) {
             this.scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
             this.registry = registry ?? throw new ArgumentNullException(nameof(registry));
             this.read = read ?? throw new ArgumentNullException(nameof(read));
             this.update = update ?? throw new ArgumentNullException(nameof(update));
             this.send = send ?? throw new ArgumentNullException(nameof(send));
             this.log = log ?? (_ => { });
+            this.pickFolder = pickFolder;
         }
+
+        public bool FolderPickerAvailable => pickFolder != null;
 
         // ---------------------------------------------------------------- messages from the interface
 
         public void List() => Guard("RootsList", () => SendState(null));
+
+        // the dialog is shown on the thread of the caller (a dialog needs the interface thread). The answer is only a path for the
+        // interface to put in its field: nothing is registered or written here, RootsUpsert checks the folder like any other
+        public void PickFolder() => Guard("RootsPick", () => {
+            if (pickFolder == null) {
+                Notice("PickerUnavailable");
+                return;
+            }
+            string chosen;
+            try {
+                chosen = pickFolder();
+            }
+            catch (Exception e) {
+                log($"RootsPick: the dialog failed: {e.Message}");
+                Notice("PickFailed");
+                return;
+            }
+            if (string.IsNullOrWhiteSpace(chosen)) {
+                Notice("PickCancelled");
+                return;
+            }
+            if (chosen.Length > MaxPathChars) {
+                Notice("PathTooLong");
+                return;
+            }
+            Send("RootsPicked", new { path = chosen });
+        });
 
         public void Upsert(string json) => Guard("RootsUpsert", () => {
             if (!Parse<UpsertMessage>(json, "RootsUpsert", out var message)) return;

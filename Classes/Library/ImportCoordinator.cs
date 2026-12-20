@@ -13,8 +13,10 @@ namespace RePlays.Library {
         public const bool DragPathsVerified = false;
 
         // watcher: the monitoring of folders is running (a scheduler that started and has not failed), see WatchService.IsFunctional
-        public static object Describe(bool picker, bool watcher = false) => new {
+        public static object Describe(bool picker, bool watcher = false, bool folderPicker = false) => new {
             picker,
+            // a dialog that chooses a folder to watch (Windows); elsewhere the folder is typed
+            folderPicker,
             // a typed path or folder works wherever the host runs: it is the way in where there is no dialog
             pathField = true,
             dragPaths = DragPathsVerified,

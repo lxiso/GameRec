@@ -314,6 +314,11 @@ namespace RePlays.Utils {
                         await Task.Run(() => GetWatchService().Coordinator.List());
                     }
                     break;
+                case "RootsPick": {
+                        // the dialog opens here, on the interface thread, like ImportPick; the answer is only a path for the field
+                        GetWatchService().Coordinator.PickFolder();
+                    }
+                    break;
                 case "RootsUpsert": {
                         await Task.Run(() => GetWatchService().Coordinator.Upsert(webMessage.data));
                         // the settings page holds a copy of the settings: it gets the one that has the folder in it

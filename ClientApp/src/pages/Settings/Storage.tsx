@@ -5,6 +5,7 @@ import DirectoryBrowser from '../../components/DirectoryBrowser';
 import { postMessage } from '../../helpers/messenger';
 import React, {KeyboardEvent, ChangeEvent} from 'react';
 import StoragePanel from '../../components/StoragePanel';
+import RootsPanel from '../../components/RootsPanel';
 
 interface Props {
   updateSettings: () => void;
@@ -192,6 +193,7 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
         />
         <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageIncludeAutoClips')}</span>
       </label>
+      <RootsPanel />
       <StoragePanel />
     </div>
   );

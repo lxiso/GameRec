@@ -77,6 +77,8 @@ export interface LibraryCapabilities {
   pathField: boolean;
   dragPaths: boolean;
   watcher: boolean;
+  // a dialog that chooses a folder to watch (Windows); elsewhere the folder is typed
+  folderPicker?: boolean;
 }
 
 // the reserved name the host gives to a video of no game; the interface shows it translated and edits it as empty

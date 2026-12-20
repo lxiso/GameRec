@@ -7,6 +7,17 @@ namespace RePlays.Utils {
     public static class NativeImportPicker {
 #if WINDOWS
         public const bool Available = true;
+        public const bool FolderAvailable = true;
+
+        // one folder, for the watched folders. Nothing is created: the folder has to exist
+        public static string PickFolder() {
+            using var dialog = new System.Windows.Forms.FolderBrowserDialog {
+                ShowNewFolderButton = false,
+                UseDescriptionForTitle = true,
+                Description = "Folder to watch for new videos",
+            };
+            return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.SelectedPath : null;
+        }
 
         public static List<string> Pick() {
             using var dialog = new System.Windows.Forms.OpenFileDialog {
@@ -21,6 +32,9 @@ namespace RePlays.Utils {
         }
 #else
         public const bool Available = false;
+        public const bool FolderAvailable = false;
+
+        public static string PickFolder() => null;
 
         public static List<string> Pick() => new List<string>();
 #endif
