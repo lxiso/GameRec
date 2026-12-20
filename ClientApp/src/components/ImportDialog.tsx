@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { formatBytes } from '../helpers/utils';
 import { useCapabilities } from '../helpers/capabilities';
@@ -10,6 +10,8 @@ import {
   importableCount,
   pathsFromUriList,
   retryPaths,
+  retryable,
+  rowsOfReport,
   toEditRows,
   toLocalInput,
   useLibraryImport,
@@ -35,6 +37,8 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
   const [rows, setRows] = useState<EditRow[]>([]);
   const [mode, setMode] = useState<ImportMode>('reference');
   const [bulkGame, setBulkGame] = useState('');
+  // the rows of the last commit: the items of its report follow their order, also after a retry that sent only some
+  const sentRows = useRef<EditRow[]>([]);
 
   // a new plan: its rows are what the user edits, in the mode the settings prefer
   useEffect(() => {
@@ -47,7 +51,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imp.plan?.planId]);
 
-  const patch = (path: string, change: Partial<EditRow>) => setRows((current) => current.map((r) => (r.path === path ? { ...r, ...change } : r)));
+  const patch = (rowId: string, change: Partial<EditRow>) => setRows((current) => current.map((r) => (r.rowId === rowId ? { ...r, ...change } : r)));
   const count = useMemo(() => importableCount(rows), [rows]);
   const running = imp.phase === 'running';
   const previewing = imp.phase === 'previewing';
@@ -66,9 +70,10 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
     imp.preview(paths, subfolders);
   }
 
-  function importNow(withMode: ImportMode, only?: Set<string>) {
+  function importNow(withMode: ImportMode, only?: EditRow[]) {
     if (!imp.plan) return;
-    const chosen = only ? rows.filter((r) => only.has(r.path)).map((r) => (r.status === 'ready' ? { ...r, include: true } : r)) : rows;
+    const chosen = only ? only.map((r) => (r.status === 'ready' ? { ...r, include: true } : r)) : rows;
+    sentRows.current = chosen;
     imp.commit(imp.plan.planId, withMode, chosen);
   }
 
@@ -190,7 +195,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
 
             <ul className='flex flex-col gap-2'>
               {rows.map((r) => (
-                <li key={r.path} data-testid='import-row' data-status={r.status} className='border rounded p-2 flex flex-col gap-1'>
+                <li key={r.rowId} data-testid='import-row' data-status={r.status} className='border rounded p-2 flex flex-col gap-1'>
                   <div className='flex flex-row justify-between gap-2'>
                     <span title={r.path} className='font-medium break-all'>
                       {r.fileName}
@@ -208,7 +213,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
                         {t(`importDuplicate${r.duplicate.charAt(0).toUpperCase()}${r.duplicate.slice(1)}`, { path: r.duplicateOfPath ?? '' })}
                       </span>
                       <label className='flex items-center gap-2'>
-                        <input type='checkbox' aria-label={t('importAnywayFor', { name: r.fileName })} checked={r.confirmed} onChange={(e) => patch(r.path, { confirmed: e.target.checked })} />
+                        <input type='checkbox' aria-label={t('importAnywayFor', { name: r.fileName })} checked={r.confirmed} onChange={(e) => patch(r.rowId, { confirmed: e.target.checked })} />
                         {t('importAnyway')}
                       </label>
                     </>
@@ -222,7 +227,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
                     <div className='flex flex-row flex-wrap gap-2 items-center'>
                       {r.status === 'ready' && (
                         <label className='flex items-center gap-1'>
-                          <input type='checkbox' aria-label={t('importIncludeFor', { name: r.fileName })} checked={r.include} onChange={(e) => patch(r.path, { include: e.target.checked })} />
+                          <input type='checkbox' aria-label={t('importIncludeFor', { name: r.fileName })} checked={r.include} onChange={(e) => patch(r.rowId, { include: e.target.checked })} />
                           {t('importInclude')}
                         </label>
                       )}
@@ -232,20 +237,20 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
                         placeholder={t('importNoGame')}
                         className='bg-transparent border rounded px-2 py-1'
                         value={r.game}
-                        onChange={(e) => patch(r.path, { game: e.target.value })}
+                        onChange={(e) => patch(r.rowId, { game: e.target.value })}
                       />
                       <input
                         aria-label={t('importTitleFor', { name: r.fileName })}
                         className='bg-transparent border rounded px-2 py-1'
                         value={r.title}
-                        onChange={(e) => patch(r.path, { title: e.target.value })}
+                        onChange={(e) => patch(r.rowId, { title: e.target.value })}
                       />
                       <input
                         type='datetime-local'
                         aria-label={t('importDateFor', { name: r.fileName })}
                         className='bg-transparent border rounded px-2 py-1'
                         value={r.capturedEdit ?? toLocalInput(r.capturedAtUtc)}
-                        onChange={(e) => patch(r.path, { capturedEdit: e.target.value })}
+                        onChange={(e) => patch(r.rowId, { capturedEdit: e.target.value })}
                       />
                     </div>
                   )}
@@ -305,16 +310,17 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
             )}
             <ul className='flex flex-col gap-1 text-sm'>
               {imp.done.report.items
-                .filter((i) => i.outcome !== 'imported' || i.warning)
-                .map((i: ReportItem) => (
-                  <li key={i.path} data-testid='report-item' data-outcome={i.outcome}>
+                .map((i: ReportItem, index) => ({ i, index }))
+                .filter(({ i }) => i.outcome !== 'imported' || i.warning)
+                .map(({ i, index }) => (
+                  <li key={index} data-testid='report-item' data-outcome={i.outcome}>
                     <span className='break-all'>{i.path}</span>
                     {' — '}
                     {t(`importOutcome${i.outcome.charAt(0).toUpperCase()}${i.outcome.slice(1)}`)}
                     {i.outcome !== 'imported' && i.code ? `: ${codeText(i.code)}` : ''}
                     {i.warning ? ` (${t('importWarningRemovedBefore')})` : ''}
                     {i.offerReference && (
-                      <button type='button' className='underline ml-2' onClick={() => importNow('reference', new Set([i.path]))}>
+                      <button type='button' className='underline ml-2' onClick={() => importNow('reference', rowsOfReport(sentRows.current, imp.done!.report, (item) => item === i))}>
                         {t('importAddByReference')}
                       </button>
                     )}
@@ -323,7 +329,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
             </ul>
             <div className='flex flex-row gap-4'>
               {retryPaths(imp.done.report).length > 0 && (
-                <button type='button' className='underline' onClick={() => importNow(imp.done!.mode, new Set(retryPaths(imp.done!.report)))}>
+                <button type='button' className='underline' onClick={() => importNow(imp.done!.mode, rowsOfReport(sentRows.current, imp.done!.report, retryable))}>
                   {t('importRetry', { count: retryPaths(imp.done.report).length })}
                 </button>
               )}

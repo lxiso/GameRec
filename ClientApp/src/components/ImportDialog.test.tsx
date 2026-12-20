@@ -334,3 +334,112 @@ describe('the job and its report', () => {
     expect(screen.getByText('importReading')).toBeInTheDocument();
   });
 });
+
+describe('a commit the host turns down', () => {
+  const committed = (rows: any[] = [row('a.mp4')]) => {
+    setup();
+    fireEvent.change(screen.getByLabelText('importPathLabel'), { target: { value: '/v' } });
+    fireEvent.click(screen.getByText('importPreviewButton'));
+    plan(rows);
+    fireEvent.click(screen.getByText(`importConfirm {"count":${rows.length}}`));
+  };
+
+  it.each(['Busy', 'NoRows', 'PathNotInPlan', 'BadMode', 'BadRequest'])('%s: shows the reason and goes back to the rows, which can be committed again', (code) => {
+    committed();
+    expect(screen.getByRole('status')).toHaveTextContent('importStarting');
+    tell('ImportNotice', { code, scope: 'commit' });
+    expect(screen.queryByText('importStarting')).toBeNull();
+    expect(screen.getByRole('alert')).toHaveTextContent(`importNotice${code}`);
+    expect(screen.getAllByTestId('import-row')).toHaveLength(1);
+    expect(screen.getByLabelText('importClose')).not.toBeDisabled();
+    posted.length = 0;
+    fireEvent.click(screen.getByText('importConfirm {"count":1}'));
+    expect(last('ImportCommit')).toBeDefined();
+  });
+
+  it('drops a plan the host no longer knows, and goes back to choosing', () => {
+    committed();
+    tell('ImportNotice', { code: 'UnknownPlan', scope: 'commit' });
+    expect(screen.getByRole('alert')).toHaveTextContent('importNoticeUnknownPlan');
+    expect(screen.queryByTestId('import-row')).toBeNull();
+    expect(screen.getByLabelText('importPathLabel')).toBeInTheDocument();
+  });
+
+  it('unlocks also when the user had asked to cancel', () => {
+    committed();
+    fireEvent.click(screen.getByText('importCancel'));
+    tell('ImportNotice', { code: 'Busy', scope: 'commit' });
+    expect(screen.queryByText('importCancelling')).toBeNull();
+    expect(screen.getByText('importConfirm {"count":1}')).toBeInTheDocument();
+  });
+
+  it('does not lose a legitimate job to a late notice of something else (a preview that was cancelled)', () => {
+    committed();
+    tell('ImportProgress', { done: 0, total: 1, current: '/v/a.mp4', phase: 'probing', paused: false, bytesCopied: 0, bytesTotal: 0 });
+    fireEvent.click(screen.getByText('importCancel'));
+    tell('ImportNotice', { code: 'PreviewCancelled' });
+    tell('ImportNotice', { code: 'PickCancelled', scope: null });
+    expect(screen.getByText('importCancelling')).toBeDisabled();
+    tell('ImportDone', { mode: 'reference', cancelled: true, report: { imported: 0, duplicates: 0, failed: 0, cancelled: 1, items: [{ path: '/v/a.mp4', outcome: 'cancelled', mode: 'reference', offerReference: false }] } });
+    expect(screen.getByRole('status')).toHaveTextContent('importReportCancelled');
+  });
+});
+
+describe('the same path twice in a plan', () => {
+  const twice = () => {
+    setup();
+    fireEvent.change(screen.getByLabelText('importPathLabel'), { target: { value: '/v' } });
+    fireEvent.click(screen.getByText('importPreviewButton'));
+    plan([row('a.mp4'), row('a.mp4', { status: 'duplicate', duplicate: 'samePath', needsConfirmation: true })], { ready: 1, duplicates: 1 });
+  };
+
+  it('edits and confirms each row on its own, with no repeated key', () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    twice();
+    const [first, second] = screen.getAllByTestId('import-row');
+    fireEvent.change(within(first).getByLabelText('importTitleFor {"name":"a.mp4"}'), { target: { value: 'Primeiro' } });
+    fireEvent.change(within(second).getByLabelText('importGameFor {"name":"a.mp4"}'), { target: { value: 'Apex' } });
+    fireEvent.click(within(second).getByLabelText('importAnywayFor {"name":"a.mp4"}'));
+    expect((within(first).getByLabelText('importTitleFor {"name":"a.mp4"}') as HTMLInputElement).value).toBe('Primeiro');
+    expect((within(second).getByLabelText('importTitleFor {"name":"a.mp4"}') as HTMLInputElement).value).toBe('a');
+    expect((within(first).getByLabelText('importGameFor {"name":"a.mp4"}') as HTMLInputElement).value).toBe('Folder');
+    // taking the first out of the batch does not touch the confirmation of the second
+    fireEvent.click(within(first).getByLabelText('importIncludeFor {"name":"a.mp4"}'));
+    expect(within(second).getByLabelText('importAnywayFor {"name":"a.mp4"}')).toBeChecked();
+    fireEvent.click(screen.getByText('importConfirm {"count":1}'));
+    expect(last('ImportCommit')!.data.rows.map((r: any) => [r.title, r.game, r.importAnyway])).toEqual([['a', 'Apex', true]]);
+    const keyWarnings = spy.mock.calls.filter((c) => String(c[0]).includes('same key'));
+    spy.mockRestore();
+    expect(keyWarnings).toHaveLength(0);
+  });
+
+  it('retries and offers the reference for the row the report points at, not for its twin', () => {
+    twice();
+    fireEvent.click(screen.getAllByLabelText('importAnywayFor {"name":"a.mp4"}')[0]);
+    fireEvent.change(screen.getAllByLabelText('importTitleFor {"name":"a.mp4"}')[0], { target: { value: 'Um' } });
+    fireEvent.change(screen.getAllByLabelText('importTitleFor {"name":"a.mp4"}')[1], { target: { value: 'Dois' } });
+    fireEvent.click(screen.getByText('importConfirm {"count":2}'));
+    expect(last('ImportCommit')!.data.rows.map((r: any) => r.title)).toEqual(['Um', 'Dois']);
+    tell('ImportDone', {
+      mode: 'copy',
+      cancelled: false,
+      report: {
+        imported: 1, duplicates: 0, failed: 1, cancelled: 0,
+        items: [
+          { path: '/v/a.mp4', outcome: 'imported', mode: 'copy', offerReference: false },
+          { path: '/v/a.mp4', outcome: 'failed', code: 'InsufficientSpace', mode: 'copy', offerReference: true },
+        ],
+      },
+    });
+    fireEvent.click(screen.getByText('importAddByReference'));
+    expect(last('ImportCommit')!.data.rows.map((r: any) => [r.title, r.importAnyway])).toEqual([['Dois', true]]);
+    tell('ImportDone', {
+      mode: 'reference',
+      cancelled: false,
+      report: { imported: 0, duplicates: 0, failed: 1, cancelled: 0, items: [{ path: '/v/a.mp4', outcome: 'failed', code: 'NotPlayable', mode: 'reference', offerReference: false }] },
+    });
+    // the second report is of the one row that was sent again, so that is the row retried
+    fireEvent.click(screen.getByText('importRetry {"count":1}'));
+    expect(last('ImportCommit')!.data.rows.map((r: any) => r.title)).toEqual(['Dois']);
+  });
+});

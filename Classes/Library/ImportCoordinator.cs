@@ -27,6 +27,7 @@ namespace RePlays.Library {
     // throws at the caller. The interface is not trusted: every path is checked again by ImportService
     public sealed class ImportCoordinator {
         public const int MaxPathLength = 32767;
+        public const string CommitScope = "commit";
         public static readonly TimeSpan ProgressInterval = TimeSpan.FromMilliseconds(200);
 
         readonly ImportService service;
@@ -145,21 +146,21 @@ namespace RePlays.Library {
             CancellationTokenSource cts;
             lock (gate) {
                 if (busy) {
-                    Notice("Busy");
+                    Notice("Busy", CommitScope);
                     return Task.CompletedTask;
                 }
                 if (!hasPlan || message.PlanId != planId) {
-                    Notice("UnknownPlan");
+                    Notice("UnknownPlan", CommitScope);
                     return Task.CompletedTask;
                 }
                 if (message.Rows.Count == 0) {
-                    Notice("NoRows");
+                    Notice("NoRows", CommitScope);
                     return Task.CompletedTask;
                 }
                 foreach (var row in message.Rows) {
                     // only what the preview showed can be imported: the interface does not get to name another file
                     if (row?.Path == null || !planPaths.Contains(row.Path)) {
-                        Notice("PathNotInPlan");
+                        Notice("PathNotInPlan", CommitScope);
                         return Task.CompletedTask;
                     }
                     request.Rows.Add(new ImportCommitRow { Path = row.Path, Game = row.Game, Title = row.Title, CapturedAtUtc = row.CapturedAtUtc, ImportAnyway = row.ImportAnyway });
@@ -285,11 +286,13 @@ namespace RePlays.Library {
 
         Task Bad(string message, Exception e, string code = "BadRequest") {
             log($"{message}: refused a malformed message ({code}){(e == null ? "" : ": " + e.Message)}");
-            Notice(code);
+            Notice(code, message == "ImportCommit" ? CommitScope : null);
             return Task.CompletedTask;
         }
 
-        void Notice(string code) => Send("ImportNotice", new { code });
+        // scope "commit" says that this is the answer to an ImportCommit that was turned down: no job started and no ImportDone
+        // will come, so the interface leaves the running state. Any other notice says nothing about a job in hand
+        void Notice(string code, string scope = null) => Send("ImportNotice", new { code, scope });
 
         void Send(string message, object data) {
             try {

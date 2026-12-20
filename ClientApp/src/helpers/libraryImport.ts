@@ -85,6 +85,8 @@ export const NO_GAME = 'Sem jogo';
 // ---------------------------------------------------------------- the rows the user edits
 
 export interface EditRow {
+  // the identity of the row inside its plan (its position there): the same path can be twice in a plan, and each is its own row
+  rowId: string;
   path: string;
   fileName: string;
   status: RowStatus;
@@ -106,9 +108,10 @@ export interface EditRow {
 }
 
 export function toEditRows(plan: ImportPlan): EditRow[] {
-  return plan.rows.map((r) => {
+  return plan.rows.map((r, index) => {
     const suggested = r.suggestedGame && r.suggestedGame !== NO_GAME ? r.suggestedGame : '';
     return {
+      rowId: `r${index}`,
       path: r.path,
       fileName: r.fileName,
       status: r.status,
@@ -184,6 +187,25 @@ export function applyGame(rows: EditRow[], how: GameBulk, game = ''): EditRow[] 
 
 // the rows a report says were not done and can be tried again: what failed and what was cancelled (a duplicate that was
 // left out is not a failure)
+// the rows a report item points at. The report keeps the order of the commit, so the n-th item of a path is the n-th row sent
+// with that path: two rows of the same path are told apart by their place, not merged
+// `rows` are the ones the last commit was made of
+export function rowsOfReport(rows: EditRow[], report: ImportReport, only: (item: ReportItem) => boolean): EditRow[] {
+  const sent = commitRows(rows);
+  const seen = new Map<string, number>();
+  const chosen: EditRow[] = [];
+  for (const item of report.items) {
+    const nth = seen.get(item.path) ?? 0;
+    seen.set(item.path, nth + 1);
+    if (!only(item)) continue;
+    const row = sent.filter((r) => r.path === item.path)[nth];
+    if (row) chosen.push(row);
+  }
+  return chosen;
+}
+
+export const retryable = (item: ReportItem) => item.outcome === 'failed' || item.outcome === 'cancelled';
+
 export function retryPaths(report: ImportReport, only?: (item: ReportItem) => boolean): string[] {
   return report.items.filter((i) => (i.outcome === 'failed' || i.outcome === 'cancelled') && (only ? only(i) : true)).map((i) => i.path);
 }
@@ -272,11 +294,26 @@ export function useLibraryImport() {
         go('done');
         return;
       }
-      const said = parse<{ code: string }>(event, 'ImportNotice');
+      const said = parse<{ code: string; scope?: string | null }>(event, 'ImportNotice');
       if (said) {
         setNotice(said.code);
-        // a preview that came to nothing leaves the user where they were; a job in hand goes on
-        if (phaseRef.current === 'previewing') go(planRef.current ? 'plan' : 'idle');
+        if (said.scope === 'commit') {
+          // the host turned the commit down: no job started and no ImportDone will come, so the user goes back to the rows. A
+          // plan the host no longer knows is dropped (nothing can be committed on it)
+          if (phaseRef.current === 'running') {
+            setProgress(null);
+            setCancelling(false);
+            if (said.code === 'UnknownPlan') {
+              planRef.current = null;
+              setPlan(null);
+            }
+            go(planRef.current ? 'plan' : 'idle');
+          }
+        } else if (phaseRef.current === 'previewing') {
+          // a preview that came to nothing leaves the user where they were. Any other notice, a late one included, says nothing
+          // about a job in hand: it goes on
+          go(planRef.current ? 'plan' : 'idle');
+        }
       }
     };
     addEventListener('message', handler);

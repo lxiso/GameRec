@@ -39,6 +39,7 @@ namespace RePlays.Tests {
 
         public List<JsonElement> Of(string message) { lock (Sent) return Sent.Where(s => s.Message == message).Select(s => s.Data).ToList(); }
         public string LastNotice() => Of("ImportNotice").Last().GetProperty("code").GetString();
+        public string LastScope() => Of("ImportNotice").Last().TryGetProperty("scope", out var scope) && scope.ValueKind == JsonValueKind.String ? scope.GetString() : null;
         public JsonElement Plan() => Of("ImportPlan").Last();
         public string PlanId() => Plan().GetProperty("planId").GetString();
 
@@ -314,6 +315,7 @@ namespace RePlays.Tests {
             string id = h.PlanOf(a);
             h.Coordinator.Commit(h.CommitJson("reference", id, FlowHost.Row(a), FlowHost.Row(stranger))).Wait();
             Assert.Equal("PathNotInPlan", h.LastNotice());
+            Assert.Equal("commit", h.LastScope());
             Assert.Empty(h.Of("ImportDone"));
             // nothing was done, not even the row that was in the plan
             Assert.Empty(h.Env.Store.Items.Where(i => i.Kind == MediaKind.Import));
@@ -329,6 +331,7 @@ namespace RePlays.Tests {
             Assert.NotEqual(old, current);
             h.Coordinator.Commit(h.CommitJson("reference", old, FlowHost.Row(a))).Wait();
             Assert.Equal("UnknownPlan", h.LastNotice());
+            Assert.Equal("commit", h.LastScope());
             h.Coordinator.Commit(h.CommitJson("reference", "p_made_up", FlowHost.Row(a))).Wait();
             Assert.Equal("UnknownPlan", h.LastNotice());
             Assert.Empty(h.Of("ImportDone"));
@@ -356,6 +359,7 @@ namespace RePlays.Tests {
             h.Env.Put(h.Env.Src, "a.mp4", 3000);
             h.Coordinator.Commit(json).Wait();
             Assert.NotEmpty(h.Of("ImportNotice"));
+            Assert.Equal("commit", h.LastScope());
             Assert.Empty(h.Of("ImportDone"));
             Assert.False(h.Coordinator.IsBusy);
         }
@@ -367,6 +371,7 @@ namespace RePlays.Tests {
             string id = h.PlanOf(a);
             h.Coordinator.Commit(h.CommitJson("reference", id)).Wait();
             Assert.Equal("NoRows", h.LastNotice());
+            Assert.Equal("commit", h.LastScope());
             h.Coordinator.Commit("{\"planId\":\"" + id + "\",\"mode\":\"reference\",\"rows\":[{\"game\":\"x\"}]}").Wait();
             Assert.Equal("PathNotInPlan", h.LastNotice());
             Assert.Empty(h.Of("ImportDone"));
@@ -552,8 +557,11 @@ namespace RePlays.Tests {
             // a second commit, a preview, and a pick: all turned down, and the first goes on untouched
             h.Coordinator.Commit(h.CommitJson("reference", id, FlowHost.Row(b))).Wait();
             Assert.Equal("Busy", h.LastNotice());
+            Assert.Equal("commit", h.LastScope());
             h.Coordinator.Preview(FlowHost.PreviewJson(b)).Wait();
             Assert.Equal("Busy", h.LastNotice());
+            // a refused preview says nothing about a job: only a commit's refusal is scoped
+            Assert.Null(h.LastScope());
             h.Picked = [b];
             h.Coordinator.Pick().Wait();
             Assert.Equal("Busy", h.LastNotice());
