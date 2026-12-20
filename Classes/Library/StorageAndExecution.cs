@@ -116,6 +116,11 @@ namespace RePlays.Library {
         public bool LowDisk { get; set; }
         public long FreeAfterEmptyingTrash { get; set; }
 
+        static void Add(CountAndBytes total, MediaRecord item) {
+            total.Items++;
+            total.Bytes += item.SizeBytes;
+        }
+
         // less than the larger of 5 GB and 5% of the volume
         public static bool IsLow(VolumeInfo volume) {
             if (!volume.Known) return false;
@@ -125,42 +130,53 @@ namespace RePlays.Library {
 
         public static StorageOverview Build(IReadOnlyList<MediaRecord> items, IReadOnlyList<LibraryRoot> roots, IReadOnlyList<TrashEntry> trash, IVolumeProbe volumes, string libraryRootPath) {
             var overview = new StorageOverview();
+            // the roots are indexed once and every item is seen once, in one pass: its effective state is worked out with its root at
+            // hand, and the row of the root and the totals are filled from that same answer, so they cannot disagree. A root that is
+            // offline makes all of its items offline, the ones marked missing included (the root cannot say whether they are there):
+            // an item is counted once
+            var byId = new Dictionary<string, RootOverview>();
+            var rootById = new Dictionary<string, LibraryRoot>();
             foreach (var root in roots) {
-                // every item is seen once, as Availability.Effective sees it: a root that is offline makes all of its items offline,
-                // the ones marked missing included (the root cannot say whether they are there)
-                // every item is seen once, as Availability.Effective sees it: a root that is offline makes all of its items offline,
-                // the ones marked missing included (the root cannot say whether they are there)
-                var ofRoot = items.Where(i => i.RootId == root.Id).ToLookup(i => Availability.Effective(i, roots));
-                var away = ofRoot[ItemState.Offline].ToList();
-                var gone = ofRoot[ItemState.Missing].ToList();
-                // what is there but cannot be opened (unreadable, still arriving) is on the disk, so it stays in the local space
-                var mine = ofRoot.Where(g => g.Key is not (ItemState.Offline or ItemState.Missing)).SelectMany(g => g).ToList();
                 var volume = root.Path != null ? volumes.Of(root.Path) : VolumeInfo.Unknown;
                 var row = new RootOverview {
                     Id = root.Id,
                     Kind = root.Kind.ToString(),
                     State = root.State.ToString(),
                     Path = root.Path,
-                    Items = mine.Count,
-                    Bytes = mine.Sum(i => i.SizeBytes),
-                    Offline = new CountAndBytes { Items = away.Count, Bytes = away.Sum(i => i.SizeBytes) },
-                    Missing = new CountAndBytes { Items = gone.Count, Bytes = gone.Sum(i => i.SizeBytes) },
                     Known = volume.Known,
                     VolumeFree = volume.FreeBytes,
                     VolumeTotal = volume.TotalBytes,
                 };
-                foreach (var group in mine.GroupBy(i => (i.KindOverride ?? i.Kind).ToString())) row.BytesByKind[group.Key] = group.Sum(i => i.SizeBytes);
                 overview.Roots.Add(row);
+                // the first root with an id is the one Availability.Effective finds
+                if (root.Id != null && rootById.TryAdd(root.Id, root)) byId[root.Id] = row;
+            }
+            foreach (var item in items) {
+                LibraryRoot root = null;
+                RootOverview row = null;
+                if (item.RootId != null && rootById.TryGetValue(item.RootId, out root)) row = byId[item.RootId];
+                var state = Availability.EffectiveIn(item, root);
+                if (state == ItemState.Offline) {
+                    Add(overview.Offline, item);
+                    if (row != null) Add(row.Offline, item);
+                }
+                else if (state == ItemState.Missing) {
+                    Add(overview.Missing, item);
+                    if (row != null) Add(row.Missing, item);
+                }
+                else {
+                    // what is there but cannot be opened (unreadable, still arriving) is on the disk, so it stays in the local space
+                    if (item.Favorite) Add(overview.Protected, item);
+                    if (row != null) {
+                        row.Items++;
+                        row.Bytes += item.SizeBytes;
+                        string kind = (item.KindOverride ?? item.Kind).ToString();
+                        row.BytesByKind[kind] = row.BytesByKind.GetValueOrDefault(kind) + item.SizeBytes;
+                    }
+                }
             }
             var inTrash = trash.Where(t => t.State == TrashState.InTrash).ToList();
             overview.Trash = new CountAndBytes { Items = inTrash.Count, Bytes = inTrash.Sum(t => t.SizeBytes) };
-            var protectedItems = items.Where(i => i.Favorite && Availability.Effective(i, roots) is not (ItemState.Offline or ItemState.Missing)).ToList();
-            overview.Protected = new CountAndBytes { Items = protectedItems.Count, Bytes = protectedItems.Sum(i => i.SizeBytes) };
-            var offline = items.Where(i => Availability.Effective(i, roots) == ItemState.Offline).ToList();
-            overview.Offline = new CountAndBytes { Items = offline.Count, Bytes = offline.Sum(i => i.SizeBytes) };
-            // an item marked missing under a root that is offline is offline (the root says nothing of it): it is counted once
-            var missing = items.Where(i => Availability.Effective(i, roots) == ItemState.Missing).ToList();
-            overview.Missing = new CountAndBytes { Items = missing.Count, Bytes = missing.Sum(i => i.SizeBytes) };
             var main = libraryRootPath != null ? volumes.Of(libraryRootPath) : VolumeInfo.Unknown;
             overview.LowDisk = IsLow(main);
             overview.FreeAfterEmptyingTrash = main.Known ? main.FreeBytes + overview.Trash.Bytes : 0;

@@ -580,6 +580,38 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void The_totals_and_the_rows_agree_for_every_state_and_the_effective_state_is_not_searched_per_root() {
+            var roots = new List<LibraryRoot> {
+                new() { Id = "main", Kind = RootKind.Library, Path = "/main" },
+                new() { Id = "ext", Kind = RootKind.External, Path = "/ext", State = RootState.Offline },
+            };
+            for (int r = 0; r < 200; r++) roots.Add(new LibraryRoot { Id = "r" + r, Kind = RootKind.External, Path = "/r" + r });
+            var items = new List<MediaRecord> {
+                Item("a", "main", 1), Item("fav", "main", 2, fav: true), Item("inc", "main", 4, state: ItemState.Incoming), Item("unr", "main", 8, state: ItemState.Unreadable, fav: true),
+                Item("mis", "main", 16, state: ItemState.Missing, fav: true),
+                Item("off", "ext", 32, fav: true), Item("offm", "ext", 64, state: ItemState.Missing),
+                Item("orphan", null, 128), Item("ghost", "nowhere", 256, fav: true),
+                Item("k", "r7", 512, MediaKind.Clip),
+            };
+            items[^1].KindOverride = MediaKind.Session;
+            var overview = StorageOverview.Build(items, roots, [], new Volumes(), "/main");
+
+            var main = overview.Roots.Single(r => r.Id == "main");
+            Assert.Equal((4, 15L), (main.Items, main.Bytes)); // ok, favorite, incoming and unreadable are on the disk
+            Assert.Equal((1, 16L), (main.Missing.Items, main.Missing.Bytes));
+            Assert.Equal(15, main.BytesByKind["Session"]);
+            Assert.Equal((1, 512L), (overview.Roots.Single(r => r.Id == "r7").Items, overview.Roots.Single(r => r.Id == "r7").Bytes));
+            Assert.Equal(512, overview.Roots.Single(r => r.Id == "r7").BytesByKind["Session"]); // the kind the user chose
+            // no root, or an unknown one: offline, in no row; the favorites that cannot be reached are not protected space
+            Assert.Equal((4, 32L + 64 + 128 + 256), (overview.Offline.Items, overview.Offline.Bytes));
+            Assert.Equal((1, 16L), (overview.Missing.Items, overview.Missing.Bytes));
+            Assert.Equal((2, 2L + 8), (overview.Protected.Items, overview.Protected.Bytes));
+            // every item is in one place: a row's local space, a row's offline or missing, or an offline total with no row
+            Assert.Equal(items.Count, overview.Roots.Sum(r => r.Items + r.Offline.Items + r.Missing.Items) + 2);
+            Assert.Equal(202, overview.Roots.Count);
+        }
+
+        [Fact]
         public void A_root_that_comes_back_online_counts_its_items_as_local_again() {
             var root = new LibraryRoot { Id = "ext", Kind = RootKind.External, Path = "/ext", State = RootState.Offline };
             var items = new List<MediaRecord> { Item("x", "ext", 400), Item("xm", "ext", 30, state: ItemState.Missing) };
