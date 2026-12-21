@@ -283,7 +283,7 @@ namespace RePlays.Library {
                         id = media.Id,
                         favorite = media.Favorite,
                         tags = media.Tags,
-                        imported = media.Origin == MediaOrigin.Imported,
+                        imported = media.Origin != MediaOrigin.Recorded,
                     };
 
                     if (media.Kind == MediaKind.Session) {

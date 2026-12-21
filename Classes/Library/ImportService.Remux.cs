@@ -151,7 +151,7 @@ namespace RePlays.Library {
             candidate.NewMediaId = newItem?.Id;
             if (newItem != null) {
                 string why = MergeBlocker(newItem, root.Id);
-                if (why != null) return Say(mediaId, why, "the new file was brought in as another video that the user has changed", candidate);
+                if (why != null) return Say(mediaId, why, "the new file is in the library as another video that the watcher did not make alone, or that the user changed", candidate);
             }
             plan = new RemuxPlan { C = c, Probe = probe, NewItem = newItem, Delta = delta };
             return new RemuxSuggestion { Ok = true, MediaId = mediaId, Candidate = candidate };
@@ -229,11 +229,17 @@ namespace RePlays.Library {
             return true;
         }
 
-        // null when the video the watcher made of the file holds nothing of the user's and can go out of the library without losing
-        // anything: it has no favorite, tag, title or album, nothing was made from it, it is a reference of the same folder
+        // null when the item can go out of the library without losing anything of the user's. Only an item the watcher made (Origin
+        // Watched, which no message from the interface can set) and that is still as the watcher made it qualifies: a reference of the
+        // same folder, the game the folder rule gives, no kind of its own, no favorite, tag, title or album, no parent or clip made
+        // from it. A manual import of the same path, or anything the user touched, answers NewItemHasUserData and is left as it is
         string MergeBlocker(MediaRecord newItem, string rootId) {
-            bool plain = newItem.ImportMode == "reference" && newItem.RootId == rootId && !newItem.Favorite && (newItem.Tags == null || newItem.Tags.Count == 0)
-                && string.IsNullOrEmpty(newItem.Title) && newItem.KindOverride == null;
+            if (newItem.Origin != MediaOrigin.Watched) return RemuxFailure.NewItemHasUserData;
+            var root = store.FindRoot(newItem.RootId);
+            bool plain = root != null && newItem.RootId == rootId && newItem.ImportMode == "reference" && !newItem.Favorite
+                && (newItem.Tags == null || newItem.Tags.Count == 0) && string.IsNullOrEmpty(newItem.Title) && newItem.KindOverride == null
+                && newItem.Kind == MediaKind.Import && string.IsNullOrEmpty(newItem.ParentId) && string.IsNullOrEmpty(newItem.ParentFile)
+                && string.Equals(newItem.Game ?? NoGame, WatchedGame.Of(root, newItem.Rel ?? ""), StringComparison.Ordinal);
             if (!plain) return RemuxFailure.NewItemHasUserData;
             if (store.Albums.Any(a => a.MediaIds.Contains(newItem.Id))) return RemuxFailure.NewItemHasUserData;
             if (store.Items.Any(i => i.ParentId == newItem.Id)) return RemuxFailure.NewItemHasUserData;
@@ -299,7 +305,7 @@ namespace RePlays.Library {
                 if (!FindNewItem(plan.C, mediaId, out string problem, out var newItem)) return Refused(result, problem, "the file is already in the library");
                 if (newItem != null) {
                     string why = MergeBlocker(newItem, root.Id);
-                    if (why != null) return Refused(result, why, "the new file was brought in as another video that the user has changed");
+                    if (why != null) return Refused(result, why, "the new file is in the library as another video that the watcher did not make alone, or that the user changed");
                 }
 
                 var now = s.Clock();

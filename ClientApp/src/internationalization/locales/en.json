@@ -343,7 +343,7 @@
     "libraryRemuxConfirmMerge": "“{{file}}” was already added to the library as another video. If you confirm, this video will point to it (keeping its favorite, tags, albums and title) and that other video will be taken out of the library. No file is moved, renamed or deleted.",
     "libraryRemuxConfirmButton": "Confirm",
     "libraryRemuxDone": "The video now points to the new file. Favorite, tags and albums were kept.",
-    "libraryRemuxError_NewItemHasUserData": "The new file was already added as another video that has a favorite, tag, title or album. Take that video out of the library first (the file stays on disk) and this suggestion will come back.",
+    "libraryRemuxError_NewItemHasUserData": "The new file was already added as another video that has a favorite, tag, title or album, or it was added by hand or changed. You may need to remove that other video from the library yourself first (the file stays on disk); then this suggestion will come back.",
     "libraryRemuxError_SuggestionStale": "The file changed since it was suggested. Nothing was linked; a new suggestion will appear if it still fits.",
     "libraryRemuxError_DurationMismatch": "The file no longer has the same length. Nothing was linked.",
     "libraryRemuxError_Ambiguous": "More than one file could be this video, so none was chosen. Use “Locate…” to pick the right one.",

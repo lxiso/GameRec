@@ -104,6 +104,8 @@ namespace RePlays.Tests {
             Assert.True(suggestion.Ok, suggestion.Code);
             Assert.NotNull(suggestion.Candidate.NewMediaId);
             Assert.Equal(h.Env.Store.Items.Single(i => i.Id != id).Id, suggestion.Candidate.NewMediaId);
+            // the watcher marks what it makes, in the same write that creates it
+            Assert.Equal(MediaOrigin.Watched, h.Env.Store.Items.Single(i => i.Id != id).Origin);
         }
 
         [Theory]
@@ -409,7 +411,7 @@ namespace RePlays.Tests {
 
         [Fact]
         public void A_new_video_the_user_made_something_of_is_not_merged_and_nothing_changes() {
-            foreach (string what in new[] { "favorite", "tag", "title", "album", "child", "copy" }) {
+            foreach (string what in new[] { "favorite", "tag", "title", "album", "child", "copy", "game", "kind", "parentId", "parentFile", "origin" }) {
                 using var h = new RemuxEnv();
                 string id = h.Lost();
                 h.PutRemux();
@@ -422,6 +424,11 @@ namespace RePlays.Tests {
                     case "album": h.Env.Store.Apply(JournalOp.ForAlbum(new LibraryAlbum { Id = "alb2", Name = "Outro", MediaIds = [newItem.Id] })); break;
                     case "child": h.Env.Store.Apply(JournalOp.Upsert(new MediaRecord { Id = "filho", RootId = newItem.RootId, Rel = "filho.mp4", ParentId = newItem.Id, ImportMode = "reference" })); break;
                     case "copy": h.Env.Store.Update(newItem.Id, r => { r.ImportMode = "copy"; return true; }); break;
+                    case "game": h.Env.Store.Update(newItem.Id, r => { r.Game = "Outro jogo"; return true; }); break;
+                    case "kind": h.Env.Store.Update(newItem.Id, r => { r.KindOverride = MediaKind.Session; return true; }); break;
+                    case "parentId": h.Env.Store.Update(newItem.Id, r => { r.ParentId = id; return true; }); break;
+                    case "parentFile": h.Env.Store.Update(newItem.Id, r => { r.ParentFile = "sessao.mp4"; return true; }); break;
+                    case "origin": h.Env.Store.Update(newItem.Id, r => { r.Origin = MediaOrigin.Imported; return true; }); break;
                 }
                 long revision = h.Env.Store.Revision;
                 var suggestion = h.Env.Import.SuggestRemux(id);
@@ -437,6 +444,55 @@ namespace RePlays.Tests {
                 Assert.Equal(ItemState.Missing, h.Env.Store.Find(id).State);
                 Assert.NotNull(h.Env.Store.Find(newItem.Id));
             }
+        }
+
+        [Fact]
+        public void A_pure_watcher_item_is_merged_and_no_file_is_lost() {
+            using var h = new RemuxEnv();
+            string id = h.Lost();
+            string remux = h.PutRemux();
+            h.W.Cycle();
+            var newItem = h.Env.Store.Items.Single(i => i.Id != id);
+            Assert.Equal(MediaOrigin.Watched, newItem.Origin);
+            string folder = h.Snapshot();
+
+            var result = Accept(h, id, h.Env.Import.SuggestRemux(id));
+
+            Assert.True(result.Ok, result.Code);
+            Assert.Equal(newItem.Id, result.RemovedMediaId);
+            Assert.True(File.Exists(remux));
+            Assert.Equal(folder, h.Snapshot());
+        }
+
+        [Fact]
+        public void An_item_the_user_imported_by_hand_at_the_same_path_is_never_merged_even_with_nothing_on_it() {
+            using var h = new RemuxEnv();
+            string id = h.Lost();
+            string remux = h.PutRemux();
+            var report = h.Env.Import.Commit(h.Env.Commit(ImportMode.Reference, remux));
+            Assert.Equal(1, report.Imported);
+            var manual = h.Env.Store.Find(report.Items[0].MediaId);
+            Assert.Equal(MediaOrigin.Imported, manual.Origin);
+            long revision = h.Env.Store.Revision;
+
+            var suggestion = h.Env.Import.SuggestRemux(id);
+            Assert.False(suggestion.Ok);
+            Assert.Equal(RemuxFailure.NewItemHasUserData, suggestion.Code);
+            Assert.Equal(manual.Id, suggestion.Candidate.NewMediaId);
+            var result = h.Env.Import.AcceptRemux(id, suggestion.Candidate.Path, suggestion.Candidate.Stamp);
+            Assert.False(result.Ok);
+            Assert.Equal(RemuxFailure.NewItemHasUserData, result.Code);
+            Assert.Equal(revision, h.Env.Store.Revision);
+            Assert.NotNull(h.Env.Store.Find(manual.Id));
+            Assert.True(File.Exists(remux));
+        }
+
+        [Fact]
+        public void The_origin_cannot_be_asked_for_by_the_request_of_the_interface() {
+            using var h = new RemuxEnv();
+            string other = h.Env.Put(h.Env.Src, "avulso.mp4", 3000, seed: 8);
+            var report = h.Env.Import.Commit(h.Env.Commit(ImportMode.Reference, other));
+            Assert.Equal(MediaOrigin.Imported, h.Env.Store.Find(report.Items[0].MediaId).Origin);
         }
 
         [Fact]

@@ -353,7 +353,7 @@ namespace RePlays.Tests {
             Assert.Equal("Valorant/Replay 12.20.2026 - 10.00.mp4", item.Rel);
             Assert.Equal("Valorant", item.Game);
             Assert.Equal(MediaKind.Import, item.Kind);
-            Assert.Equal(MediaOrigin.Imported, item.Origin);
+            Assert.Equal(MediaOrigin.Watched, item.Origin);
             Assert.Equal("reference", item.ImportMode);
             Assert.NotNull(item.Fp);
             Assert.Equal(LedgerState.Imported, w.Env.Store.FindLedger(ImportPaths.Key(path)).State);

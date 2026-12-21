@@ -491,7 +491,7 @@ namespace RePlays.Library {
                 Mode = ImportMode.Reference,
                 Rows = [new ImportCommitRow { Path = c.Path, Game = WatchedGame.Of(root, c.Rel) }],
             };
-            var report = import.Commit(request, null, cancel);
+            var report = import.CommitAs(request, MediaOrigin.Watched, null, cancel);
             if (report.Refused != null) {
                 // the user's own import is running: this one waits its turn
                 pending.NotBeforeUtc = s.Clock() + s.BusyDelay;

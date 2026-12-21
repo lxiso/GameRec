@@ -448,7 +448,12 @@ namespace RePlays.Library {
 
         // one commit at a time. The report says, for each row, what was done: nothing stops the rows that come after a
         // failure, and a row cancelled is left as it was
-        public ImportReport Commit(ImportCommitRequest request, Action<ImportProgress> progress = null, CancellationToken cancel = default) {
+        public ImportReport Commit(ImportCommitRequest request, Action<ImportProgress> progress = null, CancellationToken cancel = default) =>
+            CommitAs(request, MediaOrigin.Imported, progress, cancel);
+
+        // The origin is the caller's, never the request's (which comes from the interface): only the watcher asks for Watched, and
+        // only for a reference, which is what lets a later merge tell what the watcher made from what the user imported
+        internal ImportReport CommitAs(ImportCommitRequest request, MediaOrigin origin, Action<ImportProgress> progress = null, CancellationToken cancel = default) {
             var report = new ImportReport();
             if (request == null || request.Rows == null) {
                 report.Refused = "NoRows";
@@ -474,7 +479,7 @@ namespace RePlays.Library {
                     else {
                         tracker.Current = row?.Path;
                         try {
-                            item = CommitRow(row, request.Mode, tracker, cancel);
+                            item = CommitRow(row, request.Mode, origin, tracker, cancel);
                         }
                         catch (OperationCanceledException) {
                             stopped = true;
@@ -509,7 +514,7 @@ namespace RePlays.Library {
         static ImportItemReport Failed(ImportCommitRow row, ImportMode mode, string code, string message, bool offerReference = false) =>
             new() { Path = row?.Path, Outcome = ImportOutcome.Failed, Code = code, Message = message, Mode = mode, OfferReference = offerReference };
 
-        ImportItemReport CommitRow(ImportCommitRow row, ImportMode mode, Tracker tracker, CancellationToken cancel) {
+        ImportItemReport CommitRow(ImportCommitRow row, ImportMode mode, MediaOrigin origin, Tracker tracker, CancellationToken cancel) {
             if (row == null) return Failed(null, mode, ImportRejection.Empty.ToString(), "no row");
             tracker.Say(ImportPhase.Checking);
             // what the interface said about this path was said some time ago and by something that is not trusted: it is all
@@ -536,7 +541,7 @@ namespace RePlays.Library {
             }
             if (!TryFp(c, out rejection)) return Failed(row, mode, rejection.ToString(), c.Detail);
 
-            ImportItemReport result = mode == ImportMode.Copy ? CopyAndRegister(row, c, probe, tracker, cancel) : RegisterReference(row, c, probe, tracker);
+            ImportItemReport result = mode == ImportMode.Copy ? CopyAndRegister(row, c, probe, tracker, cancel) : RegisterReference(row, c, probe, tracker, origin);
             if (result.Outcome == ImportOutcome.Imported) result.Warning = warning;
             return result;
         }
@@ -555,7 +560,7 @@ namespace RePlays.Library {
 
         // ---------------------------------------------------------------- reference
 
-        ImportItemReport RegisterReference(ImportCommitRow row, Candidate c, ImportProbeResult probe, Tracker tracker) {
+        ImportItemReport RegisterReference(ImportCommitRow row, Candidate c, ImportProbeResult probe, Tracker tracker, MediaOrigin origin) {
             tracker.Say(ImportPhase.Registering);
             var now = s.Clock();
             var after = s.Files.Stat(c.Full);
@@ -582,7 +587,7 @@ namespace RePlays.Library {
                 Fp = c.Fp,
                 DurationSec = probe.DurationSec,
                 Fps = probe.Fps,
-                Origin = MediaOrigin.Imported,
+                Origin = origin,
                 ImportMode = "reference",
                 State = ItemState.Ok,
                 StateSinceUtc = now,
