@@ -15,6 +15,8 @@
   <ItemGroup>
     <Compile Include="..\..\Classes\Highlights\*.cs" LinkBase="Highlights" />
     <Compile Include="..\..\Classes\Capture\*.cs" LinkBase="Capture" />
+    <!-- stage 4: the editing plan, the export arguments, progress and verification (pure, no process) -->
+    <Compile Include="..\..\Classes\Editing\*.cs" LinkBase="Editing" />
     <!-- stage 3: the guard of the paths that come from the interface, the sidecar and ffmpeg argument rules, and the
          gate of the local web server (the latter is the only one that needs ASP.NET, hence the framework reference) -->
     <Compile Include="..\..\Classes\Library\*.cs" LinkBase="Library" />

@@ -77,38 +77,9 @@ namespace RePlays.Capture {
         public async Task<MediaProbe> ProbeAsync(string path) {
             var streams = await RunAsync(Ffprobe, TrimCommands.ProbeStreams(path), TimeSpan.FromSeconds(30));
             if (streams.ExitCode != 0) return new MediaProbe(false, 0, false, false, null, null, null, null, (streams.StdErr + streams.StdOut).Trim());
-            double formatDuration = 0;
-            bool video = false, audio = false;
-            string vcodec = null, pix = null;
-            double? audioStart = null, videoStreamStart = null;
-            try {
-                using var doc = JsonDocument.Parse(streams.StdOut);
-                if (doc.RootElement.TryGetProperty("format", out var fmt)) formatDuration = Num(fmt, "duration");
-                if (double.IsNaN(formatDuration)) formatDuration = 0;
-                if (doc.RootElement.TryGetProperty("streams", out var ss)) {
-                    foreach (var s in ss.EnumerateArray()) {
-                        string type = s.TryGetProperty("codec_type", out var t) ? t.GetString() : null;
-                        if (type == "video" && !video) {
-                            // a cover image of an mp4 is a video stream with one frame: not what is played
-                            video = true;
-                            vcodec = s.TryGetProperty("codec_name", out var c) ? c.GetString() : null;
-                            pix = s.TryGetProperty("pix_fmt", out var px) ? px.GetString() : null;
-                            double vs = Num(s, "start_time");
-                            if (!double.IsNaN(vs)) videoStreamStart = vs;
-                        }
-                        else if (type == "audio") {
-                            if (!audio) {
-                                double a = Num(s, "start_time");
-                                if (!double.IsNaN(a)) audioStart = a;
-                            }
-                            audio = true;
-                        }
-                    }
-                }
-            }
-            catch (JsonException e) {
-                return new MediaProbe(false, 0, false, false, null, null, null, null, e.Message);
-            }
+            var parsed = MediaProbeParser.ParseStreams(streams.StdOut);
+            if (!parsed.Ok) return parsed;
+            bool video = parsed.HasVideo;
 
             double? start = null, end = null;
             if (video) {
@@ -119,7 +90,7 @@ namespace RePlays.Capture {
                     end = last.Pts + (last.Duration > 0 ? last.Duration : 0);
                 }
             }
-            return new MediaProbe(true, formatDuration, video, audio, vcodec, pix, start, end, null) { AudioStart = audioStart, VideoStreamStart = videoStreamStart };
+            return parsed with { VideoStart = start, VideoEnd = end };
         }
     }
 

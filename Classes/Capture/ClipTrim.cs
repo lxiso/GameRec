@@ -67,6 +67,8 @@ namespace RePlays.Capture {
         string Error) {
         public double? AudioStart { get; init; }
         public double? VideoStreamStart { get; init; }
+        // every audio stream, in file order. Null when the probe did not list them (built by hand, or an older caller)
+        public IReadOnlyList<AudioStreamInfo> AudioStreams { get; init; }
         public double VideoSpan => VideoStart != null && VideoEnd != null ? VideoEnd.Value - VideoStart.Value : 0;
     }
 
