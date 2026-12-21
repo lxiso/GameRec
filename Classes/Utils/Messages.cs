@@ -571,6 +571,12 @@ namespace RePlays.Utils {
                         SendMessage(GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
                     });
                     break;
+                case "AudioPreviewPrepare":
+                case "AudioPreviewCancel":
+                    // the media is an id and the track an index; the preview is made in the background, in the cache folder of the
+                    // application, and the answer (AudioPreview) comes when it is ready. Nothing here waits for it
+                    GetAudioPreviewMessages().Handle(webMessage.message, webMessage.data);
+                    break;
                 case "UpdateBookmarks": {
                         UpdateBookmarks data = JsonSerializer.Deserialize<UpdateBookmarks>(webMessage.data);
                         if (!TryResolveMedia(data.videoPath, "UpdateBookmarks", out var media)) break;

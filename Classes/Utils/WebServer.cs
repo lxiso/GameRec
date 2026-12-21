@@ -48,7 +48,7 @@ namespace RePlays.Classes.Utils {
 
                     // Serve videos, under a path that holds the token: the files the library keeps elsewhere by media id (.ext/),
                     // then the recordings folder
-                    MediaPipeline.UseLibraryMedia(app, gate, Functions.GetExternalMediaResolver, new PhysicalFileProvider(Functions.GetPlaysFolder()));
+                    MediaPipeline.UseLibraryMedia(app, gate, Functions.GetExternalMediaResolver, new PhysicalFileProvider(Functions.GetPlaysFolder()), Functions.GetAudioPreviewService);
 
                     app.UseFileServer();
 

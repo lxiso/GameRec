@@ -793,6 +793,49 @@ namespace RePlays.Utils {
             }
         }
 
+        static AudioPreviewService audioPreviewService;
+        static AudioPreviewMessages audioPreviewMessages;
+
+        // the short audio previews of one track of a media, for the player. Made in a folder of the application (the cache of
+        // the configuration folder), apart from the library, the references and the Exports; the interface only asks by media id
+        // and track index, and the file is served under the media address of the web server, by the id of the preview
+        public static AudioPreviewService GetAudioPreviewService() {
+            lock (listingLock) {
+                if (audioPreviewService != null) return audioPreviewService;
+                var facade = GetLibraryFacade();
+                facade.EnsureStoreLoaded();
+                var tools = new FfmpegTools(Path.Join(GetFFmpegFolder(), "ffmpeg"), Path.Join(GetFFmpegFolder(), "ffprobe"));
+                var store = new AudioPreviewStore(new AudioPreviewStoreOptions {
+                    Root = Path.Combine(GetCfgFolder(), "preview-cache"),
+                    // never in (or around) the recordings folder or a folder the library only reads
+                    Forbidden = () => new[] { GetPlaysFolder() }.Concat(GetLibraryFacade().Store.Roots.Select(root => root.Path)).Where(path => !string.IsNullOrWhiteSpace(path)).ToList(),
+                });
+                var service = new AudioPreviewService(
+                    new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
+                    store,
+                    new FfmpegProcessRunner(tools, new ProcessLimits { Timeout = TimeSpan.FromMinutes(2) }),
+                    new FfmpegExportProbe(tools, measureVideoSpan: false),
+                    log: line => Logger.WriteLine(line));
+                // what an earlier run left behind (a crash) goes now; what this run makes goes when the application closes
+                service.SweepOrphans();
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => {
+                    audioPreviewMessages?.CancelAll();
+                    service.Shutdown(TimeSpan.FromSeconds(3));
+                };
+                return audioPreviewService = service;
+            }
+        }
+
+        public static AudioPreviewMessages GetAudioPreviewMessages() {
+            var service = GetAudioPreviewService();
+            lock (listingLock) {
+                return audioPreviewMessages ??= new AudioPreviewMessages(service,
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    () => RePlays.Classes.Utils.WebServer.MediaBaseUrl,
+                    line => Logger.WriteLine(line));
+            }
+        }
+
         static EditDraftMessages editDraftMessages;
 
         // what EditDraftGet and EditDraftSave run: the media is found by its id like the exports do (the index is loaded first),

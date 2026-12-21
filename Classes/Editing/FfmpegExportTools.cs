@@ -43,17 +43,21 @@ namespace RePlays.Editing {
         readonly ProcessLimits streamsLimits;
         readonly ProcessLimits packetsLimits;
         readonly Action<int> started;
+        // false: the span of the video packets is not measured (it reads every packet of a recording; a caller that only needs
+        // the streams, like the preview of a track, does not wait for it)
+        readonly bool measureVideoSpan;
 
-        public FfmpegExportProbe(string ffprobe, Action<int> started = null, TimeSpan? streamsTimeout = null, TimeSpan? packetsTimeout = null) {
+        public FfmpegExportProbe(string ffprobe, Action<int> started = null, TimeSpan? streamsTimeout = null, TimeSpan? packetsTimeout = null, bool measureVideoSpan = true) {
             if (string.IsNullOrWhiteSpace(ffprobe)) throw new ArgumentException("no ffprobe", nameof(ffprobe));
             this.ffprobe = ffprobe;
             this.started = started;
+            this.measureVideoSpan = measureVideoSpan;
             streamsLimits = new ProcessLimits { Timeout = streamsTimeout ?? TimeSpan.FromSeconds(30) };
             packetsLimits = new ProcessLimits { Timeout = packetsTimeout ?? TimeSpan.FromSeconds(120) };
         }
 
-        public FfmpegExportProbe(FfmpegTools tools, Action<int> started = null, TimeSpan? streamsTimeout = null, TimeSpan? packetsTimeout = null)
-            : this(tools?.Ffprobe, started, streamsTimeout, packetsTimeout) { }
+        public FfmpegExportProbe(FfmpegTools tools, Action<int> started = null, TimeSpan? streamsTimeout = null, TimeSpan? packetsTimeout = null, bool measureVideoSpan = true)
+            : this(tools?.Ffprobe, started, streamsTimeout, packetsTimeout, measureVideoSpan) { }
 
         static MediaProbe Failed(string error) => new(false, 0, false, false, null, null, null, null, error);
 
@@ -66,7 +70,7 @@ namespace RePlays.Editing {
             if (streams.ExitCode != 0) return Failed((streams.StdErr + streams.StdOut).Trim());
 
             var parsed = MediaProbeParser.ParseStreams(streams.StdOut);
-            if (!parsed.Ok || !parsed.HasVideo) return parsed;
+            if (!parsed.Ok || !parsed.HasVideo || !measureVideoSpan) return parsed;
             var packets = await PacketsAsync(path, cancel).ConfigureAwait(false);
             var (start, end) = FfmpegTools.PacketSpan(packets);
             return parsed with { VideoStart = start, VideoEnd = end };

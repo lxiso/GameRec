@@ -322,7 +322,7 @@ namespace RePlays.Editing {
 
         // the host resolved the path: it must still be one absolute, plain path to a file, with nothing a tool could read as
         // something else (an option, a protocol, a device) and not inside a working folder of an export
-        static bool TrustedSource(string path, IPathInspector inspector, out string why) {
+        internal static bool TrustedSource(string path, IPathInspector inspector, out string why) {
             why = null;
             if (!ExportArgs.SafePath(path) || path.IndexOf('\0') >= 0) why = "not an absolute path";
             else if (path.StartsWith(@"\\.\", StringComparison.Ordinal) || path.StartsWith(@"\\?\", StringComparison.Ordinal)) why = "device path";
