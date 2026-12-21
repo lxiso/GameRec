@@ -73,8 +73,9 @@ namespace RePlays.Editing {
         public required ExportDestinations Destinations { get; init; }
         public required IExportProbe Probe { get; init; }
         public required IProcessRunner Runner { get; init; }
-        // jobs that share a gate run their re-encodes one at a time
-        public ReencodeGate Gate { get; init; } = new();
+        // jobs that share a gate run their re-encodes one at a time; the default is the gate of the process, so separate
+        // services still queue together (inject another one only to isolate a test)
+        public ReencodeGate Gate { get; init; } = ReencodeGate.Shared;
         public ExportWorkspaceOptions Workspace { get; init; } = new();
         public EditLimits Limits { get; init; }
         // null: the system of this process (only the text of the concat list depends on it)

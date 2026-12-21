@@ -29,6 +29,10 @@ namespace RePlays.Editing {
     public sealed class ReencodeGate {
         readonly SemaphoreSlim slot = new(1, 1);
 
+        // the gate of this process: what ExportJobServices uses unless a gate is injected (tests), so that services built
+        // apart still share one queue
+        public static ReencodeGate Shared { get; } = new();
+
         public bool Busy => slot.CurrentCount == 0;
 
         public async Task<IDisposable> EnterAsync(CancellationToken cancel) {

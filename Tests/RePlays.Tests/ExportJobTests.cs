@@ -96,6 +96,8 @@ namespace RePlays.Tests {
         public List<ExportJobProgress> Reports { get; } = [];
         public ExportWorkspaceOptions Workspace { get; set; } = new() { Wait = _ => { } };
         public INoReplaceMover Mover { get; set; }
+        // true: every Job() builds its own ExportJobServices without a Gate, so only the default can make them share a queue
+        public bool UseProcessGate { get; set; }
 
         public JobRig(bool inLibrary = false) {
             if (inLibrary) {
@@ -131,7 +133,9 @@ namespace RePlays.Tests {
             var workspace = new ExportWorkspaceOptions {
                 Wait = Workspace.Wait, Inspector = Workspace.Inspector, Ids = Workspace.Ids, Mover = Mover ?? Workspace.Mover,
             };
-            var services = new ExportJobServices { Destinations = Env.Policy(), Probe = Probe, Runner = Runner, Gate = Gate, Workspace = workspace };
+            var services = UseProcessGate
+                ? new ExportJobServices { Destinations = Env.Policy(), Probe = Probe, Runner = Runner, Workspace = workspace }
+                : new ExportJobServices { Destinations = Env.Policy(), Probe = Probe, Runner = Runner, Gate = Gate, Workspace = workspace };
             return new ExportJob(new ExportJobInput(source ?? Media, request ?? Cut(), destinationId, jobId), services, r => {
                 lock (Reports) Reports.Add(r);
             });
@@ -436,6 +440,79 @@ namespace RePlays.Tests {
             release.SetResult();
             Assert.True((await a).Ok);
             Assert.True((await rig.Job(JobRig.Cut(mode: VideoMode.Reencode, name: "c")).RunAsync()).Ok);
+            Assert.Equal(["a.mp4", "c.mp4"], Entries(rig.DestPath("library")));
+        }
+
+        [Fact]
+        public async Task Services_built_apart_without_a_gate_share_the_process_queue() {
+            using var rig = new JobRig { UseProcessGate = true };
+            Assert.Same(ReencodeGate.Shared, new ExportJobServices { Destinations = rig.Env.Policy(), Probe = rig.Probe, Runner = rig.Runner }.Gate);
+            var release = new TaskCompletionSource();
+            var first = new TaskCompletionSource();
+            int encoding = 0, maxEncoding = 0;
+            bool taken = false;
+            rig.Runner.Script = async (args, on, ct) => {
+                if (!args.Contains("libx264")) return FakeExportRunner.Default(args, on);
+                int now = Interlocked.Increment(ref encoding);
+                maxEncoding = Math.Max(maxEncoding, now);
+                if (!taken) {
+                    taken = true;
+                    first.SetResult();
+                    await release.Task;
+                }
+                Interlocked.Decrement(ref encoding);
+                return FakeExportRunner.Default(args, on);
+            };
+            try {
+                var a = rig.Job(JobRig.Cut(mode: VideoMode.Reencode, name: "a")).RunAsync();
+                await first.Task;
+                Assert.True(ReencodeGate.Shared.Busy);
+                var queued = rig.Job(JobRig.Cut(mode: VideoMode.Reencode, name: "b"));
+                var b = queued.RunAsync();
+                var copy = await rig.Job(JobRig.Cut(mode: VideoMode.Copy, name: "c")).RunAsync();
+                Assert.Equal(ExportState.Done, copy.State);
+                Assert.Equal(ExportState.Queued, queued.State);
+                Assert.False(b.IsCompleted);
+                release.SetResult();
+                Assert.True((await a).Ok);
+                Assert.True((await b).Ok);
+                Assert.Equal(1, maxEncoding);
+            }
+            finally {
+                release.TrySetResult();
+            }
+            Assert.False(ReencodeGate.Shared.Busy);
+        }
+
+        [Fact]
+        public async Task A_job_cancelled_in_the_process_queue_does_not_leak_the_lease() {
+            using var rig = new JobRig { UseProcessGate = true };
+            var release = new TaskCompletionSource();
+            var first = new TaskCompletionSource();
+            rig.Runner.Script = async (args, on, ct) => {
+                if (!first.Task.IsCompleted) {
+                    first.SetResult();
+                    await release.Task;
+                }
+                return FakeExportRunner.Default(args, on);
+            };
+            try {
+                var a = rig.Job(JobRig.Cut(mode: VideoMode.Reencode, name: "a")).RunAsync();
+                await first.Task;
+                using var cts = new CancellationTokenSource();
+                var b = rig.Job(JobRig.Cut(mode: VideoMode.Reencode, name: "b")).RunAsync(cts.Token);
+                cts.Cancel();
+                Assert.Equal(ExportState.Cancelled, (await b).State);
+                Assert.True(ReencodeGate.Shared.Busy);
+                release.SetResult();
+                Assert.True((await a).Ok);
+                Assert.False(ReencodeGate.Shared.Busy);
+                Assert.True((await rig.Job(JobRig.Cut(mode: VideoMode.Reencode, name: "c")).RunAsync()).Ok);
+            }
+            finally {
+                release.TrySetResult();
+            }
+            Assert.False(ReencodeGate.Shared.Busy);
             Assert.Equal(["a.mp4", "c.mp4"], Entries(rig.DestPath("library")));
         }
 
