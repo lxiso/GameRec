@@ -59,6 +59,8 @@ interface Entry {
   // an old local draft being moved to the host
   legacy: { key: string; segments: DraftSegment[] } | null;
   legacyTried: boolean;
+  // the host is being asked whether the old draft's name is this video's alone
+  legacyCheck: { requestId: string; key: string; clips: { start: number; duration: number }[]; duration: number } | null;
 }
 
 const entries = new Map<string, Entry>();
@@ -370,10 +372,11 @@ function handleSaved(body: any) {
 function handler(event: Event) {
   const data = (event as Webview2Event).data;
   const name = data?.message;
-  if (name !== 'EditDraft' && name !== 'EditDraftSaved') return;
+  if (name !== 'EditDraft' && name !== 'EditDraftSaved' && name !== 'EditDraftLegacy') return;
   const body = parse(data);
   if (!body) return;
   if (name === 'EditDraft') handleDraft(body);
+  else if (name === 'EditDraftLegacy') handleLegacyCheck(body);
   else handleSaved(body);
 }
 
@@ -392,7 +395,7 @@ function open(mediaId: string, external: boolean) {
   }
   const e: Entry = {
     mediaId, mode, status: 'loading', loadCode: null, loadRequestId: null, exists: false, revision: 0, synced: [], segments: [],
-    generation: ++generations, saveState: 'idle', saveCode: null, inflight: null, conflict: null, legacy: null, legacyTried: false,
+    generation: ++generations, saveState: 'idle', saveCode: null, inflight: null, conflict: null, legacy: null, legacyTried: false, legacyCheck: null,
   };
   entries.set(mediaId, e);
   if (mode === 'local') {
@@ -435,11 +438,58 @@ function flush(mediaId: string) {
 
 // The old local draft of a video the host holds no draft of: it is sent once (ifAbsent, so a draft of the host is never
 // overwritten) and the old entry is cleared only when the host has answered ok. `clips` are percentages of the duration.
+//
+// The old drafts are by file name, and the lists the page has hold only part of the library (a game, a page, a filter), so the
+// page cannot tell that the name is this video's alone. The host can, against its whole index (references, offline and missing
+// media included): nothing is applied, and nothing of the old entry is cleared, until it has said so. If it says no, fails or
+// does not answer, the old entry stays where it is, untouched.
+export const LEGACY_NAME_MAX = 255;
+
 function offerLegacy(mediaId: string, key: string, clips: { start: number; duration: number }[], duration: number) {
   const e = entries.get(mediaId);
-  if (!e || e.status !== 'ready' || e.legacyTried || !isFinite(duration) || duration <= 0) return;
+  if (!e || e.status !== 'ready' || e.legacyTried || e.legacyCheck || !isFinite(duration) || duration <= 0) return;
   if (e.mode === 'host' && (e.inflight || e.conflict)) return;
+  const name = key.startsWith('/') ? key.slice(1) : '';
+  if (!name || name.length > LEGACY_NAME_MAX || /[\\/\u0000-\u001f]/.test(name)) return;
   e.legacyTried = true;
+  ensureListening();
+  const requestId = newRequestId();
+  e.legacyCheck = { requestId, key, clips, duration };
+  clearTimer(timeouts, `legacy:${mediaId}`);
+  timeouts.set(
+    `legacy:${mediaId}`,
+    setTimeout(() => {
+      timeouts.delete(`legacy:${mediaId}`);
+      // no answer: nothing was moved; the old entry stays and it is asked again the next time the video is opened
+      if (e.legacyCheck?.requestId === requestId) {
+        e.legacyCheck = null;
+        e.legacyTried = false;
+      }
+    }, REQUEST_TIMEOUT_MS),
+  );
+  postMessage('EditDraftLegacyCheck', { requestId, mediaId, legacyName: name });
+}
+
+function handleLegacyCheck(body: any) {
+  const e = entryFor(body, (x) => x.legacyCheck?.requestId === body.requestId);
+  if (!e || !e.legacyCheck) return;
+  const check = e.legacyCheck;
+  e.legacyCheck = null;
+  clearTimer(timeouts, `legacy:${e.mediaId}`);
+  if (body.ok !== true) {
+    // a failure of the host (not an answer about the name) may pass: it is asked again on the next opening
+    if (body.code === 'unexpected') e.legacyTried = false;
+    return;
+  }
+  if (body.unique !== true) return; // ambiguous: the old entry is kept as it is, and nothing is moved
+  applyLegacy(e, check.key, check.clips, check.duration);
+}
+
+function applyLegacy(e: Entry, key: string, clips: { start: number; duration: number }[], duration: number) {
+  const mediaId = e.mediaId;
+  // what the page does meanwhile is not undone by an answer that comes late
+  if (entries.get(mediaId) !== e || e.status !== 'ready') return;
+  if (e.mode === 'host' && (e.inflight || e.conflict)) return;
   const segments: DraftSegment[] = [];
   for (const c of clips) {
     const start = Math.max(0, (c.start / 100) * duration);

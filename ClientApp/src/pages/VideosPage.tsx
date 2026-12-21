@@ -136,26 +136,9 @@ export const VideosPage: React.FC<Props> = ({
   const missingIds = useMemo(() => missingRefs.map((v) => v.id!), [missingRefs]);
   const missingNames = useMemo(() => Object.fromEntries(missingRefs.map((v) => [v.id!, v.fileName])), [missingRefs]);
   const remux = useLibraryRemux(missingIds, revision, missingOnly && libraryCaps?.remux === true);
-  useEffect(() => {
-    if (
-      videoType === 'Sessions' &&
-      legacyVideos != null &&
-      localStorage.getItem('videoMetadata') !== null
-    ) {
-      // this purges videoMetadata of sessions that do not exist anymore
-      let json = localStorage.getItem('videoMetadata') || '{}';
-      let videoMetadata = JSON.parse(json);
-      let updatedVideoMetadata: any = {};
-      legacyVideos.forEach((video) => {
-        if (videoMetadata[`/${video.fileName}`] !== undefined) {
-          updatedVideoMetadata[`/${video.fileName}`] = videoMetadata[`/${video.fileName}`];
-        }
-      });
-      if (JSON.stringify(updatedVideoMetadata) === JSON.stringify({})) return;
-      localStorage.setItem('videoMetadata', JSON.stringify(updatedVideoMetadata));
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [legacyVideos]);
+  // The old browser drafts (videoMetadata, by file name) are not purged from here: the list this page holds is one game, one
+  // page or one filter of the library, so an entry missing from it is not an entry of a video that is gone. They are cleared by
+  // the draft store, one by one, once the host has taken them over or already holds a draft (helpers/libraryDraft.ts)
 
   useEffect(() => {
     const timer = setTimeout(() => {

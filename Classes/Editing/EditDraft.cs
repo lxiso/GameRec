@@ -15,11 +15,48 @@ namespace RePlays.Editing {
         public const string TooManySegments = "too_many_segments";
         public const string RevisionConflict = "revision_conflict";
         public const string WriteFailed = "write_failed";
+        // the old browser draft is named by a file name; it is only moved when exactly one media of the whole library has that name
+        public const string LegacyAmbiguous = "legacy_ambiguous";
         public const string Unexpected = "unexpected";
     }
 
     // Draft = what the host holds after the call (null: there is none). Applied = this call changed it
     public sealed record EditDraftOutcome(bool Ok, string Code, EditDraftInfo Draft, bool Applied);
+
+    // How many media of the whole library index carry a file name, and whether the media asked about is one of them. Every media
+    // counts, whatever its kind, state (offline, missing, unreadable...) or root (references included): the old drafts of the
+    // browser were kept by name over lists that held only part of that
+    public sealed record LegacyNameCount(bool MediaKnown, bool MediaHasName, int Matches);
+
+    public interface ILegacyNameIndex {
+        LegacyNameCount Count(string mediaId, string fileName);
+    }
+
+    public sealed class StoreLegacyNameIndex : ILegacyNameIndex {
+        readonly JsonJournalStore store;
+
+        public StoreLegacyNameIndex(JsonJournalStore store) {
+            this.store = store ?? throw new ArgumentNullException(nameof(store));
+        }
+
+        // names compare without regard to case on every system: a wrong "same" only keeps an old draft where it is
+        public LegacyNameCount Count(string mediaId, string fileName) {
+            bool known = false, has = false;
+            int matches = 0;
+            foreach (var item in store.ReadOnlyItems()) {
+                if (string.IsNullOrEmpty(item.Rel)) continue;
+                bool named = string.Equals(item.Rel.Substring(item.Rel.LastIndexOf('/') + 1), fileName, StringComparison.OrdinalIgnoreCase);
+                if (named) matches++;
+                if (item.Id == mediaId) {
+                    known = true;
+                    has = named;
+                }
+            }
+            return new LegacyNameCount(known, has, matches);
+        }
+    }
+
+    public sealed record LegacyCheckOutcome(bool Ok, string Code, bool Unique);
 
     // The cuts of a video the user has not exported yet, kept in the video's own .metadata (editDraft) so that they follow the
     // video (a move, a rename) and survive the browser's storage being cleared. The media is an id and is found the way the
@@ -37,10 +74,13 @@ namespace RePlays.Editing {
         readonly MediaMetadataService metadata;
         readonly Func<DateTime> clock;
         readonly Action<string> log;
+        readonly ILegacyNameIndex legacyNames;
 
-        public EditDraftService(IExportMediaResolver resolver, MediaMetadataService metadata, Func<DateTime> clock = null, Action<string> log = null) {
+        // legacyNames: the whole index, for the check of an old draft's name; without it no old draft is ever said to be unique
+        public EditDraftService(IExportMediaResolver resolver, MediaMetadataService metadata, Func<DateTime> clock = null, Action<string> log = null, ILegacyNameIndex legacyNames = null) {
             this.resolver = resolver ?? throw new ArgumentNullException(nameof(resolver));
             this.metadata = metadata ?? throw new ArgumentNullException(nameof(metadata));
+            this.legacyNames = legacyNames;
             this.clock = clock ?? (() => DateTime.UtcNow);
             this.log = log ?? (_ => { });
         }
@@ -51,6 +91,33 @@ namespace RePlays.Editing {
             if (media == null) refusal = new EditDraftOutcome(false, EditDraftCodes.UnknownMedia, null, false);
             else if (media.External) refusal = new EditDraftOutcome(false, EditDraftCodes.ExternalReadOnly, null, false);
             return media;
+        }
+
+        public const int MaxLegacyNameLength = 255;
+
+        // Read-only. Is `fileName` (the key of an old browser draft) the name of this media and of no other media of the whole
+        // library index? Only then may the old draft be taken as this media's. A reference is answered too (its draft stays in
+        // the browser, but it is the same name against the same index). Limits: the index is what the host knows (a file it has
+        // not listed yet is not counted), and the answer is not held: a same-named file that arrives later is not seen by it
+        public LegacyCheckOutcome CheckLegacyName(string mediaId, string fileName) {
+            try {
+                if (!LibraryExportMediaResolver.ShapeOk(mediaId) || !ValidLegacyName(fileName)) return new LegacyCheckOutcome(false, EditDraftCodes.InvalidRequest, false);
+                if (legacyNames == null) return new LegacyCheckOutcome(true, null, false);
+                var count = legacyNames.Count(mediaId, fileName);
+                if (!count.MediaKnown) return new LegacyCheckOutcome(false, EditDraftCodes.UnknownMedia, false);
+                return new LegacyCheckOutcome(true, null, count.MediaHasName && count.Matches == 1);
+            }
+            catch (Exception e) {
+                log($"EditDraftLegacyCheck: {e.GetType().Name}: {e.Message}");
+                return new LegacyCheckOutcome(false, EditDraftCodes.Unexpected, false);
+            }
+        }
+
+        // a bare file name: no folder, no control character, no "." or ".."
+        static bool ValidLegacyName(string name) {
+            if (string.IsNullOrEmpty(name) || name.Length > MaxLegacyNameLength || name == "." || name == "..") return false;
+            foreach (char c in name) if (c == '/' || c == '\\' || char.IsControl(c)) return false;
+            return true;
         }
 
         // reading never makes a sidecar and never probes the video
@@ -133,6 +200,13 @@ namespace RePlays.Editing {
         public string mediaId { get; set; }
     }
 
+    public sealed class EditDraftLegacyCheckMessage {
+        public string requestId { get; set; }
+        public string mediaId { get; set; }
+        // the file name the old browser draft was kept under (no folder)
+        public string legacyName { get; set; }
+    }
+
     public sealed class EditDraftSaveMessage {
         public string requestId { get; set; }
         public string mediaId { get; set; }
@@ -149,12 +223,14 @@ namespace RePlays.Editing {
     //                         -> EditDraft {requestId?, mediaId, ok, code?, draft?}
     //                       EditDraftSave {requestId?, mediaId, baseRevision?, mode?, segments:[{start, end}]}
     //                         -> EditDraftSaved {requestId?, mediaId, ok, code?, applied, draft?}
+    //                       EditDraftLegacyCheck {requestId?, mediaId, legacyName}
+    //                         -> EditDraftLegacy {requestId?, mediaId, ok, code?, unique}   (read-only)
     //
     // draft is {version, revision, updatedAt, segments}, in seconds; it is absent when the host holds none. On a
     // revision_conflict the draft is the one the host holds. Nothing the interface sends names a file.
     public sealed class EditDraftMessages {
         public const int MaxDataLength = 64 * 1024;
-        public static readonly IReadOnlyList<string> Names = ["EditDraftGet", "EditDraftSave"];
+        public static readonly IReadOnlyList<string> Names = ["EditDraftGet", "EditDraftSave", "EditDraftLegacyCheck"];
 
         static readonly JsonSerializerOptions Read = new() { PropertyNameCaseInsensitive = true };
 
@@ -178,6 +254,13 @@ namespace RePlays.Editing {
                             string requestId = RequestId(m?.requestId);
                             var outcome = m == null ? Invalid() : service.Get(m.mediaId);
                             Send("EditDraft", new { requestId, mediaId = Clip(m?.mediaId), ok = outcome.Ok, code = outcome.Code, draft = outcome.Draft });
+                        }
+                        break;
+                    case "EditDraftLegacyCheck": {
+                            var m = Parse<EditDraftLegacyCheckMessage>(data);
+                            string requestId = RequestId(m?.requestId);
+                            var outcome = m == null ? new LegacyCheckOutcome(false, EditDraftCodes.InvalidRequest, false) : service.CheckLegacyName(m.mediaId, m.legacyName);
+                            Send("EditDraftLegacy", new { requestId, mediaId = Clip(m?.mediaId), ok = outcome.Ok, code = outcome.Code, unique = outcome.Unique });
                         }
                         break;
                     case "EditDraftSave": {

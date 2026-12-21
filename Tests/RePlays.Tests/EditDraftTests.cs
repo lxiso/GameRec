@@ -400,6 +400,118 @@ namespace RePlays.Tests {
             Assert.False(Directory.Exists(Path.Combine(outside, ".thumbs")));
         }
 
+        // ---- the old browser draft's name, against the whole index ----
+
+        EditDraftService WithIndex(Action<JsonJournalStore> fill) {
+            var store = new JsonJournalStore(Path.Combine(h.Base, "cfg-legacy-" + Guid.NewGuid().ToString("N")));
+            store.Load();
+            store.Apply(JournalOp.ForRoot(new LibraryRoot { Id = LibraryIndexer.MainRootId, Kind = RootKind.Library, Path = h.Root, State = RootState.Online }));
+            store.Apply(JournalOp.ForRoot(new LibraryRoot { Id = "ext", Kind = RootKind.External, Path = Path.Combine(h.Base, "External"), State = RootState.Offline }));
+            fill(store);
+            return new EditDraftService(resolver, h.Services.Metadata, () => Now, h.AddLog, new StoreLegacyNameIndex(store));
+        }
+
+        static void Add(JsonJournalStore store, string id, string root, string rel, ItemState state = ItemState.Ok) =>
+            store.Apply(JournalOp.Upsert(new MediaRecord { Id = id, RootId = root, Rel = rel, Kind = MediaKind.Session, State = state }));
+
+        [Fact]
+        public void A_name_held_by_one_media_of_the_index_is_unique_whatever_the_game_it_is_in() {
+            var s = WithIndex(st => {
+                Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4");
+                Add(st, "m2", LibraryIndexer.MainRootId, "Other/b-ses.mp4");
+            });
+            var check = s.CheckLegacyName("m1", "a-ses.mp4");
+            Assert.True(check.Ok);
+            Assert.True(check.Unique);
+            Assert.True(s.CheckLegacyName("m1", "A-SES.MP4").Unique);
+        }
+
+        [Fact]
+        public void The_same_name_in_another_game_or_folder_is_not_unique() {
+            var s = WithIndex(st => {
+                Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4");
+                Add(st, "m2", LibraryIndexer.MainRootId, "Other/a-ses.mp4");
+            });
+            Assert.False(s.CheckLegacyName("m1", "a-ses.mp4").Unique);
+            Assert.False(s.CheckLegacyName("m2", "a-ses.mp4").Unique);
+        }
+
+        [Theory]
+        [InlineData(ItemState.Offline)]
+        [InlineData(ItemState.Missing)]
+        [InlineData(ItemState.Unreadable)]
+        [InlineData(ItemState.Incoming)]
+        public void The_same_name_in_a_reference_or_a_state_the_player_does_not_list_still_counts(ItemState state) {
+            var s = WithIndex(st => {
+                Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4");
+                Add(st, "x1", "ext", "Elsewhere/a-ses.mp4", state);
+            });
+            Assert.False(s.CheckLegacyName("m1", "a-ses.mp4").Unique);
+            Assert.False(s.CheckLegacyName("x1", "a-ses.mp4").Unique);
+        }
+
+        [Fact]
+        public void A_reference_with_a_name_of_its_own_is_unique_and_a_name_that_is_not_the_medias_is_not() {
+            var s = WithIndex(st => {
+                Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4");
+                Add(st, "x1", "ext", "Elsewhere/match.mp4");
+            });
+            Assert.True(s.CheckLegacyName("x1", "match.mp4").Unique);
+            Assert.False(s.CheckLegacyName("x1", "a-ses.mp4").Unique);
+            Assert.False(s.CheckLegacyName("m1", "nothing.mp4").Unique);
+        }
+
+        [Theory]
+        [InlineData("")]
+        [InlineData(null)]
+        [InlineData("..")]
+        [InlineData("Game/a-ses.mp4")]
+        [InlineData("Game\\a-ses.mp4")]
+        [InlineData("C:\\x\\a-ses.mp4")]
+        [InlineData("a\nb.mp4")]
+        public void A_name_that_is_not_a_bare_file_name_is_refused(string name) {
+            var s = WithIndex(st => Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4"));
+            var check = s.CheckLegacyName("m1", name);
+            Assert.False(check.Ok);
+            Assert.Equal(EditDraftCodes.InvalidRequest, check.Code);
+            Assert.False(check.Unique);
+        }
+
+        [Fact]
+        public void An_unknown_media_or_no_index_never_says_unique() {
+            var s = WithIndex(st => Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4"));
+            Assert.Equal(EditDraftCodes.UnknownMedia, s.CheckLegacyName("nobody", "a-ses.mp4").Code);
+            Assert.False(service.CheckLegacyName("m1", "a-ses.mp4").Unique);
+        }
+
+        [Fact]
+        public void The_check_writes_nothing() {
+            var s = WithIndex(st => Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4"));
+            Assert.True(s.CheckLegacyName("m1", "a-ses.mp4").Unique);
+            Assert.False(File.Exists(sidecar));
+        }
+
+        [Fact]
+        public void The_check_message_answers_with_the_request_id_and_unique() {
+            var s = WithIndex(st => {
+                Add(st, "m1", LibraryIndexer.MainRootId, "Game/a-ses.mp4");
+                Add(st, "m2", LibraryIndexer.MainRootId, "Other/dup.mp4");
+                Add(st, "m3", LibraryIndexer.MainRootId, "Third/dup.mp4");
+            });
+            var w = new Wire(s);
+            w.Messages.Handle("EditDraftLegacyCheck", "{\"requestId\":\"r-9\",\"mediaId\":\"m1\",\"legacyName\":\"a-ses.mp4\"}");
+            w.Messages.Handle("EditDraftLegacyCheck", "{\"requestId\":\"r-10\",\"mediaId\":\"m2\",\"legacyName\":\"dup.mp4\"}");
+            w.Messages.Handle("EditDraftLegacyCheck", "not json");
+            Assert.All(w.Sent, x => Assert.Equal("EditDraftLegacy", x.name));
+            Assert.Equal("r-9", w.Sent[0].data.GetProperty("requestId").GetString());
+            Assert.True(w.Sent[0].data.GetProperty("ok").GetBoolean());
+            Assert.True(w.Sent[0].data.GetProperty("unique").GetBoolean());
+            Assert.True(w.Sent[1].data.GetProperty("ok").GetBoolean());
+            Assert.False(w.Sent[1].data.GetProperty("unique").GetBoolean());
+            Assert.False(w.Sent[2].data.GetProperty("ok").GetBoolean());
+            Assert.False(w.Sent[2].data.GetProperty("unique").GetBoolean());
+        }
+
         // ---- the messages ----
 
         sealed class Wire {

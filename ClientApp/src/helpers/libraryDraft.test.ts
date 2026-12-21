@@ -30,6 +30,13 @@ const B = [{ start: 10, end: 20 }, { start: 30, end: 40 }];
 const draft = (revision: number, segments: any[]) => ({ version: 1, revision, segments });
 const answerGet = (id: string, d?: any) => deliver('EditDraft', { requestId: last('EditDraftGet').data.requestId, mediaId: id, ok: true, draft: d });
 const answerSave = (id: string, body: any) => deliver('EditDraftSaved', { requestId: last('EditDraftSave').data.requestId, mediaId: id, ...body });
+const answerLegacy = (id: string, body: any = { ok: true, unique: true }) =>
+  deliver('EditDraftLegacy', { requestId: last('EditDraftLegacyCheck').data.requestId, mediaId: id, ...body });
+// the page offers the old draft and the host answers whether the name is the video's alone
+function offerChecked(view: { result: { current: ReturnType<typeof useEditDraft> } }, clips: any, answer: any = { ok: true, unique: true }, id = 'm1') {
+  act(() => view.result.current.offerLegacy('/x.mp4', clips, 200));
+  if (answer) answerLegacy(id, answer);
+}
 
 function open(id = 'm1', external = false) {
   return renderHook(({ id, external }) => useEditDraft(id, external), { initialProps: { id, external } });
@@ -367,7 +374,7 @@ describe('moving the old local draft to the host', () => {
     legacy(OLD);
     const view = open();
     answerGet('m1');
-    act(() => view.result.current.offerLegacy('/x.mp4', readLegacyClips('/x.mp4')!, 200));
+    offerChecked(view, readLegacyClips('/x.mp4')!);
     expect(sent('EditDraftSave')).toHaveLength(1);
     expect(last('EditDraftSave').data).toEqual({ requestId: expect.any(String), mediaId: 'm1', mode: 'ifAbsent', segments: OLD_SECONDS });
     expect(view.result.current.segments).toEqual(OLD_SECONDS);
@@ -377,7 +384,7 @@ describe('moving the old local draft to the host', () => {
     expect(entry('/y.mp4')).toBeDefined();
     expect(view.result.current.saveState).toBe('idle');
     // offered again: nothing is sent
-    act(() => view.result.current.offerLegacy('/x.mp4', OLD, 200));
+    offerChecked(view, OLD);
     expect(sent('EditDraftSave')).toHaveLength(1);
   });
 
@@ -385,7 +392,7 @@ describe('moving the old local draft to the host', () => {
     legacy(OLD);
     const view = open();
     answerGet('m1');
-    act(() => view.result.current.offerLegacy('/x.mp4', OLD, 200));
+    offerChecked(view, OLD);
     answerSave('m1', { ok: false, code: 'invalid_segments', applied: false });
     expect(entry('/x.mp4')).toBeDefined();
     expect(view.result.current.saveState).toBe('failed');
@@ -400,7 +407,7 @@ describe('moving the old local draft to the host', () => {
     legacy(OLD);
     const view = open();
     answerGet('m1');
-    act(() => view.result.current.offerLegacy('/x.mp4', OLD, 200));
+    offerChecked(view, OLD);
     // the host got a draft in between: ifAbsent does not write and answers with it
     answerSave('m1', { ok: true, applied: false, draft: draft(3, B) });
     expect(view.result.current.segments).toEqual(B);
@@ -413,7 +420,7 @@ describe('moving the old local draft to the host', () => {
     legacy(OLD);
     const view = open();
     answerGet('m1', draft(2, []));
-    act(() => view.result.current.offerLegacy('/x.mp4', OLD, 200));
+    offerChecked(view, OLD);
     expect(sent('EditDraftSave')).toHaveLength(0);
     expect(view.result.current.segments).toEqual([]);
     expect(entry('/x.mp4')).toBeUndefined();
@@ -424,7 +431,7 @@ describe('moving the old local draft to the host', () => {
     legacy([]);
     let view = open();
     answerGet('m1');
-    act(() => view.result.current.offerLegacy('/x.mp4', [], 200));
+    offerChecked(view, []);
     expect(sent('EditDraftSave')).toHaveLength(0);
     expect(entry('/x.mp4')).toBeUndefined();
 
@@ -433,7 +440,7 @@ describe('moving the old local draft to the host', () => {
     posted.length = 0;
     view = open();
     answerGet('m1');
-    act(() => view.result.current.offerLegacy('/x.mp4', [{ start: 99, duration: 0 }], 200));
+    offerChecked(view, [{ start: 99, duration: 0 }]);
     expect(sent('EditDraftSave')).toHaveLength(0);
     expect(entry('/x.mp4')).toBeDefined();
   });
@@ -451,8 +458,8 @@ describe('moving the old local draft to the host', () => {
   it('moves the old draft of a reference to the browser by media id, and never to the host', () => {
     legacy(OLD);
     const view = open('r1', true);
-    act(() => view.result.current.offerLegacy('/x.mp4', OLD, 200));
-    expect(posted).toEqual([]);
+    offerChecked(view, OLD, undefined, 'r1');
+    expect(posted.map((p) => p.message)).toEqual(['EditDraftLegacyCheck']);
     expect(JSON.parse(localStorage.getItem(LOCAL_KEY)!).r1.segments).toEqual(OLD_SECONDS);
     expect(view.result.current.segments).toEqual(OLD_SECONDS);
     expect(entry('/x.mp4')).toBeUndefined();
@@ -462,8 +469,104 @@ describe('moving the old local draft to the host', () => {
     localStorage.setItem(LOCAL_KEY, JSON.stringify({ r1: { version: 1, segments: B } }));
     legacy(OLD);
     const view = open('r1', true);
-    act(() => view.result.current.offerLegacy('/x.mp4', OLD, 200));
+    offerChecked(view, OLD, undefined, 'r1');
     expect(view.result.current.segments).toEqual(B);
     expect(entry('/x.mp4')).toBeUndefined();
+  });
+});
+
+describe('the old draft is moved only when the host says its name is the video\'s alone', () => {
+  const OLD = [{ id: 1, start: 10, duration: 20 }];
+  const legacy = () => localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: OLD } }));
+  const entry = () => JSON.parse(localStorage.getItem('videoMetadata')!)['/x.mp4'];
+
+  it('asks by media id and the bare name, nothing else, and sends nothing to save before the answer', () => {
+    legacy();
+    const view = open();
+    answerGet('m1');
+    offerChecked(view, OLD, null);
+    expect(sent('EditDraftLegacyCheck')).toHaveLength(1);
+    expect(last('EditDraftLegacyCheck').data).toEqual({ requestId: expect.stringMatching(/^[A-Za-z0-9_-]{1,64}$/), mediaId: 'm1', legacyName: 'x.mp4' });
+    expect(sent('EditDraftSave')).toHaveLength(0);
+    expect(view.result.current.segments).toEqual([]);
+    expect(entry()).toBeDefined();
+  });
+
+  it.each([
+    ['not unique', { ok: true, unique: false }],
+    ['a failure', { ok: false, code: 'unexpected', unique: false }],
+    ['an unknown media', { ok: false, code: 'unknown_media', unique: false }],
+    ['no flag', { ok: true }],
+  ])('keeps the old entry untouched and the timeline empty when the host says %s', (_, answer) => {
+    legacy();
+    const view = open();
+    answerGet('m1');
+    offerChecked(view, OLD, answer);
+    advance(SAVE_DEBOUNCE_MS * 4);
+    expect(sent('EditDraftSave')).toHaveLength(0);
+    expect(view.result.current.segments).toEqual([]);
+    expect(entry()).toEqual({ clips: OLD });
+  });
+
+  it('does not clear the old entry because the host holds a draft of this media when the name is not unique', () => {
+    legacy();
+    const view = open();
+    answerGet('m1', { version: 1, revision: 2, segments: [{ start: 1, end: 2 }] });
+    offerChecked(view, OLD, { ok: true, unique: false });
+    expect(entry()).toEqual({ clips: OLD });
+  });
+
+  it('keeps the old entry and moves nothing when the host does not answer, and asks again when the video is opened again', () => {
+    legacy();
+    let view = open();
+    answerGet('m1');
+    offerChecked(view, OLD, null);
+    advance(REQUEST_TIMEOUT_MS);
+    // a late answer is of a request that is gone
+    answerLegacy('m1');
+    expect(sent('EditDraftSave')).toHaveLength(0);
+    expect(entry()).toEqual({ clips: OLD });
+    offerChecked(view, OLD, null);
+    expect(sent('EditDraftLegacyCheck')).toHaveLength(2);
+  });
+
+  it('does not take an answer of another request', () => {
+    legacy();
+    const view = open();
+    answerGet('m1');
+    offerChecked(view, OLD, null);
+    deliver('EditDraftLegacy', { requestId: 'other', mediaId: 'm1', ok: true, unique: true });
+    deliver('EditDraftLegacy', { mediaId: 'm1', ok: true, unique: true });
+    expect(sent('EditDraftSave')).toHaveLength(0);
+  });
+
+  it('does not move a draft over what the user did while the host was asked', () => {
+    legacy();
+    const view = open();
+    answerGet('m1');
+    offerChecked(view, OLD, null);
+    act(() => view.result.current.edit([{ start: 1, end: 2 }]));
+    answerLegacy('m1');
+    expect(view.result.current.segments).toEqual([{ start: 1, end: 2 }]);
+    advance(SAVE_DEBOUNCE_MS);
+    expect(last('EditDraftSave').data).not.toHaveProperty('mode');
+    expect(entry()).toEqual({ clips: OLD });
+  });
+
+  it('does not ask for a name that is not a bare file name', () => {
+    localStorage.setItem('videoMetadata', JSON.stringify({ '/a/b.mp4': { clips: OLD }, '/..\\x.mp4': { clips: OLD }, '/':{ clips: OLD }, ['/' + 'n'.repeat(300)]: { clips: OLD } }));
+    const view = open();
+    answerGet('m1');
+    for (const key of ['/a/b.mp4', '/..\\x.mp4', '/', '/' + 'n'.repeat(300), 'x.mp4']) act(() => view.result.current.offerLegacy(key, OLD, 200));
+    expect(sent('EditDraftLegacyCheck')).toHaveLength(0);
+  });
+
+  it('asks about a reference too, and moves nothing to the host', () => {
+    legacy();
+    const view = open('r1', true);
+    offerChecked(view, OLD, { ok: true, unique: false }, 'r1');
+    expect(JSON.parse(localStorage.getItem(LOCAL_KEY) || '{}')).toEqual({});
+    expect(entry()).toEqual({ clips: OLD });
+    expect(sent('EditDraftSave')).toHaveLength(0);
   });
 });

@@ -805,7 +805,8 @@ namespace RePlays.Utils {
                 var service = new EditDraftService(
                     new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
                     Metadata,
-                    log: line => Logger.WriteLine(line));
+                    log: line => Logger.WriteLine(line),
+                    legacyNames: new StoreLegacyNameIndex(facade.Store));
                 return editDraftMessages = new EditDraftMessages(service,
                     (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
                     line => Logger.WriteLine(line));

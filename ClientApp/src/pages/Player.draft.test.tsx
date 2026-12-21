@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { MemoryRouter, Route } from 'react-router-dom';
+import { MemoryRouter, Route, useHistory } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const posted: { message: string; data: any }[] = [];
@@ -58,6 +58,9 @@ function play(url: string, videos: Video[]) {
 }
 // the host answers the read of the draft of a video
 const answerGet = (mediaId: string, d?: any) => deliver('EditDraft', { requestId: last('EditDraftGet').data.requestId, mediaId, ok: true, draft: d });
+// the host says whether the name of an old draft is this video's alone, in the whole library
+const answerLegacy = (mediaId: string, unique = true) =>
+  deliver('EditDraftLegacy', { requestId: last('EditDraftLegacyCheck').data.requestId, mediaId, ok: true, unique });
 const answerSave = (mediaId: string, body: any) => deliver('EditDraftSaved', { requestId: last('EditDraftSave').data.requestId, mediaId, ...body });
 const clipBoxes = () => [...document.querySelectorAll<HTMLElement>('[data-index]')];
 // the user deletes the clip at `index` from the menu of the right button
@@ -205,6 +208,10 @@ describe('moving the old drafts of the browser', () => {
     play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' }), video({ id: 'o', fileName: 'other.mp4' })]);
     expect(sent('EditDraftSave')).toHaveLength(0);
     answerGet('a');
+    expect(sent('EditDraftSave')).toHaveLength(0);
+    expect(last('EditDraftLegacyCheck').data).toEqual({ requestId: expect.any(String), mediaId: 'a', legacyName: 'x.mp4' });
+    expect(clipBoxes()).toHaveLength(0);
+    answerLegacy('a');
     expect(sent('EditDraftSave')).toHaveLength(1);
     expect(last('EditDraftSave').data).toEqual({ requestId: expect.any(String), mediaId: 'a', mode: 'ifAbsent', segments: SEGMENTS });
     expect(clipBoxes().map((c) => c.style.left)).toEqual(['10%', '50%']);
@@ -220,6 +227,7 @@ describe('moving the old drafts of the browser', () => {
     localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: OLD } }));
     play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
     answerGet('a');
+    answerLegacy('a');
     answerSave('a', { ok: false, code: 'write_failed', applied: false });
     expect(legacyEntry('/x.mp4')).toBeDefined();
     expect(clipBoxes()).toHaveLength(2);
@@ -232,6 +240,9 @@ describe('moving the old drafts of the browser', () => {
     answerGet('a', draft(3, [{ start: 70, end: 80 }]));
     expect(sent('EditDraftSave')).toHaveLength(0);
     expect(clipBoxes().map((c) => c.style.left)).toEqual(['70%']);
+    // the host holds a draft of this video, but the old entry is cleared only once the name is known to be this video's alone
+    expect(legacyEntry('/x.mp4')).toBeDefined();
+    answerLegacy('a');
     expect(legacyEntry('/x.mp4')).toBeUndefined();
   });
 
@@ -242,6 +253,7 @@ describe('moving the old drafts of the browser', () => {
     answerGet('b');
     advance(SAVE_DEBOUNCE_MS * 4);
     expect(sent('EditDraftSave')).toHaveLength(0);
+    expect(sent('EditDraftLegacyCheck')).toHaveLength(0);
     expect(clipBoxes()).toHaveLength(0);
     expect(legacyEntry('/x.mp4')).toBeDefined();
   });
@@ -258,6 +270,7 @@ describe('moving the old drafts of the browser', () => {
     localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: [] } }));
     play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
     answerGet('a');
+    answerLegacy('a');
     expect(sent('EditDraftSave')).toHaveLength(0);
     expect(legacyEntry('/x.mp4')).toBeUndefined();
   });
@@ -279,8 +292,11 @@ describe('a reference', () => {
   it('keeps the old draft of an unambiguous name as the draft of the reference, in the browser', () => {
     localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: OLD } }));
     play('/player/G/x.mp4/Clips?id=r1', [reference('r1')]);
+    expect(clipBoxes()).toHaveLength(0);
+    expect(legacyEntry('/x.mp4')).toBeDefined();
+    answerLegacy('r1');
     expect(clipBoxes().map((c) => c.style.left)).toEqual(['10%', '50%']);
-    expect(posted).toEqual([]);
+    expect(posted.map((p) => p.message)).toEqual(['EditDraftLegacyCheck']);
     expect(JSON.parse(localStorage.getItem(LOCAL_KEY)!).r1.segments).toEqual(SEGMENTS);
     expect(legacyEntry('/x.mp4')).toBeUndefined();
   });
@@ -289,5 +305,132 @@ describe('a reference', () => {
     localStorage.setItem(LOCAL_KEY, JSON.stringify({ r1: { version: 1, segments: SEGMENTS }, r2: { version: 1, segments: [{ start: 1, end: 2 }] } }));
     play('/player/G/x.mp4/Clips?id=r2', [reference('r1'), reference('r2')]);
     expect(clipBoxes().map((c) => c.style.left)).toEqual(['1%']);
+  });
+});
+
+describe('the old draft is moved only when the host says the name is this video\'s alone', () => {
+  it('moves nothing when the page sees one video of that name but the host knows of another (another game, outside the list the page holds)', () => {
+    localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: OLD } }));
+    // the list of the page holds only this game: the page cannot see the x.mp4 of the other
+    play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
+    answerGet('a');
+    answerLegacy('a', false);
+    advance(SAVE_DEBOUNCE_MS * 4);
+    expect(sent('EditDraftSave')).toHaveLength(0);
+    expect(clipBoxes()).toHaveLength(0);
+    expect(legacyEntry('/x.mp4')).toEqual({ clips: OLD });
+  });
+
+  it('keeps the old draft through the user\'s own edit and save when the name was not unique', () => {
+    localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: OLD } }));
+    play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
+    answerGet('a', draft(2, SEGMENTS));
+    answerLegacy('a', false);
+    deleteClip(0);
+    advance(SAVE_DEBOUNCE_MS);
+    answerSave('a', { ok: true, applied: true, draft: draft(3, [SEGMENTS[1]]) });
+    expect(last('EditDraftSave').data).not.toHaveProperty('mode');
+    expect(legacyEntry('/x.mp4')).toEqual({ clips: OLD });
+  });
+
+  it('keeps the old draft when the host does not answer the question', () => {
+    localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: OLD } }));
+    play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
+    answerGet('a');
+    advance(REQUEST_TIMEOUT_MS);
+    expect(sent('EditDraftSave')).toHaveLength(0);
+    expect(legacyEntry('/x.mp4')).toEqual({ clips: OLD });
+  });
+});
+
+describe('what the draft puts on the timeline is not taken for an edit of the user', () => {
+  it('writes nothing back when the draft is read, on leaving the page or on pagehide', () => {
+    const view = play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
+    answerGet('a', draft(2, SEGMENTS));
+    expect(clipBoxes()).toHaveLength(2);
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    view.unmount();
+    advance(SAVE_DEBOUNCE_MS * 4);
+    expect(sent('EditDraftSave')).toEqual([]);
+  });
+
+  it('writes nothing back when the draft is empty or could not be read, on leaving the page or on pagehide', () => {
+    const view = play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    answerGet('a', draft(2, []));
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    view.unmount();
+    expect(sent('EditDraftSave')).toEqual([]);
+
+    posted.length = 0;
+    resetDraftsForTests();
+    const failed = play('/player/G/x.mp4/Clips?id=b', [video({ id: 'b' })]);
+    advance(REQUEST_TIMEOUT_MS);
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    failed.unmount();
+    expect(sent('EditDraftSave')).toEqual([]);
+  });
+
+  it('does not save the empty timeline over a draft that arrives after the player was told to leave', () => {
+    const view = play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    answerGet('a', draft(2, SEGMENTS));
+    view.unmount();
+    advance(SAVE_DEBOUNCE_MS * 4);
+    expect(sent('EditDraftSave')).toEqual([]);
+  });
+
+  it('reads the draft of a reference without rewriting it', () => {
+    const stored = { r1: { version: 1, segments: SEGMENTS } };
+    localStorage.setItem(LOCAL_KEY, JSON.stringify(stored));
+    const view = play('/player/G/x.mp4/Clips?id=r1', [reference('r1')]);
+    act(() => {
+      window.dispatchEvent(new Event('pagehide'));
+    });
+    view.unmount();
+    expect(localStorage.getItem(LOCAL_KEY)).toBe(JSON.stringify(stored));
+  });
+});
+
+describe('going from one video to another', () => {
+  it('puts the draft of the next video on the timeline by the next video\'s length, not by the last one\'s', () => {
+    localStorage.setItem(LOCAL_KEY, JSON.stringify({ r1: { version: 1, segments: SEGMENTS }, r2: { version: 1, segments: [{ start: 10, end: 20 }] } }));
+    let length = 100;
+    Object.defineProperty(HTMLMediaElement.prototype, 'duration', { configurable: true, get: () => length });
+    let go: (url: string) => void = () => {};
+    const Go = () => {
+      const history = useHistory();
+      go = (url) => history.push(url);
+      return null;
+    };
+    render(
+      <ContextMenuContext.Provider value={{ setItems: (items) => (menu = items), setPosition: () => {} }}>
+        <MemoryRouter initialEntries={['/player/G/x.mp4/Clips?id=r1']}>
+          <Go />
+          <Route exact path='/player/:game/:video/:videoType'>
+            <Player videos={[reference('r1'), reference('r2')]} />
+          </Route>
+        </MemoryRouter>
+      </ContextMenuContext.Provider>,
+    );
+    fireEvent.loadedMetadata(document.querySelector('video')!);
+    expect(clipBoxes().map((c) => c.style.left)).toEqual(['10%', '50%']);
+
+    length = 200;
+    act(() => go('/player/G/x.mp4/Clips?id=r2'));
+    fireEvent.loadedMetadata(document.querySelector('video')!);
+    // 10s..20s of 200 s
+    expect(clipBoxes().map((c) => [c.style.left, c.style.width])).toEqual([['5%', '5%']]);
+    expect(JSON.parse(localStorage.getItem(LOCAL_KEY)!)).toEqual({ r1: { version: 1, segments: SEGMENTS }, r2: { version: 1, segments: [{ start: 10, end: 20 }] } });
   });
 });

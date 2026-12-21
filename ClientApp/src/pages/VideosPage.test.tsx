@@ -92,6 +92,16 @@ describe('the videos page', () => {
     expect(lastQuery().kinds).toEqual(['Session']);
   });
 
+  it('does not purge the old browser drafts of videos the list it holds does not have (another game, a filter, a page)', () => {
+    const old = { '/a-ses.mp4': { clips: [{ id: 1, start: 1, duration: 1 }] }, '/elsewhere.mp4': { clips: [{ id: 2, start: 2, duration: 2 }] } };
+    localStorage.setItem('videoMetadata', JSON.stringify(old));
+    const view = render(page([A]));
+    view.rerender(page([B]));
+    view.rerender(page([]));
+    expect(JSON.parse(localStorage.getItem('videoMetadata')!)).toEqual(old);
+    localStorage.clear();
+  });
+
   it('keeps the same videos selected when the list changes under it', () => {
     const { rerender } = render(page([A, B, C]));
     fireEvent.click(screen.getByLabelText('select G/b-ses.mp4'));
