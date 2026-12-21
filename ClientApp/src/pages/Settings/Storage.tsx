@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import Button from '../../components/Button';
 import DirectoryBrowser from '../../components/DirectoryBrowser';
 import { postMessage } from '../../helpers/messenger';
-import React, {KeyboardEvent, ChangeEvent} from 'react';
+import React, {KeyboardEvent, ChangeEvent, useState} from 'react';
 import StoragePanel from '../../components/StoragePanel';
 import RootsPanel from '../../components/RootsPanel';
 
@@ -14,6 +14,10 @@ interface Props {
 
 export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
   const { t } = useTranslation();
+
+  // settings arrive after the first render, so the select follows them; a choice the user made (and saved) wins over them
+  const [chosenImportMode, setChosenImportMode] = useState<'reference' | 'copy' | undefined>(undefined);
+  const importMode = chosenImportMode ?? (settings?.library?.import?.defaultMode === 'copy' ? 'copy' : 'reference');
 
   const validate = (e: ChangeEvent<HTMLInputElement>) => {
     let value: number | string = parseInt(e.target.value);
@@ -198,8 +202,13 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
         <select
           className='ml-2 px-2 py-1 rounded border border-gray-400 bg-transparent'
           aria-label={t('storageImportDefaultMode')}
-          defaultValue={settings?.library?.import?.defaultMode === 'copy' ? 'copy' : 'reference'}
-          onChange={(e) => setLibrary((library) => ((library.import ??= { defaultMode: 'reference' }).defaultMode = e.target.value === 'copy' ? 'copy' : 'reference'))}
+          value={importMode}
+          onChange={(e) => {
+            if (!settings) return;
+            const mode = e.target.value === 'copy' ? 'copy' : 'reference';
+            setChosenImportMode(mode);
+            setLibrary((library) => ((library.import ??= { defaultMode: 'reference' }).defaultMode = mode));
+          }}
         >
           <option value='reference'>{t('storageImportModeReference')}</option>
           <option value='copy'>{t('storageImportModeCopy')}</option>
