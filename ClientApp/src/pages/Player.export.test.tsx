@@ -18,6 +18,7 @@ vi.mock('react-i18next', () => ({
 
 import Player from './Player';
 import { resetExportsForTests } from '../helpers/libraryExport';
+import { resetDraftsForTests } from '../helpers/libraryDraft';
 
 const deliver = (message: string, body: any) =>
   act(() => {
@@ -31,7 +32,10 @@ const reference = () => video({ id: 'r1', external: true, imported: true, mediaU
 
 // two clips in the percentages of a video of 100 seconds: 10s..30s and 50s..60s
 function play(url: string, videos: Video[]) {
-  localStorage.setItem('videoMetadata', JSON.stringify({ '/x.mp4': { clips: [{ id: 1, start: 10, duration: 20 }, { id: 2, start: 50, duration: 10 }] } }));
+  const id = new URLSearchParams(url.split('?')[1]).get('id')!;
+  const isReference = videos.find((v) => v.id === id)?.external === true;
+  // a reference keeps its cuts in the browser, the others are read from the host
+  if (isReference) localStorage.setItem('editDraftLocal', JSON.stringify({ [id]: { segments: SEGMENTS } }));
   const tree = (
     <MemoryRouter initialEntries={[url]}>
       <Route exact path='/player/:game/:video/:videoType'>
@@ -41,15 +45,20 @@ function play(url: string, videos: Video[]) {
   );
   const view = render(tree);
   fireEvent.loadedMetadata(document.querySelector('video')!);
+  if (!isReference) {
+    const get = sent('EditDraftGet').filter((g) => g.data.mediaId === id).pop()!;
+    deliver('EditDraft', { requestId: get.data.requestId, mediaId: id, ok: true, draft: { version: 1, revision: 1, segments: SEGMENTS } });
+  }
   return view;
 }
-const saveButton = () => document.querySelector('button[title^="playerItem08"]') as HTMLButtonElement;
 const SEGMENTS = [{ start: 10, end: 30 }, { start: 50, end: 60 }];
+const saveButton = () => document.querySelector('button[title^="playerItem08"]') as HTMLButtonElement;
 
 beforeEach(() => {
   posted.length = 0;
   listeners.length = 0;
   resetExportsForTests();
+  resetDraftsForTests();
   Element.prototype.scrollIntoView = vi.fn();
   Object.defineProperty(HTMLMediaElement.prototype, 'duration', { configurable: true, get: () => 100 });
   HTMLMediaElement.prototype.play = vi.fn(() => Promise.resolve());
@@ -57,6 +66,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   resetExportsForTests();
+  resetDraftsForTests();
   localStorage.clear();
 });
 

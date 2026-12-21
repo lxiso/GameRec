@@ -7,6 +7,8 @@ import { SyntheticEvent, useContext, useEffect, useRef, useState } from 'react';
 import { postMessage } from '../helpers/messenger';
 import { isActive, toSegments, useExport } from '../helpers/libraryExport';
 import ExportStatus from '../components/ExportStatus';
+import DraftStatus from '../components/DraftStatus';
+import { DraftSegment, readLegacyClips, useEditDraft } from '../helpers/libraryDraft';
 import UploadModal from '../components/UploadModal';
 import Bookmark from '../components/Bookmark';
 import { ContextMenuContext, ModalContext } from '../Contexts';
@@ -27,6 +29,18 @@ const ZOOMS = [
 
 // Chromium refuses rates below 0.0625x, so that is what the ".05x" option really plays at
 const PLAYBACK_RATES = [0.0625, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4];
+
+// The clips of the timeline are percentages of the duration, the draft is in seconds
+let clipCount = 0;
+function segmentsToClips(segments: DraftSegment[], duration: number): Clip[] {
+  const out: Clip[] = [];
+  for (const s of segments) {
+    const start = Math.max(0, s.start);
+    const end = Math.min(duration, s.end);
+    if (end > start) out.push({ id: Date.now() * 1000 + (clipCount++ % 1000), start: (start / duration) * 100, duration: ((end - start) / duration) * 100 });
+  }
+  return out;
+}
 
 function formatPlaybackRate(rate: number) {
   return (rate === 0.0625 ? '.05' : (rate + '').replace(/^0+/, '')) + 'x';
@@ -65,6 +79,16 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const modalCtx = useContext(ModalContext);
   // the export of this video (by its id in the library): it goes on in the host while the page is closed
   const exporting = useExport(current?.id);
+  // the cuts of this video: the host holds them by its id (a reference keeps them in this browser); a video with no id is kept
+  // the old way, by its name
+  const draft = useEditDraft(current?.id, external);
+  const [duration, setDuration] = useState(0);
+  const shown = useRef(-1);
+  const editable = useRef(false);
+  const legacyOffered = useRef(false);
+  const hasId = !!current?.id;
+  // two videos with one name cannot be told apart by the old drafts, which are by name
+  const sameName = current ? videos.filter((v) => v.fileName === current.fileName).length > 1 : false;
 
   useEffect(() => {
     var seekDragging = false,
@@ -243,7 +267,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
     document.addEventListener('mouseup', handleOnMouseUp);
     document.addEventListener('wheel', handleWheelScroll);
 
-    if (clips.length !== 0) {
+    if (!hasId && clips.length !== 0) {
       let videoMetadata = JSON.parse(localStorage.getItem('videoMetadata')!);
       videoMetadata[`/${video}`] = { clips };
       localStorage.setItem('videoMetadata', JSON.stringify(videoMetadata));
@@ -257,6 +281,44 @@ export const Player: React.FC<Props> = ({ videos }) => {
       document.removeEventListener('wheel', handleWheelScroll);
     };
   }, [clips, bookmarks, contextMenuCtx, currentZoom]);
+
+  // another video: nothing of the last one is kept on the timeline
+  useEffect(() => {
+    shown.current = -1;
+    editable.current = false;
+    legacyOffered.current = false;
+    setDuration(0);
+    setClips((c) => (c.length ? [] : c));
+  }, [current?.id]);
+
+  // what the draft holds is put on the timeline when it is read (and when the user takes the saved one over theirs)
+  useEffect(() => {
+    if (!hasId || draft.status !== 'ready' || !duration || shown.current === draft.generation) return;
+    shown.current = draft.generation;
+    setClips(segmentsToClips(draft.segments, duration));
+    editable.current = true;
+  }, [draft.generation, draft.status, duration, hasId]);
+
+  // the old draft of this video, by name: moved once, and only when it is this video and no other that it belongs to
+  useEffect(() => {
+    if (!hasId || !editable.current || shown.current !== draft.generation || legacyOffered.current) return;
+    legacyOffered.current = true;
+    if (!current || current.fileName !== video || sameName) return;
+    const key = `/${video}`;
+    const old = readLegacyClips(key);
+    if (old) draft.offerLegacy(key, old, duration);
+  }, [draft.generation, draft.status, duration, hasId, clips]);
+
+  // an edit goes to the draft (which holds it back a moment: a drag is one edit, at its end)
+  useEffect(() => {
+    if (!hasId || !editable.current || shown.current !== draft.generation || !duration) return;
+    draft.edit(
+      toSegments(
+        clips.map((clip) => ({ start: (clip.start / 100) * duration, duration: (clip.duration / 100) * duration })),
+        duration,
+      ),
+    );
+  }, [clips]);
 
   useEffect(() => {
     seekBarElement.current!.style.left = `calc(${
@@ -286,6 +348,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
   }
 
   function handleAddClip() {
+    // before the draft is read the timeline is not the video's: what is added now would be lost to it
+    if (hasId && !editable.current) return;
     if (seekWindowElement.current && seekBarElement.current) {
       let start = (currentTime / videoElement.current!.duration) * 100;
       let newClips = clips.slice();
@@ -309,9 +373,11 @@ export const Player: React.FC<Props> = ({ videos }) => {
           if (videoElement.current) newClips.splice(index, 1);
           setClips(newClips);
 
-          let videoMetadata = JSON.parse(localStorage.getItem('videoMetadata')!);
-          videoMetadata[`/${video}`] = { clips: newClips };
-          localStorage.setItem('videoMetadata', JSON.stringify(videoMetadata));
+          if (!hasId) {
+            let videoMetadata = JSON.parse(localStorage.getItem('videoMetadata')!);
+            videoMetadata[`/${video}`] = { clips: newClips };
+            localStorage.setItem('videoMetadata', JSON.stringify(videoMetadata));
+          }
         },
       },
     ]);
@@ -322,11 +388,12 @@ export const Player: React.FC<Props> = ({ videos }) => {
   // and it publishes in the library. Nothing is written about the source from here
   function handleSaveClips() {
     if (isActive(exporting.state)) return;
-    const duration = videoElement.current?.duration || current?.metadata?.duration || 0;
+    draft.flush();
+    const total = videoElement.current?.duration || current?.metadata?.duration || 0;
     exporting.start(
       toSegments(
-        clips.map((clip) => ({ start: (clip.start / 100) * duration, duration: (clip.duration / 100) * duration })),
-        duration,
+        clips.map((clip) => ({ start: (clip.start / 100) * total, duration: (clip.duration / 100) * total })),
+        total,
       ),
     );
   }
@@ -410,7 +477,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
       videoElement.current.volume = parseInt(volumeSliderElement.current.value) / 100;
       videoElement.current.play();
     }
-    if (videoMetadata[`/${video}`]) {
+    if (videoElement.current?.duration) setDuration(videoElement.current.duration);
+    if (!hasId && videoMetadata[`/${video}`]) {
       setClips(videoMetadata[`/${video}`].clips);
     }
 
@@ -779,6 +847,14 @@ export const Player: React.FC<Props> = ({ videos }) => {
           )}
         </div>
 
+        <DraftStatus
+          status={draft.status}
+          saveState={draft.saveState}
+          conflict={draft.conflict != null}
+          onRetry={draft.retry}
+          onKeepMine={draft.keepMine}
+          onUseHost={draft.useHost}
+        />
         <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
         <div className='flex justify-end'>
           <div className='border-2 rounded-b-lg bg-white overflow-hidden flex items-center'>
