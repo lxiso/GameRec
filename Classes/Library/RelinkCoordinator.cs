@@ -23,11 +23,20 @@ namespace RePlays.Library {
         readonly Action changed;
         readonly Action<string> log;
         readonly Func<Action, Task> run;
+        // the remux of a missing video: what looks like it (read only), and the user's yes to it
+        readonly Func<string, RemuxSuggestion> suggestRemux;
+        readonly Func<string, string, string, RemuxResult> acceptRemux;
+        // an item went out of the library by a merge: what the host made for it (its picture) goes too
+        readonly Action<string> itemRemoved;
         readonly object gate = new();
         bool busy;
 
         public RelinkCoordinator(Func<string, string, RelinkResult> relink, Action<string, string> send, Func<string, string> pickFile = null,
-            Func<string, string> startFolder = null, Action changed = null, Action<string> log = null, Func<Action, Task> run = null) {
+            Func<string, string> startFolder = null, Action changed = null, Action<string> log = null, Func<Action, Task> run = null,
+            Func<string, RemuxSuggestion> suggestRemux = null, Func<string, string, string, RemuxResult> acceptRemux = null, Action<string> itemRemoved = null) {
+            this.suggestRemux = suggestRemux;
+            this.acceptRemux = acceptRemux;
+            this.itemRemoved = itemRemoved ?? (_ => { });
             this.relink = relink ?? throw new ArgumentNullException(nameof(relink));
             this.send = send ?? throw new ArgumentNullException(nameof(send));
             this.pickFile = pickFile;
@@ -38,6 +47,7 @@ namespace RePlays.Library {
         }
 
         public bool PickerAvailable => pickFile != null;
+        public bool RemuxAvailable => suggestRemux != null && acceptRemux != null;
         public bool IsBusy { get { lock (gate) return busy; } }
 
         // ---------------------------------------------------------------- messages from the interface
@@ -92,6 +102,90 @@ namespace RePlays.Library {
                 return Task.CompletedTask;
             }
             return Start(requestId, message.MediaId, path);
+        }
+
+        // LibraryRemuxSuggest {requestId, mediaId}: is there a file that looks like the remux of this missing video? Reads only.
+        // Answered with LibraryRemuxSuggestion {requestId, mediaId, ok, code, message, candidate}
+        public Task SuggestRemux(string json) {
+            if (!Read<RelinkMessage>(json, out var message, out string requestId)) return Task.CompletedTask;
+            if (!Valid(message?.MediaId, requestId)) return Task.CompletedTask;
+            if (!RemuxAvailable) {
+                Send("LibraryRemuxSuggestion", new { requestId, mediaId = message.MediaId, ok = false, code = "RemuxUnavailable" });
+                return Task.CompletedTask;
+            }
+            if (!Take()) {
+                Send("LibraryRemuxSuggestion", new { requestId, mediaId = message.MediaId, ok = false, code = ImportFailure.Busy });
+                return Task.CompletedTask;
+            }
+            return Run(() => {
+                RemuxSuggestion suggestion;
+                try {
+                    suggestion = suggestRemux(message.MediaId);
+                }
+                catch (Exception e) {
+                    log($"LibraryRemuxSuggest: {e}");
+                    suggestion = new RemuxSuggestion { Code = "Unexpected", MediaId = message.MediaId };
+                }
+                Release();
+                var c = suggestion.Candidate;
+                object candidate = c == null ? null : new { path = c.Path, fileName = c.FileName, size = c.SizeBytes, durationSec = c.DurationSec, originalDurationSec = c.OriginalDurationSec, deltaSec = c.DeltaSec, stamp = c.Stamp, newMediaId = c.NewMediaId };
+                Send("LibraryRemuxSuggestion", new { requestId, mediaId = message.MediaId, ok = suggestion.Ok, code = suggestion.Code, message = Bound(suggestion.Message), candidate });
+            }, requestId, message.MediaId, "LibraryRemuxSuggestion");
+        }
+
+        // LibraryRemuxAccept {requestId, mediaId, path, stamp}: the user said yes. Answered with LibraryRemuxResult
+        // {requestId, mediaId, ok, code, message, removedMediaId}. The suggestion is only a request here: the host checks it all again
+        public Task AcceptRemux(string json) {
+            if (!Read<AcceptMessage>(json, out var message, out string requestId)) return Task.CompletedTask;
+            if (!Valid(message?.MediaId, requestId)) return Task.CompletedTask;
+            string path = ImportCoordinator.CleanTyped(message.Path);
+            if (!RemuxAvailable || path == null || path.Length > MaxPathChars || string.IsNullOrEmpty(message.Stamp) || message.Stamp.Length > 64) {
+                Send("LibraryRemuxResult", new { requestId, mediaId = message.MediaId, ok = false, code = !RemuxAvailable ? "RemuxUnavailable" : "BadRequest" });
+                return Task.CompletedTask;
+            }
+            if (!Take()) {
+                Send("LibraryRemuxResult", new { requestId, mediaId = message.MediaId, ok = false, code = ImportFailure.Busy });
+                return Task.CompletedTask;
+            }
+            return Run(() => {
+                RemuxResult result;
+                try {
+                    result = acceptRemux(message.MediaId, path, message.Stamp);
+                }
+                catch (Exception e) {
+                    log($"LibraryRemuxAccept: {e}");
+                    result = new RemuxResult { Code = "Unexpected", MediaId = message.MediaId };
+                }
+                if (result.Ok) {
+                    try {
+                        if (result.RemovedMediaId != null) itemRemoved(result.RemovedMediaId);
+                    }
+                    catch (Exception e) {
+                        log($"LibraryRemuxAccept: what was made for the item taken out could not be removed: {e.Message}");
+                    }
+                    try {
+                        changed();
+                    }
+                    catch (Exception e) {
+                        log($"LibraryRemuxAccept: the list could not be refreshed: {e.Message}");
+                    }
+                }
+                else log($"LibraryRemuxAccept: {message.MediaId} was not linked: {result.Code} {result.Message}");
+                Release();
+                Send("LibraryRemuxResult", new { requestId, mediaId = message.MediaId, ok = result.Ok, code = result.Code, message = Bound(result.Message), removedMediaId = result.RemovedMediaId });
+            }, requestId, message.MediaId, "LibraryRemuxResult");
+        }
+
+        Task Run(Action work, string requestId, string mediaId, string answer) {
+            try {
+                return run(work);
+            }
+            catch (Exception e) {
+                log($"{answer}: could not start: {e.Message}");
+                Release();
+                Send(answer, new { requestId, mediaId, ok = false, code = "Unexpected" });
+                return Task.CompletedTask;
+            }
         }
 
         // ---------------------------------------------------------------- internals
@@ -198,6 +292,11 @@ namespace RePlays.Library {
 
         sealed class RelinkMessage : IdMessage {
             public string Path { get; set; }
+        }
+
+        sealed class AcceptMessage : IdMessage {
+            public string Path { get; set; }
+            public string Stamp { get; set; }
         }
     }
 }

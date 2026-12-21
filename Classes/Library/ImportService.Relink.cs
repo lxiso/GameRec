@@ -41,6 +41,8 @@ namespace RePlays.Library {
         // what takes the turn of the scheduler of the watched folders while the index is rewritten: a scan that read the item
         // as missing must not write it back over the new place. The host sets it (WatchService); without one the work just runs
         public Func<Func<RelinkResult>, RelinkResult> Exclusive { get; set; } = work => work();
+        // the same turn, for work that has no RelinkResult to give back
+        public Action<Action> ExclusiveTurn { get; set; } = work => work();
 
         // Points an item that is missing at a file the user chose. The file is only read: nothing is written, moved or deleted
         // there. It is the SAME item afterwards (id, favorite, tags, albums, title, game, date) when and only when the file

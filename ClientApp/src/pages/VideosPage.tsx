@@ -16,6 +16,8 @@ import type {ProbeStatus} from '../helpers/libraryProbe';
 import TimelineRail from '../components/TimelineRail';
 import ImportDialog from '../components/ImportDialog';
 import {LocateDialog, RelinkNotice} from '../components/RelinkPanel';
+import {RemuxPanel} from '../components/RemuxPanel';
+import {useLibraryRemux} from '../helpers/libraryRemux';
 import {useLibraryRelink} from '../helpers/libraryRelink';
 import {useCapabilities} from '../helpers/capabilities';
 import {
@@ -128,6 +130,12 @@ export const VideosPage: React.FC<Props> = ({
     [filtering, library.loading, library.items, legacyVideos, unavailableVideos, sortBy, unavailable.items.length, unavailable.total],
   );
 
+  // what is missing is offered the file that looks like its remux (the host looks; the user decides). Only in the view of what is
+  // missing, and only for what is kept by reference
+  const missingRefs = useMemo(() => (missingOnly && videos ? videos.filter((v) => v.state === 'missing' && v.external && v.id) : []), [missingOnly, videos]);
+  const missingIds = useMemo(() => missingRefs.map((v) => v.id!), [missingRefs]);
+  const missingNames = useMemo(() => Object.fromEntries(missingRefs.map((v) => [v.id!, v.fileName])), [missingRefs]);
+  const remux = useLibraryRemux(missingIds, revision, missingOnly && libraryCaps?.remux === true);
   useEffect(() => {
     if (
       videoType === 'Sessions' &&
@@ -283,6 +291,7 @@ export const VideosPage: React.FC<Props> = ({
         {importing && <ImportDialog games={gameList} onClose={() => setImporting(false)} />}
         <LocateDialog relink={relink} />
         <RelinkNotice relink={relink} />
+        {missingOnly && libraryCaps?.remux === true && <RemuxPanel remux={remux} names={missingNames} />}
         <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
         {(selected.size > 0 || mutations.busy || mutations.result) && (
           <SelectionBar

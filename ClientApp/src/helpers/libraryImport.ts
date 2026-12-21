@@ -81,6 +81,8 @@ export interface LibraryCapabilities {
   folderPicker?: boolean;
   // the host answers "Locate..." for a missing video (LibraryRelink, LibraryRelinkPick)
   relink?: boolean;
+  // the host offers a missing video the file that looks like its remux, to be confirmed by the user (LibraryRemuxSuggest, LibraryRemuxAccept)
+  remux?: boolean;
 }
 
 // the reserved name the host gives to a video of no game; the interface shows it translated and edits it as empty

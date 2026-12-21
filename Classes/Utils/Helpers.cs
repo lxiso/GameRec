@@ -425,7 +425,10 @@ namespace RePlays.Utils {
                         GetLibraryService().Changed();
                         WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryChanged", data = LibraryService.Serialize(new { revision = GetLibraryFacade().Store.Revision }) }));
                     },
-                    line => Logger.WriteLine(line));
+                    line => Logger.WriteLine(line),
+                    suggestRemux: mediaId => GetLibraryService().Import.SuggestRemux(mediaId),
+                    acceptRemux: (mediaId, path, stamp) => GetLibraryService().Import.AcceptRemux(mediaId, path, stamp),
+                    itemRemoved: id => GetListingServices().ExternalThumbnails?.Delete(id));
             }
         }
 

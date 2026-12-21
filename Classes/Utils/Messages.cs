@@ -326,6 +326,16 @@ namespace RePlays.Utils {
                         _ = GetRelinkCoordinator().Relink(webMessage.data);
                     }
                     break;
+                case "LibraryRemuxSuggest": {
+                        // read only: it looks in the folder and probes the file, and changes nothing
+                        _ = GetRelinkCoordinator().SuggestRemux(webMessage.data);
+                    }
+                    break;
+                case "LibraryRemuxAccept": {
+                        // only the user's yes, sent from the confirmation of the interface, links the file
+                        _ = GetRelinkCoordinator().AcceptRemux(webMessage.data);
+                    }
+                    break;
                 case "RootsList": {
                         await Task.Run(() => GetWatchService().Coordinator.List());
                     }

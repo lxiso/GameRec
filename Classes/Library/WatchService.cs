@@ -80,6 +80,7 @@ namespace RePlays.Library {
             });
             // a manual relink takes the turn of the scheduler, so that a scan does not write the old place back
             o.Import.Exclusive = work => Scheduler.Exclusive(work);
+            o.Import.ExclusiveTurn = work => Scheduler.Exclusive(() => { work(); return true; });
             Coordinator = new WatchCoordinator(Scheduler, Registry, o.ReadSettings, o.UpdateSettings, o.Send, o.Log, o.PickFolder) { ItemsForgotten = o.ItemsForgotten };
         }
 
