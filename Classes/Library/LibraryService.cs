@@ -60,7 +60,7 @@ namespace RePlays.Library {
             RefreshIfStale();
             string rootFull = RootFull;
             var store = facade.Store;
-            var page = LibraryQueryEngine.Run(store.Items, store.Roots, Albums(), query, Path.GetFileName(rootFull), store.Revision, services.Zone);
+            var page = LibraryQueryEngine.Run(store.ReadOnlyItems(), store.Roots, Albums(), query, Path.GetFileName(rootFull), store.Revision, services.Zone);
             var withoutPicture = new List<string>();
             foreach (var item in page.Items) Decorate(item, rootFull, isRePlaysWebView, withoutPicture);
             // the pictures of the references on the page that are not made yet: the visible first, behind the listing

@@ -12,12 +12,16 @@ namespace RePlays.Capture {
         void Replace(string source, string destination);
         void Copy(string source, string destination, bool overwrite);
         void Delete(string path);
+        // the content as it is on the disk, for what is read as UTF-8 and need not be made into a text first. What has no better
+        // way to read it gives the text it reads, as UTF-8
+        byte[] ReadAllBytes(string path) => new System.Text.UTF8Encoding(false).GetBytes(ReadAllText(path));
     }
 
     public sealed class DiskFileOps : IFileOps {
         public static readonly DiskFileOps Instance = new();
         public bool Exists(string path) => File.Exists(path);
         public string ReadAllText(string path) => File.ReadAllText(path);
+        public byte[] ReadAllBytes(string path) => File.ReadAllBytes(path);
         public void WriteAllText(string path, string content) => File.WriteAllText(path, content);
         public void Move(string source, string destination, bool overwrite) => File.Move(source, destination, overwrite);
         public void Replace(string source, string destination) => File.Replace(source, destination, null);

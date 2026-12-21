@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Reproducible measurement of the library store and of its query with a large synthetic library (spike S3 of the design,
+       section 16): loading the snapshot and the journal of JsonJournalStore, and the filters, sorts and pages of
+       LibraryQueryEngine, with the real classes. It is a console program, not a test, so that it can be run in Release
+       without the test host: run it from Release (see Program.cs for the options) -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Classes\Highlights\*.cs" LinkBase="Highlights" />
+    <Compile Include="..\..\Classes\Capture\*.cs" LinkBase="Capture" />
+    <Compile Include="..\..\Classes\Library\*.cs" LinkBase="Library" />
+    <Compile Include="..\..\Classes\Web\*.cs" LinkBase="Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+</Project>

@@ -76,6 +76,13 @@ namespace RePlays.Library {
             }
         }
 
+        // the records themselves, for what only reads them (a query over every record would copy all of them for nothing). The
+        // store never changes a record it holds, a change puts a new one in its place, so what was read stays as it was; whoever
+        // has them must not change them
+        internal IReadOnlyList<MediaRecord> ReadOnlyItems() {
+            lock (gate) return items.Values.ToList();
+        }
+
         // copies: changing one changes nothing in the store
         public IReadOnlyList<MediaRecord> Items {
             get {
@@ -164,7 +171,11 @@ namespace RePlays.Library {
                 }
 
                 state = loaded;
-                items = state.Items.Where(i => !string.IsNullOrEmpty(i.Id)).GroupBy(i => i.Id).ToDictionary(g => g.Key, g => g.Last());
+                // the last record of an id is the one that counts, and the ids keep the order they first came in
+                items = new Dictionary<string, MediaRecord>(state.Items.Count);
+                foreach (var item in state.Items) {
+                    if (!string.IsNullOrEmpty(item.Id)) items[item.Id] = item;
+                }
                 ReplayJournal(report);
                 Report = report;
                 if (journalLines > CompactAtLines || JournalSize() > CompactAtBytes) Compact();
@@ -258,11 +269,29 @@ namespace RePlays.Library {
             }
         }
 
+        // read as UTF-8 as it is, without making a text of ten megabytes first. What the text reading would have made of the
+        // file differently (another encoding, a byte that is not UTF-8) is left to the text reading, as it always was
+        LibraryState ParseSnapshot(string path) {
+            byte[] bytes = fs.ReadAllBytes(path);
+            int start = 0;
+            if (bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF) start = 3;
+            bool otherEncoding = bytes.Length >= 2 && ((bytes[0] == 0xFE && bytes[1] == 0xFF) || (bytes[0] == 0xFF && bytes[1] == 0xFE));
+            if (!otherEncoding) {
+                try {
+                    return JsonSerializer.Deserialize<LibraryState>(new ReadOnlySpan<byte>(bytes, start, bytes.Length - start), LibraryJson.Options);
+                }
+                catch (Exception) {
+                    // damaged, or not UTF-8: the text reading says which, and gives the same answer it always gave
+                }
+            }
+            return JsonSerializer.Deserialize<LibraryState>(fs.ReadAllText(path), LibraryJson.Options);
+        }
+
         LibraryState TryReadSnapshot(string path, out bool unreadable) {
             unreadable = false;
             if (!fs.Exists(path)) return null;
             try {
-                var read = JsonSerializer.Deserialize<LibraryState>(fs.ReadAllText(path), LibraryJson.Options);
+                var read = ParseSnapshot(path);
                 if (read == null) return null;
                 read.Items ??= new List<MediaRecord>();
                 read.Roots ??= new List<LibraryRoot>();

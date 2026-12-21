@@ -166,7 +166,7 @@ namespace RePlays.Library {
                 target.Query.Unbounded = true;
                 var store = facade.Store;
                 string mainName = Path.GetFileName(RootFull);
-                var page = LibraryQueryEngine.Run(store.Items, store.Roots, store.Albums, target.Query, mainName, store.Revision, services.Zone);
+                var page = LibraryQueryEngine.Run(store.ReadOnlyItems(), store.Roots, store.Albums, target.Query, mainName, store.Revision, services.Zone);
                 ids = page.Items.Select(i => i.Id).ToList();
                 // the list changed between the selection and the click
                 if (target.ExpectedCount != null && target.ExpectedCount.Value != ids.Count) {

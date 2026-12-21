@@ -139,6 +139,20 @@ namespace RePlays.Library {
         public static bool Contains(string haystack, string needle) =>
             !string.IsNullOrEmpty(haystack) && Compare.IndexOf(haystack, needle, Loose) >= 0;
 
+        // what one record is, worked out once for the whole query: the state it is seen in, its game and its kind
+        struct Entry {
+            public MediaRecord Record;
+            public LibraryRoot Root;
+            public ItemState State;
+            public string Game;
+            public MediaKind Kind;
+        }
+
+        static readonly Dictionary<MediaKind, string> KindNames = Enum.GetValues<MediaKind>().ToDictionary(k => k, k => k.ToString());
+
+        // the name the interface knows a kind by (what ToString gives), without asking the enum for it on every record
+        static string KindName(MediaKind kind) => KindNames.TryGetValue(kind, out string name) ? name : kind.ToString();
+
         public static LibraryPage Run(IEnumerable<MediaRecord> records, IEnumerable<LibraryRoot> roots, IEnumerable<LibraryAlbum> albums,
             LibraryQuery query, string mainRootName, long revision, TimeZoneInfo zone) {
             query ??= new LibraryQuery();
@@ -158,6 +172,19 @@ namespace RePlays.Library {
             var wantedStates = (query.States == null || query.States.Count == 0)
                 ? new HashSet<string>(["ok", "offline", "unreadable", "incoming"], StringComparer.OrdinalIgnoreCase)
                 : new HashSet<string>(query.States, StringComparer.OrdinalIgnoreCase);
+            // asked of the set once for each state there is, not once for each record
+            var stateWanted = new Dictionary<ItemState, bool>();
+            foreach (var known in Enum.GetValues<ItemState>()) stateWanted[known] = wantedStates.Contains(known.ToString());
+            bool StateIsWanted(ItemState state) => stateWanted.TryGetValue(state, out bool wanted) ? wanted : wantedStates.Contains(state.ToString());
+
+            // the first root with an id is the root of an item that has it (as searching the list would find)
+            var rootById = new Dictionary<string, LibraryRoot>(StringComparer.Ordinal);
+            LibraryRoot rootWithoutId = null;
+            foreach (var root in rootList) {
+                if (root.Id == null) rootWithoutId ??= root;
+                else rootById.TryAdd(root.Id, root);
+            }
+            LibraryRoot RootOf(string id) => id == null ? rootWithoutId : rootById.GetValueOrDefault(id);
 
             string GameOf(MediaRecord r) => r.Game ?? MediaKinds.GameOf(r.Rel, mainRootName);
             MediaKind KindOf(MediaRecord r) => r.KindOverride ?? r.Kind;
@@ -165,15 +192,18 @@ namespace RePlays.Library {
 
             // everything but the dates: the facets of the timeline are counted over this, so that the months that have
             // results are shown while one of them is selected
-            bool MatchesExceptDates(MediaRecord r) {
-                string state = Availability.Effective(r, rootList).ToString();
-                if (!wantedStates.Contains(state)) return false;
+            bool MatchesExceptDates(MediaRecord r, out Entry entry) {
+                entry = default;
+                var root = RootOf(r.RootId);
+                var state = Availability.EffectiveIn(r, root);
+                if (!StateIsWanted(state)) return false;
                 if (query.Roots is { Count: > 0 } && !query.Roots.Contains(r.RootId)) return false;
                 if (query.FavoritesOnly && !r.Favorite) return false;
                 if (parsed.Favorite && !r.Favorite) return false;
                 string game = GameOf(r);
                 if (query.Games is { Count: > 0 } && !query.Games.Contains(game, StringComparer.Ordinal)) return false;
-                string kind = KindOf(r).ToString();
+                var kindValue = KindOf(r);
+                string kind = KindName(kindValue);
                 if (query.Kinds is { Count: > 0 } && !query.Kinds.Contains(kind, StringComparer.OrdinalIgnoreCase)) return false;
                 if (inAlbum != null && !inAlbum.Contains(r.Id)) return false;
                 if (query.Tags is { Count: > 0 } && !query.Tags.All(t => r.Tags.Contains(t, StringComparer.OrdinalIgnoreCase))) return false;
@@ -190,56 +220,90 @@ namespace RePlays.Library {
                         || (albumsOf.TryGetValue(r.Id, out var memberOf) && memberOf.Any(a => Contains(a.Name, word)));
                     if (!found) return false;
                 }
+                entry = new Entry { Record = r, Root = root, State = state, Game = game, Kind = kindValue };
                 return true;
             }
 
-            var matching = records.Where(MatchesExceptDates).ToList();
-
-            var facets = new LibraryFacets();
-            foreach (var r in matching) {
-                var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(r.CapturedAtUtc, DateTimeKind.Utc), zone);
-                string year = local.Year.ToString("D4", CultureInfo.InvariantCulture);
-                string month = local.Month.ToString(CultureInfo.InvariantCulture);
-                if (!facets.Years.TryGetValue(year, out var months)) facets.Years[year] = months = new SortedDictionary<string, int>(Comparer<string>.Create((a, b) => int.Parse(a, CultureInfo.InvariantCulture).CompareTo(int.Parse(b, CultureInfo.InvariantCulture))));
-                months[month] = months.GetValueOrDefault(month) + 1;
-                string game = GameOf(r);
-                facets.Games[game] = facets.Games.GetValueOrDefault(game) + 1;
-                string kind = KindOf(r).ToString();
-                facets.Kinds[kind] = facets.Kinds.GetValueOrDefault(kind) + 1;
+            var matching = new List<Entry>();
+            foreach (var r in records) {
+                if (MatchesExceptDates(r, out var entry)) matching.Add(entry);
             }
 
-            var inRange = matching.Where(r =>
-                (query.From == null || r.CapturedAtUtc >= query.From.Value.ToUniversalTime()) &&
-                (query.To == null || r.CapturedAtUtc < query.To.Value.ToUniversalTime())).ToList();
+            // counted by number and made into the names the interface knows only at the end: a record costs three
+            // dictionary updates, not three formatted strings
+            var monthCounts = new Dictionary<int, int>();
+            var gameCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+            var kindCounts = new Dictionary<MediaKind, int>();
+            foreach (var e in matching) {
+                var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(e.Record.CapturedAtUtc, DateTimeKind.Utc), zone);
+                int yearMonth = local.Year * 16 + local.Month;
+                monthCounts[yearMonth] = monthCounts.GetValueOrDefault(yearMonth) + 1;
+                gameCounts[e.Game] = gameCounts.GetValueOrDefault(e.Game) + 1;
+                kindCounts[e.Kind] = kindCounts.GetValueOrDefault(e.Kind) + 1;
+            }
+            var facets = new LibraryFacets();
+            foreach (var (yearMonth, count) in monthCounts) {
+                string year = (yearMonth >> 4).ToString("D4", CultureInfo.InvariantCulture);
+                if (!facets.Years.TryGetValue(year, out var months)) facets.Years[year] = months = new SortedDictionary<string, int>(Comparer<string>.Create((a, b) => int.Parse(a, CultureInfo.InvariantCulture).CompareTo(int.Parse(b, CultureInfo.InvariantCulture))));
+                months[(yearMonth & 15).ToString(CultureInfo.InvariantCulture)] = count;
+            }
+            foreach (var (game, count) in gameCounts) facets.Games[game] = count;
+            foreach (var (kind, count) in kindCounts) facets.Kinds[KindName(kind)] = count;
 
+            var inRange = matching;
+            if (query.From != null || query.To != null) {
+                var fromUtc = query.From?.ToUniversalTime();
+                var toUtc = query.To?.ToUniversalTime();
+                inRange = matching.Where(e =>
+                    (fromUtc == null || e.Record.CapturedAtUtc >= fromUtc.Value) &&
+                    (toUtc == null || e.Record.CapturedAtUtc < toUtc.Value)).ToList();
+            }
+
+            // the id decides between equal keys, so that the order does not change between two calls (no two records have
+            // the same id, so the order is a total one and the sort need not be a stable one)
             bool desc = !string.Equals(query.Sort?.Dir, "asc", StringComparison.OrdinalIgnoreCase);
-            Func<MediaRecord, IComparable> key = (query.Sort?.By ?? "capturedAt") switch {
-                "size" => r => r.SizeBytes,
-                "duration" => r => r.DurationSec ?? -1,
-                "title" => r => (r.Title ?? Name(r.Rel)).ToLowerInvariant(),
-                "game" => r => GameOf(r).ToLowerInvariant(),
-                _ => r => r.CapturedAtUtc,
+            int total = inRange.Count;
+            var order = new int[total];
+            for (int i = 0; i < total; i++) order[i] = i;
+            Comparison<int> byKey = (query.Sort?.By ?? "capturedAt") switch {
+                "size" => KeyComparison(inRange, e => e.Record.SizeBytes),
+                "duration" => KeyComparison(inRange, e => e.Record.DurationSec ?? -1),
+                "title" => KeyComparison(inRange, e => (e.Record.Title ?? Name(e.Record.Rel)).ToLowerInvariant()),
+                "game" => RankedStringComparison(inRange, e => e.Game.ToLowerInvariant()),
+                _ => KeyComparison(inRange, e => e.Record.CapturedAtUtc),
             };
-            // the id decides between equal keys, so that the order does not change between two calls
-            var ordered = (desc ? inRange.OrderByDescending(key) : inRange.OrderBy(key)).ThenBy(r => r.Id, StringComparer.Ordinal).ToList();
+            Comparison<int> inOrder = (a, b) => {
+                int c = byKey(a, b);
+                if (c != 0) return desc ? -c : c;
+                return StringComparer.Ordinal.Compare(inRange[a].Record.Id, inRange[b].Record.Id);
+            };
 
             int limit = query.Unbounded ? int.MaxValue : Math.Clamp(query.Limit <= 0 ? 120 : query.Limit, 1, MaxLimit);
             int offset = Math.Max(0, query.Offset);
+            // a page is a few hundred of the records at most: when it is a small part of the library only the records that
+            // reach it are put in order (the order is a total one, so they are the same ones, in the same places)
+            long needed = Math.Min((long)total, (long)offset + limit);
+            if (needed * 4 <= total) order = FirstInOrder(order, (int)needed, inOrder);
+            else Array.Sort(order, inOrder);
+            long bytes = 0;
+            foreach (var e in inRange) bytes += e.Record.SizeBytes;
             var page = new LibraryPage {
                 RequestId = query.RequestId,
-                Total = ordered.Count,
+                Total = total,
                 Revision = revision,
                 Facets = facets,
-                Totals = new LibraryTotals { Count = ordered.Count, Bytes = ordered.Sum(r => r.SizeBytes) },
+                Totals = new LibraryTotals { Count = total, Bytes = bytes },
             };
-            foreach (var r in ordered.Skip(offset).Take(limit)) {
+            long last = Math.Min((long)order.Length, (long)offset + limit);
+            for (long position = offset; position < last; position++) {
+                var e = inRange[order[position]];
+                var r = e.Record;
                 var local = TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(r.CapturedAtUtc, DateTimeKind.Utc), zone);
-                var rootOf = rootList.FirstOrDefault(x => x.Id == r.RootId);
-                var effective = Availability.Effective(r, rootList);
+                var effective = e.State;
                 var dto = new LibraryItemDto {
                     Id = r.Id,
-                    Kind = KindOf(r).ToString(),
-                    Game = GameOf(r),
+                    Kind = KindName(e.Kind),
+                    Game = e.Game,
                     Title = r.Title,
                     FileName = Name(r.Rel),
                     CapturedAt = DateTime.SpecifyKind(r.CapturedAtUtc, DateTimeKind.Utc),
@@ -250,12 +314,12 @@ namespace RePlays.Library {
                     Tags = r.Tags.ToList(),
                     State = effective.ToString().ToLowerInvariant(),
                     RootId = r.RootId,
-                    External = rootOf?.Kind == RootKind.External,
+                    External = e.Root?.Kind == RootKind.External,
                     Origin = r.Origin.ToString().ToLowerInvariant(),
                     ParentId = r.ParentId,
                     InAlbums = albumsOf.TryGetValue(r.Id, out var m) ? m.Count : 0,
                     Group = query.Group switch {
-                        "game" => GameOf(r),
+                        "game" => e.Game,
                         "day" => local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                         "month" => local.ToString("yyyy-MM", CultureInfo.InvariantCulture),
                         _ => null,
@@ -269,6 +333,47 @@ namespace RePlays.Library {
                 page.Items.Add(dto);
             }
             return page;
+        }
+
+        // the first `count` of the records in order, found by keeping the best `count` seen so far: no more than a comparison
+        // with the worst of them for each record that does not make it
+        static int[] FirstInOrder(int[] order, int count, Comparison<int> inOrder) {
+            // the worst of the kept ones on top
+            var kept = new PriorityQueue<int, int>(count + 1, Comparer<int>.Create((a, b) => inOrder(b, a)));
+            foreach (int candidate in order) {
+                if (kept.Count < count) kept.Enqueue(candidate, candidate);
+                else if (inOrder(candidate, kept.Peek()) < 0) kept.EnqueueDequeue(candidate, candidate);
+            }
+            var first = new int[kept.Count];
+            for (int i = first.Length - 1; i >= 0; i--) first[i] = kept.Dequeue();
+            return first;
+        }
+
+        // the key of each record is worked out once, as the sort of the framework did, and compared with the comparison of its
+        // own type (what comparing the boxed values gave)
+        static Comparison<int> KeyComparison<TKey>(List<Entry> entries, Func<Entry, TKey> key) {
+            var keys = new TKey[entries.Count];
+            for (int i = 0; i < keys.Length; i++) keys[i] = key(entries[i]);
+            var comparer = Comparer<TKey>.Default;
+            return (a, b) => comparer.Compare(keys[a], keys[b]);
+        }
+
+        // the games of a library are a few dozen names for tens of thousands of records: the names are put in order once
+        // (with the comparison a string has) and the records compare by their place
+        static Comparison<int> RankedStringComparison(List<Entry> entries, Func<Entry, string> key) {
+            var keys = new string[entries.Count];
+            for (int i = 0; i < keys.Length; i++) keys[i] = key(entries[i]);
+            var distinct = keys.Distinct(StringComparer.Ordinal).ToList();
+            distinct.Sort(Comparer<string>.Default);
+            var rank = new Dictionary<string, int>(StringComparer.Ordinal);
+            int place = 0;
+            for (int i = 0; i < distinct.Count; i++) {
+                // names that compare as equal share a place, so that the id decides between them as it did
+                if (i > 0 && Comparer<string>.Default.Compare(distinct[i - 1], distinct[i]) != 0) place++;
+                rank[distinct[i]] = place;
+            }
+            var places = keys.Select(k => rank[k]).ToArray();
+            return (a, b) => places[a].CompareTo(places[b]);
         }
     }
 
