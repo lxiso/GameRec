@@ -18,6 +18,7 @@ namespace RePlays.Library {
         public string Title { get; set; }
         public List<string> Tags { get; set; }
         public string ParentFile { get; set; }
+        public string Game { get; set; }
     }
 
     public sealed class ReconcileResult {
@@ -57,6 +58,7 @@ namespace RePlays.Library {
                 if (root.TryGetProperty("favorite", out var favorite) && favorite.ValueKind == JsonValueKind.True) result.Favorite = true;
                 if (root.TryGetProperty("title", out var title) && title.ValueKind == JsonValueKind.String) result.Title = title.GetString();
                 if (root.TryGetProperty("parentFile", out var parentFile) && parentFile.ValueKind == JsonValueKind.String) result.ParentFile = parentFile.GetString();
+                if (root.TryGetProperty("game", out var game) && game.ValueKind == JsonValueKind.String) result.Game = GameNames.Sanitize(game.GetString());
                 if (root.TryGetProperty("tags", out var tags) && tags.ValueKind == JsonValueKind.Array) {
                     result.Tags = tags.EnumerateArray().Where(t => t.ValueKind == JsonValueKind.String).Select(t => LibraryTags.Normalize(t.GetString())).Where(t => t != null).Distinct().Take(LibraryTags.MaxPerItem).ToList();
                 }
@@ -239,6 +241,7 @@ namespace RePlays.Library {
                 Title = LibraryTitles.TryNormalize(peek?.Title, out var title) ? title : null,
                 Tags = peek?.Tags ?? new List<string>(),
                 ParentFile = peek?.ParentFile,
+                Game = peek?.Game,
                 State = ItemState.Ok,
                 StateSinceUtc = nowUtc,
                 AddedAtUtc = nowUtc,

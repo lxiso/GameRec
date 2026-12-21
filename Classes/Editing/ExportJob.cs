@@ -37,6 +37,8 @@ namespace RePlays.Editing {
         NameExhausted,
         PublishFailed,
         PublishNotSupported,
+        // a re-encode was asked for while the host says the encoder is in use (a recording, with pauseWhileRecording on)
+        EncoderInUse,
         Unexpected,
     }
 
@@ -60,6 +62,7 @@ namespace RePlays.Editing {
             ExportFailure.NameExhausted => "name_exhausted",
             ExportFailure.PublishFailed => "publish_failed",
             ExportFailure.PublishNotSupported => "publish_not_supported",
+            ExportFailure.EncoderInUse => "encoder_in_use",
             _ => "unexpected",
         };
     }
@@ -76,6 +79,9 @@ namespace RePlays.Editing {
         // jobs that share a gate run their re-encodes one at a time; the default is the gate of the process, so separate
         // services still queue together (inject another one only to isolate a test)
         public ReencodeGate Gate { get; init; } = ReencodeGate.Shared;
+        // true while the encoder must not be used (the capture owns it). Asked for a re-encode only, again once its turn at
+        // the gate came (a recording can start while a job waits); a copy never asks. Null: never blocked
+        public Func<bool> ReencodeBlocked { get; init; }
         public ExportWorkspaceOptions Workspace { get; init; } = new();
         public EditLimits Limits { get; init; }
         // null: the system of this process (only the text of the concat list depends on it)
@@ -218,7 +224,11 @@ namespace RePlays.Editing {
             var destination = resolution.Destination;
 
             // a re-encode waits its turn, still queued (and cancellable); a copy goes on
-            if (plan.VideoMode == VideoMode.Reencode) lease = await services.Gate.EnterAsync(cancel).ConfigureAwait(false);
+            if (plan.VideoMode == VideoMode.Reencode) {
+                if (Blocked()) return Fail(ExportFailure.EncoderInUse);
+                lease = await services.Gate.EnterAsync(cancel).ConfigureAwait(false);
+                if (Blocked()) return Fail(ExportFailure.EncoderInUse);
+            }
             cancel.ThrowIfCancellationRequested();
             Report(ExportState.Running, "workspace");
 
@@ -291,6 +301,16 @@ namespace RePlays.Editing {
                 PublishFailure.PublishNotSupported => Fail(ExportFailure.PublishNotSupported, published.Detail),
                 _ => Fail(ExportFailure.PublishFailed, published.Detail),
             };
+        }
+
+        // a probe of the host that throws is a block: the safe side
+        bool Blocked() {
+            try {
+                return services.ReencodeBlocked?.Invoke() ?? false;
+            }
+            catch (Exception) {
+                return true;
+            }
         }
 
         static ExportFailure MapWorkspace(WorkspaceFailure failure) => failure switch {

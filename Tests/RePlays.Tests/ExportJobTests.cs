@@ -180,7 +180,8 @@ namespace RePlays.Tests {
             string[] expected = [
                 null, "invalid_source", "invalid_request", "destination_rejected", "unknown_destination", "destination_not_writable",
                 "destination_changed", "workspace_unavailable", "arguments_rejected", "list_failed", "process_failed", "process_timed_out",
-                "output_missing", "verification_rejected", "invalid_name", "name_exhausted", "publish_failed", "publish_not_supported", "unexpected",
+                "output_missing", "verification_rejected", "invalid_name", "name_exhausted", "publish_failed", "publish_not_supported",
+                "encoder_in_use", "unexpected",
             ];
             var all = Enum.GetValues<ExportFailure>();
             Assert.Equal(expected, all.Select(ExportFailureCodes.Of).ToArray());

@@ -31,30 +31,5 @@ namespace RePlays.Library {
         public static List<string> Compress(string inputPath, string preset, string outputPath) {
             return ["-i", inputPath, "-vcodec", "libx264", "-preset", preset, outputPath];
         }
-
-        public static List<string> ConcatClips(string listPath, string codecArgs, string outputPath) {
-            var args = new List<string> { "-v", "warning", "-hide_banner", "-stats", "-f", "concat", "-safe", "0", "-i", listPath };
-            args.AddRange(SplitCodecArgs(codecArgs));
-            args.Add(outputPath);
-            return args;
-        }
-
-        public static List<string> CutClip(string inputPath, float start, float duration, string codecArgs, string outputPath) {
-            var args = new List<string> {
-                "-v", "warning", "-hide_banner", "-stats",
-                "-ss", start.ToString(CultureInfo.InvariantCulture),
-                "-i", inputPath,
-                "-t", duration.ToString(CultureInfo.InvariantCulture),
-            };
-            args.AddRange(SplitCodecArgs(codecArgs));
-            args.AddRange(["-avoid_negative_ts", "make_zero", "-fflags", "+genpts", "-y", outputPath]);
-            return args;
-        }
-
-        // the codec options are built from the clip settings (codec name, quality, fps), words separated by spaces and
-        // with no file names in them
-        static IEnumerable<string> SplitCodecArgs(string codecArgs) {
-            return string.IsNullOrWhiteSpace(codecArgs) ? [] : codecArgs.Split(' ', System.StringSplitOptions.RemoveEmptyEntries);
-        }
     }
 }

@@ -97,6 +97,12 @@ namespace RePlays.Utils {
         // the file name of the session a clip was made from, written by whatever made the clip
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string parentFile { get; set; }
+        // the source game's label for a clip published under Exports rather than under the game's recording folder
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string game { get; set; }
+        // what made the file, when it was not a recording: "edit" for what the editor or CreateClips exported
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string source { get; set; }
         public int kills { get; set; }
         public int assists { get; set; }
         public int deaths { get; set; }

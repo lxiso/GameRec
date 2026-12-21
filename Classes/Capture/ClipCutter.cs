@@ -7,6 +7,7 @@ using System.Linq;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using RePlays.Editing;
 
 namespace RePlays.Capture {
     public sealed record ProcessResult(int ExitCode, string StdOut, string StdErr, bool TimedOut);
@@ -102,11 +103,13 @@ namespace RePlays.Capture {
     // go one at a time: they run after the replay was saved, never beside the capture encoder
     public sealed class ClipCutter {
         private readonly FfmpegTools tools;
-        private readonly SemaphoreSlim reencodeQueue = new(1, 1);
+        // the gate of the exports of the process by default: a cut and an export never re-encode at the same time
+        private readonly ReencodeGate reencodeQueue;
         private readonly Action<string> log;
 
-        public ClipCutter(FfmpegTools tools, Action<string> log = null) {
+        public ClipCutter(FfmpegTools tools, Action<string> log = null, ReencodeGate gate = null) {
             this.tools = tools;
+            reencodeQueue = gate ?? ReencodeGate.Shared;
             this.log = log ?? (_ => { });
         }
 
@@ -158,15 +161,11 @@ namespace RePlays.Capture {
                     log($"stream copy skipped, the nearest keyframe is {lead:0.00}s before the start");
                 }
 
-                await reencodeQueue.WaitAsync();
-                try {
+                using (await reencodeQueue.EnterAsync(CancellationToken.None)) {
                     var enc = await tools.RunAsync(tools.Ffmpeg, TrimCommands.Reencode(source, partial, plan.Start, plan.Length, sourceProbe.PixFmt, sourceProbe.VideoCodec), TimeSpan.FromMinutes(10));
                     if (enc.ExitCode != 0 || !File.Exists(partial)) {
                         return new CutResult(false, "reencode", null, null, "reencode_failed: " + (enc.TimedOut ? "timed out" : enc.StdErr.Trim()));
                     }
-                }
-                finally {
-                    reencodeQueue.Release();
                 }
                 var outProbe = await tools.ProbeAsync(partial);
                 var outVerdict = ClipTrimVerifier.Verify(plan.Length, outProbe, sourceProbe.HasAudio);

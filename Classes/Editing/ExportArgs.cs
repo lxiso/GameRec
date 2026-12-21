@@ -177,7 +177,14 @@ namespace RePlays.Editing {
             string pix = plan.Source?.PixFmt;
             bool tenBit = pix != null && (pix.Contains("10") || pix.Contains("12"));
             var args = new List<string>();
-            if (tenBit) args.AddRange(["-c:v", "libx265", "-preset", "veryfast", "-crf", "20", "-pix_fmt", pix, "-tag:v", "hvc1"]);
+            if (plan.Encoder != null) {
+                // the user's preference, as CreateClips applied it: codec, -cq:v on the GPU and -crf on the CPU, an optional
+                // frame rate. No preset and no pix_fmt, which is what it never set. Validated before it gets here
+                var e = plan.Encoder;
+                args.AddRange(["-c:v", e.Codec, e.Hardware == "GPU" ? "-cq:v" : "-crf", e.Quality.ToString(CultureInfo.InvariantCulture)]);
+                if (e.Fps.HasValue) args.AddRange(["-r", e.Fps.Value.ToString(CultureInfo.InvariantCulture)]);
+            }
+            else if (tenBit) args.AddRange(["-c:v", "libx265", "-preset", "veryfast", "-crf", "20", "-pix_fmt", pix, "-tag:v", "hvc1"]);
             else args.AddRange(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]);
             if ((plan.AudioTracks?.Count ?? 0) > 0) args.AddRange(["-c:a", "aac", "-b:a", "192k"]);
             if (plan.Format == "mp4") args.AddRange(["-movflags", "+faststart"]);

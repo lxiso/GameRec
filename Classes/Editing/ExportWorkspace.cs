@@ -277,7 +277,11 @@ namespace RePlays.Editing {
             string stem = Path.GetFileNameWithoutExtension(normalized);
             string extension = Path.GetExtension(normalized);
             for (int number = 1; number <= options.MaxNameCandidates; number++) {
-                string candidate = number == 1 ? normalized : $"{stem} ({number}){extension}";
+                // Library clips must keep their -clp suffix after a concurrent name collision, or the scanner will not
+                // list the published file. Other exports use the ordinary "name (2).ext" form.
+                string candidate = number == 1 ? normalized : stem.EndsWith("-clp", StringComparison.Ordinal)
+                    ? $"{stem[..^4]} ({number})-clp{extension}"
+                    : $"{stem} ({number}){extension}";
                 string target = Path.Combine(Destination.Path, candidate);
                 // a shortcut only: what decides is the answer of the move itself
                 if (options.Inspector.Inspect(target) != PathEntryKind.Missing) continue;

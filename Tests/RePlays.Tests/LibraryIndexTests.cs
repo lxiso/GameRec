@@ -100,6 +100,23 @@ namespace RePlays.Tests {
     }
 
     public class LibraryIndexTests {
+        [Fact]
+        public void An_export_in_Exports_keeps_its_source_game_when_the_index_is_rebuilt() {
+            using var box = new LibraryFixture(withFiles: false);
+            const string clip = "Exports/2026_12_21_09_08_07-clp.mp4";
+            box.Video(clip, 100, LibraryFixture.Meta(5, 30,
+                ",\"game\":\"Valorant\",\"source\":\"edit\",\"parentFile\":\"round-ses.mp4\""));
+            var store = box.NewStore();
+            store.Load();
+            box.Migrate(store);
+
+            var record = Assert.Single(store.Items);
+            Assert.Equal("Valorant", record.Game);
+            var listing = LibraryListing.Build(store.Items, store.Roots, "Plays", "Valorant", "Latest");
+            Assert.Equal(clip, Assert.Single(listing.Clips).Rel);
+            Assert.DoesNotContain("Exports", listing.Games);
+        }
+
         // what the listing decides, as it has always decided it (Helpers.GetAllVideos): extension, suffix, the folder the
         // file is in. The folders of the app are left out on purpose (the one deliberate difference)
         static Dictionary<string, (string kind, string game, long size)> Oracle(string root) {

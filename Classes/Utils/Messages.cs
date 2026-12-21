@@ -1,5 +1,6 @@
 using RePlays.Capture;
 using RePlays.Classes.Utils;
+using RePlays.Editing;
 using RePlays.Library;
 using RePlays.Recorders;
 using RePlays.Services;
@@ -540,25 +541,19 @@ namespace RePlays.Utils {
                     break;
                 case "CreateClips": {
                         CreateClips data = JsonSerializer.Deserialize<CreateClips>(webMessage.data);
-                        if (!TryResolveMedia(data.videoPath, "CreateClips", out _)) break;
-                        var t = await Task.Run(() => CreateClip(
-                            WebUtility.UrlDecode(data.game),
-                            WebUtility.UrlDecode(data.videoPath),
-                            data.clipSegments)
-                        );
-                        if (t == null) {
-                            DisplayModal("Failed to create clip", "Error", "warning");
+                        if (!TryResolveMedia(data.videoPath, "CreateClips", out var media)) break;
+                        string game = WebUtility.UrlDecode(data.game);
+                        string toast = Guid.NewGuid().ToString();
+                        // the file the host resolved is the source; the segments are the only thing taken from the message
+                        var outcome = await GetClipExporter().ExportAsync(media.FullPath, data.clipSegments?.Select(s => s == null ? null : new ClipCut(s.start, s.duration)),
+                            p => DisplayToast(toast, game, "Creating clip", "none", (long)(p.Fraction * 1000), 1000));
+                        DestroyToast(toast);
+                        if (!outcome.Ok) {
+                            DisplayModal(outcome.Code == "encoder_in_use" ? "A recording is in progress. Try creating the clip after it ends." : "Failed to create clip", "Error", "warning");
                         }
                         else {
                             DisplayModal("Successfully created clip", "Success", "success");
-                            // the session it was cut from, for the library
-                            try {
-                                UpdateMetadata(t, metadata => metadata.parentFile = Path.GetFileName(data.videoPath.Replace('\\', '/')));
-                            }
-                            catch (Exception e) {
-                                Logger.WriteLine($"Could not note the session of the clip: {e.Message}");
-                            }
-                            t = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
+                            var t = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
                             SendMessage(t);
                         }
                     }

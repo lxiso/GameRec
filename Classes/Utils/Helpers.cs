@@ -1,4 +1,5 @@
 using RePlays.Capture;
+using RePlays.Editing;
 using RePlays.Library;
 using RePlays.Recorders;
 using RePlays.Services;
@@ -724,113 +725,45 @@ namespace RePlays.Utils {
             MediaDeleter.Delete(media, DiskFileOps.Instance, line => Logger.WriteLine(line));
         }
 
-        public static string CreateClip(string game, string videoPath, ClipSegment[] clipSegments, int index = 0, int progress = 0, string uuid = null) {
-            // the interface says which video, the path it sends is not trusted
-            string inputFile = MediaPathGuard.ResolveOrThrow(GetPlaysFolder(), videoPath.Replace('\\', '/')).FullPath.Replace("\\", "/");
-            string outputFile = Path.Combine(Path.GetDirectoryName(inputFile), DateTime.Now.ToString("yyyy_MM_dd_HH_mm_ss") + "-clp.mp4");
+        static ClipExporter clipExporter;
 
-            var startInfo = new ProcessStartInfo {
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                FileName = Path.Join(GetFFmpegFolder(), "ffmpeg"),
+        // what CreateClips runs: the job of the editing code, the destination is the library's Exports folder, the encoder is
+        // the clip settings. Built once; what depends on the settings and on the library folder is asked for at every export
+        public static ClipExporter GetClipExporter() {
+            lock (listingLock) {
+                return clipExporter ??= new ClipExporter(
+                    BuildClipExportServices,
+                    () => {
+                        var clip = SettingsService.Settings.clipSettings;
+                        return new ClipEncoderPreference(clip.reEncode, clip.renderCodec, clip.renderHardware, clip.renderQuality, clip.renderCustomFps);
+                    },
+                    (finalPath, sourcePath) => {
+                        string libraryRoot = Path.GetFullPath(GetPlaysFolder()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        string relative = Path.GetRelativePath(libraryRoot, sourcePath).Replace('\\', '/');
+                        string rootName = Path.GetFileName(libraryRoot);
+                        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                        var source = GetLibraryFacade().Store.Items.FirstOrDefault(item =>
+                            item.RootId == LibraryIndexer.MainRootId && string.Equals(item.Rel, relative, comparison));
+                        string game = source?.Game ?? MediaKinds.GameOf(relative, rootName);
+                        UpdateMetadata(finalPath, metadata => {
+                            metadata.parentFile = Path.GetFileName(sourcePath);
+                            metadata.source = ClipExporter.SourceKind;
+                            metadata.game = GameNames.Sanitize(game);
+                        });
+                    },
+                    log: line => Logger.WriteLine(line));
+            }
+        }
+
+        static ExportJobServices BuildClipExportServices() {
+            var tools = new FfmpegTools(Path.Join(GetFFmpegFolder(), "ffmpeg"), Path.Join(GetFFmpegFolder(), "ffprobe"));
+            return new ExportJobServices {
+                Destinations = new ExportDestinations(GetPlaysFolder(), () => [], () => GetLibraryFacade().Store.Roots),
+                Probe = new FfmpegExportProbe(tools),
+                Runner = new FfmpegProcessRunner(tools),
+                // the same policy as the library's own work: a re-encode does not start beside a recording
+                ReencodeBlocked = () => (SettingsService.Settings.storageSettings.library?.import?.pauseWhileRecording ?? true) && RecordingService.IsRecording,
             };
-
-            if (clipSegments.Length > 1 && index != clipSegments.Length) {
-                if (index == 0) File.Delete(Path.Join(GetTempFolder(), "list.txt"));
-                outputFile = Path.Join(GetTempFolder(), "temp" + index + ".mp4").Replace("\\", "/");
-                File.AppendAllLines(Path.Join(GetTempFolder(), "list.txt"), new[] { "file 'temp" + index + ".mp4'" });
-            }
-
-            string codecArgs = "";
-            if (SettingsService.Settings.clipSettings.reEncode) {
-                codecArgs = $"-c:v {SettingsService.Settings.clipSettings.renderCodec}";
-                if (SettingsService.Settings.clipSettings.renderHardware == "GPU") {
-                    codecArgs += $" -cq:v {SettingsService.Settings.clipSettings.renderQuality}";
-                }
-                else {
-                    codecArgs += $" -crf {SettingsService.Settings.clipSettings.renderQuality}";
-                }
-
-                if (SettingsService.Settings.clipSettings.renderCustomFps.HasValue) {
-                    codecArgs += $" -r {SettingsService.Settings.clipSettings.renderCustomFps.Value}";
-                }
-            }
-            else {
-                codecArgs = "-c:v copy -c:a copy";
-            }
-
-            if (clipSegments.Length > 1 && index == clipSegments.Length) {
-                AddArguments(startInfo, FfmpegArgs.ConcatClips(Path.Join(GetTempFolder(), "list.txt").Replace("\\", "/"), codecArgs, outputFile));
-            }
-            else {
-                AddArguments(startInfo, FfmpegArgs.CutClip(inputFile, clipSegments[index].start, clipSegments[index].duration, codecArgs, outputFile));
-            }
-            Logger.WriteLine(string.Join(' ', startInfo.ArgumentList));
-
-            var process = new Process {
-                StartInfo = startInfo
-            };
-
-            uuid ??= Guid.NewGuid().ToString();
-
-            long totalRenderTime = (long)(clipSegments.Sum(segment => segment.duration) * (clipSegments.Length > 1 ? 2 : 1));
-            process.OutputDataReceived += new DataReceivedEventHandler((s, e) => {
-                Logger.WriteLine("O: " + e.Data);
-            });
-            process.ErrorDataReceived += new DataReceivedEventHandler((s, e) => {
-                if (e.Data != null && e.Data.Contains("frame=") && e.Data.Contains("speed=") && !e.Data.Contains("Lsize=")) {
-                    var match = Regex.Match(e.Data, @"time=(\d{2}:\d{2}:\d{2}(?:\.\d+)?)");
-                    if (!match.Success) {
-                        return;
-                    }
-                    string timeString = match.Groups[1].Value;
-                    if (TimeSpan.TryParse(timeString, out TimeSpan parsedTime)) {
-                        WebMessage.DisplayToast(uuid, game, "Creating clip", "none", Convert.ToInt32(parsedTime.TotalSeconds) + progress, totalRenderTime);
-                    }
-                }
-                Logger.WriteLine("E: " + e.Data);
-            });
-
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
-            process.WaitForExit();
-            process.Close();
-
-            var verifyClip = new ProcessStartInfo {
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-            };
-            AddArguments(verifyClip, FfmpegArgs.Verify(outputFile));
-
-            using var verifyClipProcess = Process.Start(verifyClip);
-            string output = verifyClipProcess.StandardOutput.ReadToEnd();
-            Logger.WriteLine("Output: " + output);
-            verifyClipProcess.WaitForExit();
-
-            if (!File.Exists(outputFile) || !string.IsNullOrWhiteSpace(output)) {
-                WebMessage.DestroyToast(uuid);
-                Logger.WriteLine(string.Format("FFMPEG error. Failed to create clip: {0}", outputFile));
-                File.Delete(outputFile);
-                return null;
-            }
-
-            if (clipSegments.Length > 1 && index != clipSegments.Length) return CreateClip(game, videoPath, clipSegments, index + 1, (int)(progress + clipSegments[index].duration), uuid);
-            else if (clipSegments.Length > 1 && index == clipSegments.Length) {
-                WebMessage.DestroyToast(uuid);
-                Logger.WriteLine(string.Format("Created new multiclip: {0}", outputFile));
-            }
-            else {
-                WebMessage.DestroyToast(uuid);
-                Logger.WriteLine(string.Format("Created new clip: {0}", outputFile));
-            }
-
-            return outputFile;
         }
 
         public static void DirectoryCopy(string sourceDirName, string destDirName, bool copySubDirs) {

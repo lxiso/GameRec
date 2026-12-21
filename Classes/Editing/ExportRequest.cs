@@ -10,6 +10,11 @@ namespace RePlays.Editing {
     // Auto is a request, not a way of cutting: ExportModeResolver turns it into Copy or Reencode before arguments exist
     public enum VideoMode { Auto, Copy, Reencode }
 
+    // how a re-encoded video is encoded, when the user's preference (the clip settings) has to be kept: the codec by its ffmpeg
+    // name, CPU or GPU (which only chooses the quality option: -crf or -cq:v, as the old CreateClips did), the quality number
+    // and an optional output frame rate. Null in the request means the defaults of the export (x264/x265 by the source)
+    public sealed record EncoderSettings(string Codec, string Hardware, int Quality, int? Fps = null);
+
     // what the client asks for. Nothing in it is a path: the source is the media's id, the destination is chosen by the host
     public sealed record ExportRequest(
         ExportKind Kind,
@@ -20,7 +25,10 @@ namespace RePlays.Editing {
         IReadOnlyList<int> AudioTracks = null,
         // without the dot: mp4 | mkv for video, m4a | flac | wav for audio. Null takes the default of the kind
         string Format = null,
-        string DesiredName = null);
+        string DesiredName = null,
+        // only for a video that is re-encoded; asking for it with a copy is not an error (a copy has no encoder), it is
+        // simply not used
+        EncoderSettings Encoder = null);
 
     // a request that passed ExportRequestValidator: the plan is normalized against the measured source, the tracks exist,
     // the format is known and the name is one safe file name component
@@ -32,7 +40,9 @@ namespace RePlays.Editing {
         string Format,
         string Name,
         // the source as probed: the arguments need its codecs
-        MediaProbe Source) {
+        MediaProbe Source,
+        // validated, or null
+        EncoderSettings Encoder = null) {
         public string Extension => "." + Format;
     }
 
@@ -50,6 +60,7 @@ namespace RePlays.Editing {
         public const string TrackDuplicate = "track_duplicate";
         public const string OneTrackRequired = "one_track_required";
         public const string UnsupportedFormat = "unsupported_format";
+        public const string InvalidEncoder = "invalid_encoder";
     }
 
     public static class ExportRequestValidator {
@@ -58,6 +69,14 @@ namespace RePlays.Editing {
         public const string DefaultAudioFormat = "m4a";
         public static readonly IReadOnlyList<string> VideoFormats = ["mp4", "mkv"];
         public static readonly IReadOnlyList<string> AudioFormats = ["m4a", "flac", "wav"];
+        // the encoders the clip settings offer (Settings > Clip). Nothing else reaches the command line
+        public static readonly IReadOnlyList<string> Encoders = ["libx264", "libx265", "h264_nvenc", "hevc_nvenc", "h264_amf", "hevc_amf", "h264_qsv", "hevc_qsv"];
+        public const int MaxQuality = 51;
+        public const int MaxFps = 240;
+
+        public static bool EncoderValid(EncoderSettings e) =>
+            e != null && Encoders.Contains(e.Codec, StringComparer.Ordinal) && (e.Hardware == "CPU" || e.Hardware == "GPU") &&
+            e.Quality >= 0 && e.Quality <= MaxQuality && (e.Fps == null || (e.Fps >= 1 && e.Fps <= MaxFps));
 
         public static ExportValidation Validate(ExportRequest request, MediaProbe source, EditLimits limits = null) {
             if (request == null) return ExportValidation.Invalid(ExportReasons.NoRequest);
@@ -75,10 +94,11 @@ namespace RePlays.Editing {
 
             var tracks = ResolveTracks(request, source, out string trackError);
             if (trackError != null) return ExportValidation.Invalid(trackError);
+            if (request.Encoder != null && request.Kind == ExportKind.Video && !EncoderValid(request.Encoder)) return ExportValidation.Invalid(ExportReasons.InvalidEncoder);
 
             return new ExportValidation(true, null, new ExportPlan(
                 request.Kind, plan, request.Kind == ExportKind.Video ? request.VideoMode : VideoMode.Reencode, tracks, format,
-                ExportNames.Sanitize(request.DesiredName), source));
+                ExportNames.Sanitize(request.DesiredName), source, request.Kind == ExportKind.Video ? request.Encoder : null));
         }
 
         private static IReadOnlyList<int> ResolveTracks(ExportRequest request, MediaProbe source, out string error) {
