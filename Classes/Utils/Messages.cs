@@ -558,6 +558,19 @@ namespace RePlays.Utils {
                         }
                     }
                     break;
+                case "ExportDestinations":
+                case "ExportStart":
+                case "ExportCancel":
+                case "ExportProgress":
+                case "ExportResult":
+                case "MediaStreams":
+                    // the media and the destination are ids; the job runs in the background and reports by ExportProgress and
+                    // ExportResult. The list of videos is sent again once a clip is published
+                    await GetExportMessages().HandleAsync(webMessage.message, webMessage.data, result => {
+                        if (result.Kind != ExportKind.Video) return;
+                        SendMessage(GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
+                    });
+                    break;
                 case "UpdateBookmarks": {
                         UpdateBookmarks data = JsonSerializer.Deserialize<UpdateBookmarks>(webMessage.data);
                         if (!TryResolveMedia(data.videoPath, "UpdateBookmarks", out var media)) break;

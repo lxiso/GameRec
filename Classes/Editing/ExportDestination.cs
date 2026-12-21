@@ -26,6 +26,10 @@ namespace RePlays.Editing {
     // a folder the user confirmed in the host (never a path that came from the client)
     public sealed record RegisteredDestination(string Id, string Label, string Path);
 
+    // what the interface may know of a destination: an id the host made, a label, whether it is the default and whether the policy
+    // takes it now. Never the path
+    public sealed record DestinationInfo(string Id, string Label, bool IsDefault, bool Writable);
+
     public sealed class ResolvedDestination {
         public string Id { get; }
         public string Path { get; }
@@ -104,6 +108,22 @@ namespace RePlays.Editing {
                 if (!string.IsNullOrEmpty(entry?.Id) && !ids.Contains(entry.Id, StringComparer.Ordinal)) ids.Add(entry.Id);
             }
             return ids;
+        }
+
+        // the destinations the interface can choose from: the library first (the default), then the ones the host registered.
+        // Writable says the policy accepts the folder as it is now (nothing is created to find out); a write that fails later
+        // is told by the job (destination_not_writable)
+        public IReadOnlyList<DestinationInfo> Describe() {
+            var list = new List<DestinationInfo>();
+            // the Exports folder is made by the first export: until then the library folder being there is what counts
+            bool libraryOk = Resolve(LibraryId, null, createLibraryFolder: false).Ok
+                || (!string.IsNullOrWhiteSpace(libraryRoot) && Directory.Exists(libraryRoot) && inspector.Inspect(Path.Combine(libraryRoot, LibraryFolderName)) == PathEntryKind.Missing);
+            list.Add(new DestinationInfo(LibraryId, LibraryId, true, libraryOk));
+            foreach (var entry in registered()) {
+                if (string.IsNullOrEmpty(entry?.Id) || entry.Id == LibraryId || list.Any(d => d.Id == entry.Id)) continue;
+                list.Add(new DestinationInfo(entry.Id, entry.Label ?? entry.Id, false, Resolve(entry.Id, null, createLibraryFolder: false).Ok));
+            }
+            return list;
         }
 
         public DestinationResolution Resolve(string destinationId, string sourcePath = null, bool createLibraryFolder = true) {

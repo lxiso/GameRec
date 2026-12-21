@@ -745,13 +745,49 @@ namespace RePlays.Utils {
                         var source = GetLibraryFacade().Store.Items.FirstOrDefault(item =>
                             item.RootId == LibraryIndexer.MainRootId && string.Equals(item.Rel, relative, comparison));
                         string game = source?.Game ?? MediaKinds.GameOf(relative, rootName);
-                        UpdateMetadata(finalPath, metadata => {
-                            metadata.parentFile = Path.GetFileName(sourcePath);
-                            metadata.source = ClipExporter.SourceKind;
-                            metadata.game = GameNames.Sanitize(game);
-                        });
+                        AnnotateEditedClip(finalPath, Path.GetFileName(sourcePath), game);
                     },
                     log: line => Logger.WriteLine(line));
+            }
+        }
+
+        // the sidecar of a clip made by an export: where it came from (the file name only) and the game of its source
+        static void AnnotateEditedClip(string finalPath, string parentFileName, string game) {
+            UpdateMetadata(finalPath, metadata => {
+                metadata.parentFile = parentFileName;
+                metadata.source = ClipExporter.SourceKind;
+                metadata.game = GameNames.Sanitize(game);
+            });
+        }
+
+        static ExportCoordinator exportCoordinator;
+        static ExportMessages exportMessages;
+
+        // what the export messages of the interface run (ExportStart, ExportCancel, MediaStreams...): the media is found by its
+        // id (the library for a recording, the external resolver for a reference), the job is the one CreateClips uses and the
+        // destination is the library's Exports folder (there is no picker of other destinations yet)
+        public static ExportMessages GetExportMessages() {
+            lock (listingLock) {
+                if (exportMessages != null) return exportMessages;
+                var facade = GetLibraryFacade();
+                var coordinator = new ExportCoordinator(
+                    new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
+                    BuildClipExportServices,
+                    () => {
+                        var clip = SettingsService.Settings.clipSettings;
+                        return new ClipEncoderPreference(clip.reEncode, clip.renderCodec, clip.renderHardware, clip.renderQuality, clip.renderCustomFps);
+                    },
+                    (finalPath, source) => AnnotateEditedClip(finalPath, source.FileName, source.Game),
+                    progress => exportMessages?.SendProgress(progress),
+                    result => exportMessages?.SendResult(result),
+                    log: line => Logger.WriteLine(line));
+                exportCoordinator = coordinator;
+                exportMessages = new ExportMessages(coordinator,
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    line => Logger.WriteLine(line));
+                // a job in hand is told to stop when the application closes: its working folder is cleaned and nothing half made is published
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => coordinator.CancelAll();
+                return exportMessages;
             }
         }
 

@@ -99,11 +99,15 @@ namespace RePlays.Editing {
         }
 
         // the destination as the job will see it (it is only looked at, the folder is not created for this)
-        static bool ExistsInDestination(ExportJobServices s, string sourcePath, string name) {
-            var resolution = s.Destinations.Resolve(ExportDestinations.LibraryId, sourcePath, createLibraryFolder: false);
+        static bool ExistsInDestination(ExportJobServices s, string sourcePath, string name) =>
+            NameTaken(s, ExportDestinations.LibraryId, sourcePath, name, ExportRequestValidator.DefaultVideoFormat);
+
+        // the same look for any destination and format (ExportCoordinator names its files the way CreateClips does)
+        public static bool NameTaken(ExportJobServices s, string destinationId, string sourcePath, string name, string format) {
+            var resolution = s.Destinations.Resolve(destinationId, sourcePath, createLibraryFolder: false);
             if (!resolution.Ok) return false;
             try {
-                string path = Path.Combine(resolution.Destination.Path, name + "." + ExportRequestValidator.DefaultVideoFormat);
+                string path = Path.Combine(resolution.Destination.Path, name + "." + format);
                 return File.Exists(path) || Directory.Exists(path);
             }
             catch (Exception) {

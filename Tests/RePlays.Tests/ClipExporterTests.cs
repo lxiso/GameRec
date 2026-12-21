@@ -72,9 +72,12 @@ namespace RePlays.Tests {
             Assert.Contains("ReencodeBlocked = () => (SettingsService.Settings.storageSettings.library?.import?.pauseWhileRecording ?? true) && RecordingService.IsRecording", helpers);
             // the library's Exports folder, never a path of the interface
             Assert.Contains("new ExportDestinations(GetPlaysFolder()", helpers);
+            // one place writes what a clip says of its origin, and both CreateClips and the export messages go through it
             Assert.Contains("metadata.source = ClipExporter.SourceKind", helpers);
-            Assert.Contains("metadata.parentFile = Path.GetFileName(sourcePath)", helpers);
+            Assert.Contains("metadata.parentFile = parentFileName", helpers);
             Assert.Contains("metadata.game = GameNames.Sanitize(game)", helpers);
+            Assert.Contains("AnnotateEditedClip(finalPath, Path.GetFileName(sourcePath), game)", helpers);
+            Assert.Contains("AnnotateEditedClip(finalPath, source.FileName, source.Game)", helpers);
         }
 
         [Fact]
