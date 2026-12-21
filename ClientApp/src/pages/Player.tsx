@@ -5,10 +5,36 @@ import { useLocation, useParams } from 'react-router-dom';
 import { secondsToHHMMSS } from '../helpers/utils';
 import { SyntheticEvent, useContext, useEffect, useRef, useState } from 'react';
 import { postMessage } from '../helpers/messenger';
-import { isActive, toSegments, useExport } from '../helpers/libraryExport';
+import { isActive, useExport } from '../helpers/libraryExport';
 import ExportStatus from '../components/ExportStatus';
 import DraftStatus from '../components/DraftStatus';
-import { DraftSegment, readLegacyClips, useEditDraft } from '../helpers/libraryDraft';
+import CutToolbar from '../components/CutToolbar';
+import { readLegacyClips, useEditDraft } from '../helpers/libraryDraft';
+import {
+  Cut,
+  EMPTY_HISTORY,
+  History,
+  NUDGE,
+  NUDGE_BIG,
+  addCutAt,
+  cutAt,
+  cutsToPercentClips,
+  cutsToSegments,
+  moveCut,
+  percentClipsToCuts,
+  record,
+  redo,
+  removeCut,
+  replace,
+  resizeCut,
+  round3,
+  sameCuts,
+  segmentsToCuts,
+  setCutBounds,
+  splitCut,
+  totalLength,
+  undo,
+} from '../helpers/cutEditing';
 import UploadModal from '../components/UploadModal';
 import Bookmark from '../components/Bookmark';
 import { ContextMenuContext, ModalContext } from '../Contexts';
@@ -30,17 +56,34 @@ const ZOOMS = [
 // Chromium refuses rates below 0.0625x, so that is what the ".05x" option really plays at
 const PLAYBACK_RATES = [0.0625, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 4];
 
-// The clips of the timeline are percentages of the duration, the draft is in seconds
-let clipCount = 0;
-function segmentsToClips(segments: DraftSegment[], duration: number): Clip[] {
-  const out: Clip[] = [];
-  for (const s of segments) {
-    const start = Math.max(0, s.start);
-    const end = Math.min(duration, s.end);
-    if (end > start) out.push({ id: Date.now() * 1000 + (clipCount++ % 1000), start: (start / duration) * 100, duration: ((end - start) / duration) * 100 });
-  }
-  return out;
+// The cuts are kept in seconds (as the draft is) and drawn as percentages of the duration. What the user is dragging is held aside
+// (`drag`) until the button is let go, so a drag is one edit and one step of the history
+interface Editor {
+  cuts: Cut[];
+  history: History;
 }
+interface Drag {
+  id: number;
+  mode: 'move' | 'start' | 'end';
+  // where inside the cut it was taken (move)
+  grab: number;
+  moved: boolean;
+  // the cut as it is shown while dragging
+  cut: Cut;
+  limited: boolean;
+}
+
+const EMPTY_EDITOR: Editor = { cuts: [], history: EMPTY_HISTORY };
+// edits of one kind in a row (the arrow keys) are one step of the history
+const COALESCE_MS = 800;
+
+const isTextField = (el: EventTarget | null) => {
+  const e = el as HTMLElement | null;
+  return !!e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.isContentEditable === true);
+};
+
+// the times of a cut for a screen reader and for the label over a cut that is dragged
+const sec = (n: number) => `${round3(n)}s`;
 
 function formatPlaybackRate(rate: number) {
   return (rate === 0.0625 ? '.05' : (rate + '').replace(/^0+/, '')) + 'x';
@@ -55,8 +98,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const current = (wantedId ? videos.find((v) => v.id === wantedId) : undefined) ?? videos.find((v) => v.fileName.includes(video));
   let folder = current?.folder;
   let fps = current?.metadata?.fps;
-  // a reference stays where the user keeps it: it is played from the address the host gave, and nothing is cut from it or
-  // written about it here
+  // a reference stays where the user keeps it: exports only read it and its draft stays in the browser
   const external = current?.external === true;
 
   const videoElement = useRef<HTMLVideoElement>(null);
@@ -66,13 +108,22 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const seekBarElement = useRef<HTMLDivElement>(null);
   const targetSeekElement = useRef<HTMLDivElement>(null);
 
-  const [clips, setClips] = useState<Clip[]>([]);
+  const [editor, setEditor] = useState<Editor>(EMPTY_EDITOR);
+  const editorRef = useRef<Editor>(EMPTY_EDITOR);
+  const [drag, setDrag] = useState<Drag | null>(null);
+  const dragRef = useRef<Drag | null>(null);
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  const selectedRef = useRef<number | null>(null);
+  const lastEdit = useRef<{ key: string; at: number } | null>(null);
+  // the handlers on the document are bound once per render of what they close over; what they do to the cuts goes through here,
+  // which is always the latest
+  const api = useRef<{ [name: string]: (...args: any[]) => any }>({});
   const [bookmarks, setBookmarks] = useState<BookmarkInterface[]>([]);
   const [currentZoom, setZoom] = useState(0);
   const [currentPlaybackRate, setPlaybackRate] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
   const [playbackClips, setPlaybackClips] = useState(-1);
-  const clipsRef = useRef<HTMLDivElement[]>([]);
   const bookmarksRef = useRef<HTMLDivElement[]>([]);
 
   const contextMenuCtx = useContext(ContextMenuContext);
@@ -89,16 +140,207 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const hasId = !!current?.id;
   // two videos with one name cannot be told apart by the old drafts, which are by name
   const sameName = current ? videos.filter((v) => v.fileName === current.fileName).length > 1 : false;
+  const cuts = editor.cuts;
+  const shownCuts = drag ? cuts.map((cut) => (cut.id === drag.id ? drag.cut : cut)) : cuts;
+  const selectedCut = cuts.find((cut) => cut.id === selectedId) ?? null;
+
+  // ---- the cuts ----
+  // Every change to the cuts goes through apply (the list and its history, in the ref and on screen) and persist (the draft). The
+  // lists are never changed in place: an edit makes a new one
+
+  function apply(next: Editor) {
+    editorRef.current = next;
+    setEditor(next);
+  }
+
+  const durationNow = () => videoElement.current?.duration || duration || current?.metadata?.duration || 0;
+
+  // before the draft is read the timeline is not the video's: what is done now would be lost to it
+  const editing = () => !hasId || (editable.current && shown.current === draft.generation);
+
+  function persist(next: Cut[]) {
+    const total = durationNow();
+    if (!total) return;
+    if (hasId) {
+      draft.edit(cutsToSegments(next, total));
+    } else {
+      // a video with no id keeps its cuts the old way, by its name
+      let videoMetadata: any = {};
+      try {
+        videoMetadata = JSON.parse(localStorage.getItem('videoMetadata') || '{}') ?? {};
+      } catch {
+        videoMetadata = {};
+      }
+      videoMetadata[`/${video}`] = { clips: cutsToPercentClips(next, total) };
+      localStorage.setItem('videoMetadata', JSON.stringify(videoMetadata));
+    }
+  }
+
+  // an edit of the user: one step of the history; `key` joins the ones that come in a row (the arrow keys held down)
+  function commit(next: Cut[], key?: string) {
+    const now = editorRef.current;
+    if (!editing() || sameCuts(now.cuts, next)) return;
+    const at = Date.now();
+    const join = !!key && lastEdit.current?.key === key && at - lastEdit.current.at < COALESCE_MS;
+    lastEdit.current = key ? { key, at } : null;
+    apply({ cuts: next, history: record(now.history, now.cuts, join) });
+    setNotice(null);
+    persist(next);
+  }
+
+  function undoNow() {
+    const now = editorRef.current;
+    const step = editing() ? undo(now.history, now.cuts) : null;
+    if (!step) return;
+    lastEdit.current = null;
+    apply({ cuts: step.cuts, history: step.history });
+    setNotice(null);
+    persist(step.cuts);
+  }
+
+  function redoNow() {
+    const now = editorRef.current;
+    const step = editing() ? redo(now.history, now.cuts) : null;
+    if (!step) return;
+    lastEdit.current = null;
+    apply({ cuts: step.cuts, history: step.history });
+    setNotice(null);
+    persist(step.cuts);
+  }
+
+  function addNow() {
+    if (!editing()) return;
+    const placed = addCutAt(editorRef.current.cuts, videoElement.current?.currentTime ?? 0, durationNow());
+    if (!placed) return setNotice(t('cutNoRoom'));
+    commit(placed.cuts);
+    setSelectedId(placed.id);
+  }
+
+  function deleteNow(id: number | null) {
+    const next = id == null ? null : removeCut(editorRef.current.cuts, id);
+    if (next) commit(next);
+  }
+
+  function splitNow() {
+    if (!editing()) return;
+    const cuts = editorRef.current.cuts;
+    const at = videoElement.current?.currentTime ?? 0;
+    const target = cutAt(cuts, at, selectedId);
+    if (!target) return setNotice(t('cutSplitOutside'));
+    const split = splitCut(cuts, target.id, at, durationNow());
+    if (!split) return setNotice(t('cutSplitEdge'));
+    commit(split.cuts);
+    setSelectedId(split.leftId);
+  }
+
+  function boundsNow(id: number, start: number, end: number) {
+    const next = setCutBounds(editorRef.current.cuts, id, start, end, durationNow());
+    if (!next) return false;
+    commit(next, `bounds:${id}`);
+    return true;
+  }
+
+  // the keys on a cut: the arrows move it, with Ctrl its start moves, with Alt its end; Shift is a second at a time
+  function nudge(id: number, e: KeyboardEvent) {
+    const cuts = editorRef.current.cuts;
+    const cut = cuts.find((c) => c.id === id);
+    if (!cut || !editing()) return;
+    const delta = (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? NUDGE_BIG : NUDGE);
+    const edge = e.ctrlKey || e.metaKey ? 'start' : e.altKey ? 'end' : 'move';
+    const total = durationNow();
+    const placed = edge === 'move' ? moveCut(cuts, id, cut.start + delta, total) : resizeCut(cuts, id, edge, cut[edge] + delta, total);
+    if (!placed) return;
+    const next = replace(cuts, placed.cut);
+    if (sameCuts(cuts, next)) return setNotice(t('cutLimit'));
+    commit(next, `nudge:${id}:${edge}`);
+  }
+
+  // the time of a point of the screen on the timeline, in seconds
+  function timeAt(clientX: number) {
+    const rect = seekWindowElement.current?.getBoundingClientRect();
+    const total = durationNow();
+    if (!rect || !rect.width || !total) return NaN;
+    return Math.min(Math.max(((clientX - rect.left) / rect.width) * total, 0), total);
+  }
+
+  function dragTo(clientX: number) {
+    const dragging = dragRef.current;
+    if (!dragging) return;
+    const at = timeAt(clientX);
+    if (isNaN(at)) return;
+    const cuts = editorRef.current.cuts;
+    const total = durationNow();
+    const placed = dragging.mode === 'move' ? moveCut(cuts, dragging.id, at - dragging.grab, total) : resizeCut(cuts, dragging.id, dragging.mode, at, total);
+    const original = cuts.find((c) => c.id === dragging.id);
+    if (!placed || !original) return;
+    const next = { ...dragging, cut: placed.cut, limited: placed.limited, moved: placed.cut.start !== original.start || placed.cut.end !== original.end };
+    dragRef.current = next;
+    setDrag(next);
+  }
+
+  function endDrag(save: boolean) {
+    const dragging = dragRef.current;
+    if (!dragging) return;
+    dragRef.current = null;
+    setDrag(null);
+    if (save && dragging.moved) commit(replace(editorRef.current.cuts, dragging.cut));
+  }
+
+  function startDrag(e: MouseEvent, cutElement: HTMLElement, target: HTMLElement) {
+    const id = Number(cutElement.getAttribute('data-cut'));
+    const cut = editorRef.current.cuts.find((c) => c.id === id);
+    if (!cut) return;
+    setSelectedId(id);
+    if (!editing()) return;
+    const handle = target.closest('[data-handle]')?.getAttribute('data-handle');
+    const at = timeAt(e.clientX);
+    dragRef.current = {
+      id,
+      mode: handle === 'start' || handle === 'end' ? handle : 'move',
+      grab: isNaN(at) ? 0 : at - cut.start,
+      moved: false,
+      cut,
+      limited: false,
+    };
+  }
+
+  function askDelete(e: MouseEvent, id: number) {
+    contextMenuCtx?.setItems([{ name: t('cutDelete'), onClick: () => api.current.deleteNow(id) }]);
+    contextMenuCtx?.setPosition({ x: e.pageX, y: e.pageY });
+  }
+
+  selectedRef.current = selectedId;
+  api.current = { undoNow, redoNow, splitNow, deleteNow, nudge, dragTo, endDrag, startDrag, askDelete, addNow, boundsNow };
 
   useEffect(() => {
-    var seekDragging = false,
-      clipDragging = -1,
-      clipDragOffset = 0,
-      clipResizeDir = '',
-      clipResizeLimit = 0;
+    var seekDragging = false;
 
     function handleOnKeyDown(e: KeyboardEvent) {
       if (modalCtx?.isOpen) return;
+      // typing in a field (the times of a cut) is not for the player
+      if (isTextField(e.target)) return;
+      const target = e.target as HTMLElement | null;
+      const mod = e.ctrlKey || e.metaKey;
+      const key = e.key.toLowerCase();
+      if (e.key === 'Escape' && dragRef.current) return api.current.endDrag(false);
+      if (mod && !e.altKey && key === 'z') {
+        e.preventDefault();
+        return e.shiftKey ? api.current.redoNow() : api.current.undoNow();
+      }
+      if (mod && !e.altKey && !e.shiftKey && key === 'y') {
+        e.preventDefault();
+        return api.current.redoNow();
+      }
+      const cutElement = target?.closest?.('[data-cut]');
+      if (cutElement && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        return api.current.nudge(Number(cutElement.getAttribute('data-cut')), e);
+      }
+      if (!mod && !e.altKey && key === 's') return api.current.splitNow();
+      if (!mod && !e.altKey && e.key === 'Delete') {
+        const id = cutElement ? Number(cutElement.getAttribute('data-cut')) : null;
+        return api.current.deleteNow(id ?? selectedRef.current);
+      }
       if (e.key === ' ')
         videoElement.current?.paused ? videoElement.current?.play() : videoElement.current?.pause();
       if (e.key === 'ArrowLeft') videoElement.current!.currentTime -= 5;
@@ -136,16 +378,15 @@ export const Player: React.FC<Props> = ({ videos }) => {
         }
       }
 
-      //Clips and Bookmarks handling
-      if (clipsRef.current?.indexOf(element.parentElement as HTMLDivElement) !== -1) {
-        let index = clipsRef.current?.indexOf(element.parentElement as HTMLDivElement);
+      // Cuts and Bookmarks handling
+      const cutElement = seekWindowElement.current?.contains(element) ? (element.closest('[data-cut]') as HTMLElement | null) : null;
+      if (cutElement) {
         if (e.button === 0) {
-          // clip reposition
-          clipDragging = index;
-          clipDragOffset = e.clientX - clipsRef.current[clipDragging]?.getBoundingClientRect().left;
+          // reposition, or resize when an edge was taken
+          api.current.startDrag(e, cutElement, element);
         } else if (e.button === 2) {
-          // context menu / Delete Clip
-          if (index != -1) handleDeleteClip(e, index);
+          // context menu / Delete Cut
+          api.current.askDelete(e, Number(cutElement.getAttribute('data-cut')));
         }
       } else if (bookmarksRef.current?.indexOf(element as HTMLDivElement) !== -1) {
         // Bookmark deleting
@@ -160,22 +401,6 @@ export const Player: React.FC<Props> = ({ videos }) => {
           // Click on the bookmark
           mouseSeek(e);
         }
-      } else {
-        // clip resizing
-        let index = clipsRef.current?.indexOf(
-          element.parentElement?.parentElement as HTMLDivElement,
-        );
-        if (e.button === 0) {
-          // clip reposition
-          clipDragging = index;
-          clipResizeDir = element.parentElement?.getAttribute('data-side')!;
-          clipResizeLimit =
-            clipsRef.current[clipDragging]?.clientWidth +
-            clipsRef.current[clipDragging]?.offsetLeft;
-        } else if (e.button === 2) {
-          // context menu / Delete Clip
-          if (index != -1) handleDeleteClip(e, index);
-        }
       }
     }
 
@@ -183,52 +408,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
       if (seekDragging) {
         mouseSeek(e);
       }
-      if (clipDragging !== -1 && clipResizeDir === '') {
-        let clickLeft =
-          e.clientX -
-          clipDragOffset +
-          timelineElement.current!.scrollLeft -
-          seekWindowElement.current!.offsetLeft;
-        if (clickLeft < 0) clickLeft = 0;
-        else if (
-          clickLeft >
-          seekWindowElement.current!.clientWidth -
-            clipsRef.current[clipDragging].getBoundingClientRect().width
-        )
-          clickLeft =
-            seekWindowElement.current!.clientWidth -
-            clipsRef.current[clipDragging].getBoundingClientRect().width;
-        clipsRef.current[clipDragging].style.left = `${
-          (clickLeft / seekWindowElement.current!.clientWidth) * 100
-        }%`;
-      } else if (clipDragging !== -1 && clipResizeDir !== '') {
-        if (clipResizeDir === 'right') {
-          let clickLeft =
-            e.clientX -
-            clipsRef.current[clipDragging]?.offsetLeft +
-            timelineElement.current!.scrollLeft -
-            seekWindowElement.current!.offsetLeft;
-          if (clickLeft > seekWindowElement.current!.offsetWidth)
-            clickLeft = seekWindowElement.current!.offsetWidth;
-          clipsRef.current[clipDragging].style.width = `${
-            (clickLeft / seekWindowElement.current!.clientWidth) * 100
-          }%`;
-        } else if (clipResizeDir === 'left') {
-          let clickLeft =
-            e.clientX + timelineElement.current!.scrollLeft - seekWindowElement.current!.offsetLeft;
-          if (clickLeft < 0) clickLeft = 0;
-          if (clickLeft > clipResizeLimit) return;
-          clipsRef.current[clipDragging].style.width = `${
-            ((clipsRef.current[clipDragging].offsetWidth +
-              (clipsRef.current[clipDragging].offsetLeft - clickLeft)) /
-              seekWindowElement.current!.clientWidth) *
-            100
-          }%`;
-          clipsRef.current[clipDragging].style.left = `${
-            (clickLeft / seekWindowElement.current!.clientWidth) * 100
-          }%`;
-        }
-      }
+      if (dragRef.current) api.current.dragTo(e.clientX);
     }
 
     // Enables clicking on the bookmark icon.
@@ -239,18 +419,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
 
     function handleOnMouseUp(e: MouseEvent) {
       seekDragging = false;
-      clipResizeDir = '';
-      if (clipDragging !== -1) {
-        let clipsCopy = [...clips];
-        clipsCopy[clipDragging].start =
-          (clipsRef.current[clipDragging].offsetLeft / seekWindowElement.current!.clientWidth) *
-          100;
-        clipsCopy[clipDragging].duration =
-          (clipsRef.current[clipDragging].offsetWidth / seekWindowElement.current!.clientWidth) *
-          100;
-        setClips(clipsCopy);
-        clipDragging = -1;
-      }
+      if (dragRef.current) api.current.endDrag(true);
     }
 
     function handleWheelScroll(e: WheelEvent) {
@@ -267,12 +436,6 @@ export const Player: React.FC<Props> = ({ videos }) => {
     document.addEventListener('mouseup', handleOnMouseUp);
     document.addEventListener('wheel', handleWheelScroll);
 
-    if (!hasId && clips.length !== 0) {
-      let videoMetadata = JSON.parse(localStorage.getItem('videoMetadata')!);
-      videoMetadata[`/${video}`] = { clips };
-      localStorage.setItem('videoMetadata', JSON.stringify(videoMetadata));
-    }
-
     return () => {
       document.removeEventListener('keydown', handleOnKeyDown);
       document.removeEventListener('mousedown', handleOnMouseDown);
@@ -280,7 +443,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
       document.removeEventListener('mouseup', handleOnMouseUp);
       document.removeEventListener('wheel', handleWheelScroll);
     };
-  }, [clips, bookmarks, contextMenuCtx, currentZoom]);
+  }, [bookmarks, contextMenuCtx, currentZoom, modalCtx?.isOpen]);
 
   // another video: nothing of the last one is kept on the timeline
   useEffect(() => {
@@ -288,14 +451,23 @@ export const Player: React.FC<Props> = ({ videos }) => {
     editable.current = false;
     legacyOffered.current = false;
     setDuration(0);
-    setClips((c) => (c.length ? [] : c));
+    dragRef.current = null;
+    setDrag(null);
+    setSelectedId(null);
+    setNotice(null);
+    lastEdit.current = null;
+    apply(EMPTY_EDITOR);
   }, [current?.id]);
 
   // what the draft holds is put on the timeline when it is read (and when the user takes the saved one over theirs)
   useEffect(() => {
     if (!hasId || draft.status !== 'ready' || !duration || shown.current === draft.generation) return;
     shown.current = draft.generation;
-    setClips(segmentsToClips(draft.segments, duration));
+    // what is read is shown, not edited: nothing goes back to the draft, and there is nothing to undo
+    dragRef.current = null;
+    setDrag(null);
+    lastEdit.current = null;
+    apply({ cuts: segmentsToCuts(draft.segments, duration), history: EMPTY_HISTORY });
     editable.current = true;
   }, [draft.generation, draft.status, duration, hasId]);
 
@@ -307,18 +479,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
     const key = `/${video}`;
     const old = readLegacyClips(key);
     if (old) draft.offerLegacy(key, old, duration);
-  }, [draft.generation, draft.status, duration, hasId, clips]);
-
-  // an edit goes to the draft (which holds it back a moment: a drag is one edit, at its end)
-  useEffect(() => {
-    if (!hasId || !editable.current || shown.current !== draft.generation || !duration) return;
-    draft.edit(
-      toSegments(
-        clips.map((clip) => ({ start: (clip.start / 100) * duration, duration: (clip.duration / 100) * duration })),
-        duration,
-      ),
-    );
-  }, [clips]);
+  }, [draft.generation, draft.status, duration, hasId, editor.cuts]);
 
   useEffect(() => {
     seekBarElement.current!.style.left = `calc(${
@@ -347,66 +508,21 @@ export const Player: React.FC<Props> = ({ videos }) => {
     modalCtx?.setOpen(true);
   }
 
-  function handleAddClip() {
-    // before the draft is read the timeline is not the video's: what is added now would be lost to it
-    if (hasId && !editable.current) return;
-    if (seekWindowElement.current && seekBarElement.current) {
-      let start = (currentTime / videoElement.current!.duration) * 100;
-      let newClips = clips.slice();
-
-      if (videoElement.current)
-        newClips.push({
-          id: Date.now(),
-          start: start,
-          duration: (10 / videoElement.current.duration) * 100,
-        }); // 10 seconds
-      setClips(newClips);
-    }
-  }
-
-  function handleDeleteClip(e: MouseEvent, index: number) {
-    contextMenuCtx?.setItems([
-      {
-        name: 'Delete',
-        onClick: () => {
-          let newClips = clips.slice();
-          if (videoElement.current) newClips.splice(index, 1);
-          setClips(newClips);
-
-          if (!hasId) {
-            let videoMetadata = JSON.parse(localStorage.getItem('videoMetadata')!);
-            videoMetadata[`/${video}`] = { clips: newClips };
-            localStorage.setItem('videoMetadata', JSON.stringify(videoMetadata));
-          }
-        },
-      },
-    ]);
-    contextMenuCtx?.setPosition({ x: e.pageX, y: e.pageY });
-  }
-
   // the export is the host's: it is given the id of this video (a reference too: it is only read) and the segments in seconds,
   // and it publishes in the library. Nothing is written about the source from here
   function handleSaveClips() {
     if (isActive(exporting.state)) return;
     draft.flush();
-    const total = videoElement.current?.duration || current?.metadata?.duration || 0;
-    exporting.start(
-      toSegments(
-        clips.map((clip) => ({ start: (clip.start / 100) * total, duration: (clip.duration / 100) * total })),
-        total,
-      ),
-    );
+    const total = durationNow();
+    exporting.start(cutsToSegments(editorRef.current.cuts, total));
   }
 
   function handlePlayClips() {
-    if (videoElement.current) {
+    const currentCuts = editorRef.current.cuts;
+    if (videoElement.current && currentCuts.length > 0) {
       if (playbackClips === -1) {
-        setClips((clips) => clips.sort((a, b) => (a.start > b.start ? 1 : -1)));
         setPlaybackClips(0);
-        videoElement.current.currentTime =
-          (clips.sort((a, b) => (a.start > b.start ? 1 : -1))[0].start / 100) *
-            videoElement.current.duration +
-          0.0001;
+        videoElement.current.currentTime = currentCuts[0].start + 0.0001;
         videoElement.current.play();
       } else {
         videoElement.current.pause();
@@ -471,15 +587,16 @@ export const Player: React.FC<Props> = ({ videos }) => {
   }
 
   function handleVideoLoad(e: SyntheticEvent) {
-    let videoMetadata = JSON.parse(localStorage.getItem('videoMetadata')!);
+    let videoMetadata = JSON.parse(localStorage.getItem('videoMetadata') || 'null');
 
     if (videoElement.current && volumeSliderElement.current) {
       videoElement.current.volume = parseInt(volumeSliderElement.current.value) / 100;
       videoElement.current.play();
     }
     if (videoElement.current?.duration) setDuration(videoElement.current.duration);
-    if (!hasId && videoMetadata[`/${video}`]) {
-      setClips(videoMetadata[`/${video}`].clips);
+    if (!hasId && videoMetadata?.[`/${video}`] && videoElement.current?.duration) {
+      lastEdit.current = null;
+      apply({ cuts: percentClipsToCuts(videoMetadata[`/${video}`].clips, videoElement.current.duration), history: EMPTY_HISTORY });
     }
 
     // bookmarks come from the video's .metadata file (in seconds); convert to
@@ -501,29 +618,26 @@ export const Player: React.FC<Props> = ({ videos }) => {
 
   function handleVideoPlaying(e: SyntheticEvent) {
     const videoElement = e.target as HTMLVideoElement;
-    if (playbackClips !== -1 && clips) {
+    const cuts = editorRef.current.cuts;
+    if (playbackClips !== -1 && cuts) {
       let _playbackClips = playbackClips;
-      for (let index = 0; index < clips.length; index++) {
-        const clip = clips[index];
-        const start = (clip.start / 100) * videoElement.duration;
-        const duration = (clip.duration / 100) * videoElement.duration;
-        if (start < videoElement.currentTime && start + duration > videoElement.currentTime) {
+      for (let index = 0; index < cuts.length; index++) {
+        const cut = cuts[index];
+        if (cut.start < videoElement.currentTime && cut.end > videoElement.currentTime) {
           setPlaybackClips(index);
           _playbackClips = index;
           break;
         }
       }
 
-      if (clips[_playbackClips] !== undefined) {
-        var start = (clips[_playbackClips].start / 100) * videoElement.duration;
-        var duration = (clips[_playbackClips].duration / 100) * videoElement.duration;
-        if (videoElement.currentTime >= start + duration) {
-          if (clips.length === _playbackClips + 1) {
+      if (cuts[_playbackClips] !== undefined) {
+        const { start, end } = cuts[_playbackClips];
+        if (videoElement.currentTime >= end) {
+          if (cuts.length === _playbackClips + 1) {
             videoElement.pause();
           } else {
             setPlaybackClips((value) => value + 1);
-            var nextStart = (clips[_playbackClips + 1].start / 100) * videoElement.duration;
-            videoElement.currentTime = nextStart;
+            videoElement.currentTime = cuts[_playbackClips + 1].start;
           }
         } else if (videoElement.currentTime < start) {
           videoElement.currentTime = start + 0.0001;
@@ -539,15 +653,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
   }
 
   function mouseSeek(e: MouseEvent) {
-    let clickLeft =
-      e.clientX + timelineElement.current!.scrollLeft - seekWindowElement.current!.offsetLeft;
-    if (clickLeft < 0) clickLeft = 0;
-    else if (clickLeft > seekWindowElement.current!.clientWidth)
-      clickLeft = seekWindowElement.current!.clientWidth;
-    let newCurrentTime =
-      (clickLeft / seekWindowElement.current!.clientWidth) * videoElement.current!.duration;
-    videoElement.current!.currentTime = newCurrentTime;
-    seekBarElement.current!.style.left = `${clickLeft - 3}px`;
+    const time = timeAt(e.clientX);
+    if (!isFinite(time) || !videoElement.current) return;
+    videoElement.current.currentTime = time;
+    seekBarElement.current!.style.left = `calc(${(time / durationNow()) * 100}% - 3px)`;
   }
 
   return (
@@ -602,15 +711,21 @@ export const Player: React.FC<Props> = ({ videos }) => {
               style={{ width: '6px', left: '-3px' }}
               className='z-30 absolute bg-red-500 rounded-lg h-full cursor-ew-resize'
             />
-            {clips &&
-              clips.map((clip, i) => {
+            {duration > 0 &&
+              shownCuts.map((cut, i) => {
+                const dragging = drag?.id === cut.id;
                 return (
                   <Clip
-                    key={clip.id}
-                    ref={(e) => (clipsRef.current[i] = e!)}
-                    id={clip.id}
-                    start={clip.start}
-                    duration={clip.duration}
+                    key={cut.id}
+                    id={cut.id}
+                    start={(cut.start * 100) / duration}
+                    duration={((cut.end - cut.start) * 100) / duration}
+                    selected={cut.id === selectedId}
+                    limited={dragging && drag!.limited}
+                    label={`${t('cutLabel')} ${i + 1}: ${sec(cut.start)} – ${sec(cut.end)}`}
+                    hint={dragging ? `${sec(cut.start)} – ${sec(cut.end)}` : undefined}
+                    keyShortcuts='ArrowLeft ArrowRight Control+ArrowLeft Control+ArrowRight Alt+ArrowLeft Alt+ArrowRight Delete'
+                    onFocus={() => setSelectedId(cut.id)}
                   />
                 );
               })}
@@ -784,12 +899,12 @@ export const Player: React.FC<Props> = ({ videos }) => {
         </div>
 
         <div className='flex justify-center'>
-          {clips.length > 0 && (
+          {cuts.length > 0 && (
             <div className='border-2 rounded-b-lg'>
               <span
                 title={`${playbackClips === -1 ? t('playerItem01') : t('playerItem06')} ${t(
                   'playerItem07',
-                )}${clips.length > 1 ? 's' : ''}`}
+                )}${cuts.length > 1 ? 's' : ''}`}
                 className='cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'
                 onClick={() => handlePlayClips()}
               >
@@ -818,15 +933,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
                     <path d='M5 6.5A1.5 1.5 0 0 1 6.5 5h3A1.5 1.5 0 0 1 11 6.5v3A1.5 1.5 0 0 1 9.5 11h-3A1.5 1.5 0 0 1 5 9.5v-3z' />
                   </svg>
                 )}
-                {clips.length} Clip{clips.length > 1 && 's'}:{' '}
-                {secondsToHHMMSS(
-                  clips
-                    .map((clip) => (clip.duration / 100) * videoElement.current!.duration)
-                    .reduce((prev, next) => prev + next),
-                )}
+                {cuts.length} Clip{cuts.length > 1 && 's'}: {secondsToHHMMSS(totalLength(cuts))}
               </span>
               <button
-                title={`${t('playerItem08')}${clips.length > 1 ? 's' : ''}`}
+                title={`${t('playerItem08')}${cuts.length > 1 ? 's' : ''}`}
                 type='button'
                 className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
                 disabled={isActive(exporting.state)}
@@ -847,6 +957,19 @@ export const Player: React.FC<Props> = ({ videos }) => {
           )}
         </div>
 
+        <CutToolbar
+          canUndo={editing() && editor.history.past.length > 0}
+          canRedo={editing() && editor.history.future.length > 0}
+          canSplit={editing() && cutAt(cuts, videoElement.current?.currentTime ?? currentTime, selectedId) != null}
+          selected={selectedCut}
+          duration={durationNow()}
+          notice={notice}
+          onUndo={undoNow}
+          onRedo={redoNow}
+          onSplit={splitNow}
+          onDelete={() => deleteNow(selectedId)}
+          onBounds={(start, end) => selectedId != null && boundsNow(selectedId, start, end)}
+        />
         <DraftStatus
           status={draft.status}
           saveState={draft.saveState}
@@ -907,7 +1030,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 title={t('playerItem07')}
                 className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
                 type='button'
-                onClick={() => handleAddClip()}
+                onClick={addNow}
               >
                 <svg
                   xmlns='http://www.w3.org/2000/svg'

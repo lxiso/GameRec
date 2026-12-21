@@ -693,6 +693,20 @@
     "rootsScanRefusedNoAnswer": "O app não respondeu. Confira a lista antes de tentar de novo.",
     "rootsPickPickFailed": "Não foi possível abrir a janela de pastas. Digite o caminho.",
     "rootsPickPickerUnavailable": "Não há janela de escolha de pasta aqui. Digite o caminho.",
-    "rootsPickPathTooLong": "O caminho é longo demais."
+    "rootsPickPathTooLong": "O caminho é longo demais.",
+    "cutToolbar": "Editor de cortes",
+    "cutLabel": "Corte",
+    "cutUndo": "Desfazer edição do corte",
+    "cutRedo": "Refazer edição do corte",
+    "cutSplit": "Dividir no cursor",
+    "cutDelete": "Excluir corte selecionado",
+    "cutStart": "Início (segundos)",
+    "cutEnd": "Fim (segundos)",
+    "cutLength": "Duração",
+    "cutBoundsInvalid": "Informe tempos válidos dentro do vídeo e entre os cortes vizinhos.",
+    "cutNoRoom": "Não há espaço para outro corte.",
+    "cutSplitOutside": "Mova o cursor para dentro de um corte para dividi-lo.",
+    "cutSplitEdge": "Afaste o cursor da borda do corte.",
+    "cutLimit": "O corte chegou ao limite."
   }
 }

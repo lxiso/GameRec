@@ -713,6 +713,20 @@
     "rootsScanRefusedNoAnswer": "The app did not answer. Check the list before trying again.",
     "rootsPickPickFailed": "The folder dialog could not be opened. Type the path.",
     "rootsPickPickerUnavailable": "There is no folder dialog here. Type the path.",
-    "rootsPickPathTooLong": "The path is too long."
+    "rootsPickPathTooLong": "The path is too long.",
+    "cutToolbar": "Cut editor",
+    "cutLabel": "Cut",
+    "cutUndo": "Undo cut edit",
+    "cutRedo": "Redo cut edit",
+    "cutSplit": "Split at playhead",
+    "cutDelete": "Delete selected cut",
+    "cutStart": "Start (seconds)",
+    "cutEnd": "End (seconds)",
+    "cutLength": "Length",
+    "cutBoundsInvalid": "Enter valid times within the video and between neighboring cuts.",
+    "cutNoRoom": "There is no room for another cut.",
+    "cutSplitOutside": "Move the playhead inside a cut to split it.",
+    "cutSplitEdge": "Move the playhead farther from the cut edge.",
+    "cutLimit": "The cut reached its limit."
   }
 }
