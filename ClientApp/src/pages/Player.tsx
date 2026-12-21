@@ -5,7 +5,7 @@ import { useLocation, useParams } from 'react-router-dom';
 import { secondsToHHMMSS } from '../helpers/utils';
 import { SyntheticEvent, useContext, useEffect, useRef, useState } from 'react';
 import { postMessage } from '../helpers/messenger';
-import { isActive, useExport } from '../helpers/libraryExport';
+import { AudioFormat, DEFAULT_AUDIO_FORMAT, ExportSegment, isActive, useExport } from '../helpers/libraryExport';
 import ExportStatus from '../components/ExportStatus';
 import AudioTrackList from '../components/AudioTrackList';
 import { useAudioSelection, useMediaStreams } from '../helpers/libraryStreams';
@@ -140,6 +140,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
   // the audio streams of this video, as the host reads them by its id (a reference too), and which of them a video export keeps
   const streams = useMediaStreams(current?.id);
   const audio = useAudioSelection(streams.streams, streams.status);
+  const [audioFormat, setAudioFormat] = useState<AudioFormat>(DEFAULT_AUDIO_FORMAT);
   // the cuts of this video: the host holds them by its id (a reference keeps them in this browser); a video with no id is kept
   // the old way, by its name
   const draft = useEditDraft(current?.id, external);
@@ -527,6 +528,25 @@ export const Player: React.FC<Props> = ({ videos }) => {
     draft.flush();
     const total = durationNow();
     exporting.start(cutsToSegments(editorRef.current.cuts, total), audio.exportTracks);
+  }
+
+  // One audio track as a file: by the cuts there are, or else the whole video. The length of the whole comes from the host's probe,
+  // then from the player; a track that says its own length is the last resort. With none of them known nothing is sent, because a
+  // cut from 0 to an invented end would be a wrong file. The host names the file and keeps it in the library's Exports folder
+  function handleExtractTrack(index: number) {
+    if (isActive(exporting.state) || !streams.streams.some((s) => s.index === index)) return;
+    draft.flush();
+    const total = durationNow() || streams.durationSec || 0;
+    const cutList = editorRef.current.cuts;
+    let segments: ExportSegment[] = cutList.length > 0 ? cutsToSegments(cutList, total) : [];
+    if (cutList.length === 0) {
+      const whole = streams.durationSec || durationNow() || streams.streams.find((s) => s.index === index)?.durationSec || 0;
+      if (!(whole > 0)) return exporting.fail('audio', 'unknown_duration');
+      segments = [{ start: 0, end: whole }];
+    } else if (!(total > 0)) {
+      return exporting.fail('audio', 'unknown_duration');
+    }
+    exporting.startAudio(segments, index, audioFormat);
   }
 
   function handlePlayClips() {
@@ -1067,6 +1087,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
           onAll={audio.selectAll}
           onNone={audio.selectNone}
           onRetry={streams.retry}
+          format={audioFormat}
+          onFormat={setAudioFormat}
+          onExtract={handleExtractTrack}
+          cutCount={cuts.length}
         />
         <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
         <div className='flex justify-end'>

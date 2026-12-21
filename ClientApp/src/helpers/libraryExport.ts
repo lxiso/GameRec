@@ -14,6 +14,13 @@ import { newRequestId } from './libraryRelink';
 // The state lives here, not in a component: the Player may be closed and opened again, or another video may be played, while
 // the job runs, and the events of the job are not lost for that.
 
+// What a job makes: a video clip, or one audio track taken out as a file of its own (E4.5b1). Both go through the same messages and
+// the same one-job-per-media rule; the kind only decides what the interface says of them.
+export type ExportKind = 'video' | 'audio';
+export const AUDIO_FORMATS = ['m4a', 'flac', 'wav'] as const;
+export type AudioFormat = (typeof AUDIO_FORMATS)[number];
+export const DEFAULT_AUDIO_FORMAT: AudioFormat = 'm4a';
+
 export type ExportPhase = 'starting' | 'running' | 'cancelling' | 'done' | 'failed' | 'cancelled';
 
 export interface ExportState {
@@ -28,6 +35,13 @@ export interface ExportState {
   code: string | null;
   // the user pressed cancel before the host said the id of the job
   cancelAsked: boolean;
+  // what was asked for; once the host says what it made (ExportResult.kind) that is what is kept
+  kind: ExportKind;
+  // the format and the track of an audio export (null for a video)
+  format: AudioFormat | null;
+  track: number | null;
+  // the name of the file the host published, only to be shown: it is never sent back, and it is null when it is not a plain name
+  fileName: string | null;
 }
 
 export interface ExportSegment {
@@ -46,15 +60,34 @@ export const KNOWN_CODES = [
   'unexpected', 'unreadable_source', 'invalid_source', 'destination_rejected', 'destination_not_writable', 'destination_changed',
   'workspace_unavailable', 'arguments_rejected', 'list_failed', 'process_failed', 'process_timed_out', 'output_missing',
   'verification_rejected', 'invalid_name', 'name_exhausted', 'publish_failed', 'publish_not_supported', 'encoder_in_use', 'no_answer',
+  'unknown_duration',
+];
+
+// the codes whose text speaks of "the clip": an audio export has its own wording for them
+export const AUDIO_ERROR_CODES = [
+  'other', 'invalid_request', 'unexpected', 'process_failed', 'verification_rejected', 'output_missing', 'invalid_name', 'name_exhausted',
+  'publish_failed', 'publish_not_supported',
 ];
 
 // the text for a code: a code the interface does not know is shown as the general one, whatever the host sent
-export function exportErrorKey(code: string | null | undefined): string {
-  return code && KNOWN_CODES.includes(code) ? `exportError_${code}` : 'exportError_other';
+export function exportErrorKey(code: string | null | undefined, kind: ExportKind = 'video'): string {
+  const known = code && KNOWN_CODES.includes(code) ? code : 'other';
+  return kind === 'audio' && AUDIO_ERROR_CODES.includes(known) ? `exportAudioError_${known}` : `exportError_${known}`;
 }
 
-export function exportStageKey(stage: string | null | undefined): string {
-  return stage && KNOWN_STAGES.includes(stage) ? `exportStage_${stage}` : 'exportStage_running';
+// an audio export has its own wording for every stage but the cancelling one
+export const AUDIO_STAGES = ['queued', 'running', 'verifying', 'publishing'];
+export function exportStageKey(stage: string | null | undefined, kind: ExportKind = 'video'): string {
+  const known = stage && KNOWN_STAGES.includes(stage) ? stage : 'running';
+  return kind === 'audio' && AUDIO_STAGES.includes(known) ? `exportAudioStage_${known}` : `exportStage_${known}`;
+}
+
+// a name the host published, to be drawn: a plain name (no folder, no control characters) of a sensible length, or nothing
+export function shownFileName(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const name = value.trim();
+  if (name === '' || name.length > 200 || /[\u0000-\u001f\u007f-\u009f/\\]/.test(name) || name === '.' || name === '..') return null;
+  return name;
 }
 
 export function isActive(state: ExportState | undefined | null): boolean {
@@ -160,12 +193,14 @@ function applyProgress(state: ExportState, body: any) {
 function applyResult(state: ExportState, body: any) {
   if (state.phase === 'done' || state.phase === 'failed' || state.phase === 'cancelled') return;
   if (state.jobId) lastEvent.delete(state.jobId);
+  // what the host says it made is what is told to the user; a value that is neither video nor audio is not believed
+  const kind: ExportKind = body.kind === 'audio' || body.kind === 'video' ? body.kind : state.kind;
   if (body.ok === true) {
-    update(state, { phase: 'done', stage: 'done', fraction: 1, code: null });
+    update(state, { kind, phase: 'done', stage: 'done', fraction: 1, code: null, fileName: shownFileName(body.path) });
   } else if (body.code === 'cancelled' || body.state === 'cancelled') {
-    update(state, { phase: 'cancelled', code: null });
+    update(state, { kind, phase: 'cancelled', code: null });
   } else {
-    update(state, { phase: 'failed', code: typeof body.code === 'string' ? body.code : 'unexpected' });
+    update(state, { kind, phase: 'failed', code: typeof body.code === 'string' ? body.code : 'unexpected' });
   }
   stopResyncIfIdle();
 }
@@ -282,12 +317,39 @@ function validTracks(tracks: unknown): boolean {
 // the audio streams to keep, by the index the host gave in MediaStreams: left out (undefined) the host keeps all of them, [] keeps
 // none.
 export function startExport(mediaId: string | undefined, segments: ExportSegment[], audioTracks?: number[]): boolean {
+  const invalid = audioTracks !== undefined && !validTracks(audioTracks);
+  return begin(mediaId, 'video', segments, invalid, audioTracks === undefined ? { kind: 'video', segments } : { kind: 'video', segments, audioTracks }, null, null);
+}
+
+// One audio track of the media as a file (m4a, flac or wav), cut by `segments` (seconds). The same one-job-per-media rule as a
+// video: while a job of this media is in hand nothing is sent. The host names the file and publishes it in the library's Exports
+// folder; no name, folder or destination is sent from here.
+export function startAudioExport(mediaId: string | undefined, segments: ExportSegment[], track: number, format: string): boolean {
+  const ok = Number.isInteger(track) && track >= 0 && track < MAX_EXPORT_TRACKS && (AUDIO_FORMATS as readonly string[]).includes(format);
+  return begin(mediaId, 'audio', segments, !ok, { kind: 'audio', segments, audioTracks: [track], format }, ok ? (format as AudioFormat) : null, ok ? track : null);
+}
+
+// a start that is known to fail before it is asked (for example the length of the video is not known) is told by its code
+export function failExport(mediaId: string | undefined, kind: ExportKind, code: string): void {
+  if (!mediaId || isActive(states.get(mediaId))) return;
+  ensureListening();
+  set(mediaId, { ...fresh(mediaId, kind, null, null), phase: 'failed', code });
+}
+
+function fresh(mediaId: string, kind: ExportKind, format: AudioFormat | null, track: number | null): ExportState {
+  return {
+    mediaId, requestId: newRequestId(), jobId: null, phase: 'starting', stage: 'queued', fraction: 0, code: null, cancelAsked: false,
+    kind, format, track, fileName: null,
+  };
+}
+
+function begin(mediaId: string | undefined, kind: ExportKind, segments: ExportSegment[], invalid: boolean, request: object, format: AudioFormat | null, track: number | null): boolean {
   if (!mediaId) return false;
   if (isActive(states.get(mediaId))) return false;
   ensureListening();
-  const requestId = newRequestId();
-  const base: ExportState = { mediaId, requestId, jobId: null, phase: 'starting', stage: 'queued', fraction: 0, code: null, cancelAsked: false };
-  if (segments.length === 0 || (audioTracks !== undefined && !validTracks(audioTracks))) {
+  const base = fresh(mediaId, kind, format, track);
+  const requestId = base.requestId;
+  if (segments.length === 0 || invalid) {
     set(mediaId, { ...base, phase: 'failed', code: 'invalid_request' });
     return false;
   }
@@ -302,11 +364,7 @@ export function startExport(mediaId: string | undefined, segments: ExportSegment
       update(state, { phase: 'failed', code: 'no_answer' });
     }, START_TIMEOUT_MS),
   );
-  postMessage('ExportStart', {
-    requestId,
-    mediaId,
-    request: audioTracks === undefined ? { kind: 'video', segments } : { kind: 'video', segments, audioTracks },
-  });
+  postMessage('ExportStart', { requestId, mediaId, request });
   return true;
 }
 
@@ -354,7 +412,9 @@ export function useExport(mediaId: string | undefined) {
   }, [mediaId]);
 
   const start = useCallback((segments: ExportSegment[], audioTracks?: number[]) => startExport(mediaId, segments, audioTracks), [mediaId]);
+  const startAudio = useCallback((segments: ExportSegment[], track: number, format: string) => startAudioExport(mediaId, segments, track, format), [mediaId]);
+  const fail = useCallback((kind: ExportKind, code: string) => failExport(mediaId, kind, code), [mediaId]);
   const cancel = useCallback(() => cancelExport(mediaId), [mediaId]);
   const dismiss = useCallback(() => dismissExport(mediaId), [mediaId]);
-  return { state, start, cancel, dismiss };
+  return { state, start, startAudio, fail, cancel, dismiss };
 }

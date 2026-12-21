@@ -15,7 +15,8 @@ vi.mock('./messenger', () => ({
 import en from '../internationalization/locales/en.json';
 import pt from '../internationalization/locales/pt.json';
 import {
-  KNOWN_CODES, KNOWN_STAGES, MAX_EARLY, RESYNC_AFTER_MS, START_TIMEOUT_MS, exportErrorKey, exportStageKey, resetExportsForTests, toSegments, useExport,
+  AUDIO_ERROR_CODES, AUDIO_FORMATS, AUDIO_STAGES, KNOWN_CODES, KNOWN_STAGES, MAX_EARLY, RESYNC_AFTER_MS, START_TIMEOUT_MS, exportErrorKey, exportStageKey,
+  resetExportsForTests, shownFileName, toSegments, useExport,
 } from './libraryExport';
 
 const deliverRaw = (message: string, data: unknown) =>
@@ -381,6 +382,145 @@ describe('closing the page and coming back', () => {
     posted.length = 0;
     act(() => void vi.advanceTimersByTime(RESYNC_AFTER_MS * 3));
     expect(sent()).toHaveLength(0);
+  });
+});
+
+describe('an audio export', () => {
+  const audio = (track = 1, format = 'm4a', segments = SEGMENTS) => {
+    const { result: hook } = open();
+    let ok = false;
+    act(() => void (ok = hook.current.startAudio(segments, track, format)));
+    return { hook, ok, request: sent('ExportStart').at(-1)?.data.request };
+  };
+
+  it('sends kind audio, the segments, exactly one track and the format, and nothing that names a file', () => {
+    const { ok, request } = audio(2, 'flac');
+    expect(ok).toBe(true);
+    expect(request).toEqual({ kind: 'audio', segments: SEGMENTS, audioTracks: [2], format: 'flac' });
+    expect(Object.keys(sent('ExportStart')[0].data).sort()).toEqual(['mediaId', 'request', 'requestId']);
+  });
+
+  it.each(AUDIO_FORMATS)('takes the format %s', (format) => {
+    expect(audio(0, format).request.format).toBe(format);
+  });
+
+  it('refuses a format the host does not take, a track that is not an index and empty segments, by a code and without sending', () => {
+    for (const [track, format] of [[0, 'mp3'], [0, '../x'], [0, 'M4A'], [-1, 'm4a'], [1.5, 'm4a'], [NaN, 'm4a'], [64, 'm4a']] as [number, string][]) {
+      posted.length = 0;
+      resetExportsForTests();
+      const { hook, ok } = audio(track, format);
+      expect(ok, `${track} ${format}`).toBe(false);
+      expect(sent('ExportStart')).toHaveLength(0);
+      expect(hook.current.state).toMatchObject({ phase: 'failed', code: 'invalid_request', kind: 'audio' });
+    }
+    posted.length = 0;
+    resetExportsForTests();
+    expect(audio(0, 'm4a', []).ok).toBe(false);
+    expect(sent('ExportStart')).toHaveLength(0);
+  });
+
+  it('keeps the one job per media rule across kinds, in both directions', () => {
+    const { hook } = audio();
+    act(() => void hook.current.start(SEGMENTS));
+    expect(sent('ExportStart')).toHaveLength(1);
+    expect(hook.current.state?.kind).toBe('audio');
+    started();
+    result();
+    act(() => void hook.current.start(SEGMENTS));
+    expect(sent('ExportStart')).toHaveLength(2);
+    expect(hook.current.state?.kind).toBe('video');
+    act(() => void hook.current.startAudio(SEGMENTS, 0, 'wav'));
+    expect(sent('ExportStart')).toHaveLength(2);
+  });
+
+  it('is not blocked by a job of another media', () => {
+    const { result: other } = open('m2');
+    act(() => void other.current.startAudio(SEGMENTS, 0, 'wav'));
+    const { result: hook } = open('m1');
+    act(() => void hook.current.startAudio(SEGMENTS, 0, 'wav'));
+    expect(sent('ExportStart')).toHaveLength(2);
+  });
+
+  it('keeps kind, format and track in the state, and the name of the file only as something to show', () => {
+    const { hook } = audio(3, 'wav');
+    expect(hook.current.state).toMatchObject({ kind: 'audio', format: 'wav', track: 3, fileName: null });
+    started();
+    result({ path: 'take-audio.wav', kind: 'audio' });
+    expect(hook.current.state).toMatchObject({ phase: 'done', kind: 'audio', fileName: 'take-audio.wav' });
+    expect(JSON.stringify(sent().map((p) => p.data))).not.toContain('take-audio');
+  });
+
+  it('believes the kind of the result only when it is video or audio', () => {
+    const { hook } = audio();
+    started();
+    result({ kind: 'nope', path: 'a.m4a' });
+    expect(hook.current.state?.kind).toBe('audio');
+  });
+
+  it('records the kind of a failure and of a cancellation too', () => {
+    const { hook } = audio();
+    started();
+    result({ ok: false, state: 'failed', code: 'process_failed', kind: 'audio' });
+    expect(hook.current.state).toMatchObject({ phase: 'failed', kind: 'audio' });
+    act(() => hook.current.dismiss());
+    act(() => void hook.current.start(SEGMENTS));
+    started('j2');
+    deliver('ExportResult', { jobId: 'j2', mediaId: 'm1', ok: false, state: 'cancelled', code: 'cancelled', kind: 'video' });
+    expect(hook.current.state).toMatchObject({ phase: 'cancelled', kind: 'video' });
+  });
+
+  it('can be cancelled before the host names the job, and once it did', () => {
+    const { hook } = audio();
+    act(() => hook.current.cancel());
+    expect(sent('ExportCancel')).toHaveLength(0);
+    started();
+    expect(sent('ExportCancel')).toEqual([{ message: 'ExportCancel', data: { jobId: 'j1' } }]);
+    result({ ok: false, state: 'cancelled', code: 'cancelled', kind: 'audio' });
+    expect(hook.current.state).toMatchObject({ phase: 'cancelled', kind: 'audio' });
+  });
+
+  it('can fail before asking (the length is not known) by its own code, but never over a job in hand', () => {
+    const { result: hook } = open();
+    act(() => hook.current.fail('audio', 'unknown_duration'));
+    expect(hook.current.state).toMatchObject({ phase: 'failed', code: 'unknown_duration', kind: 'audio' });
+    expect(sent('ExportStart')).toHaveLength(0);
+    act(() => hook.current.dismiss());
+    act(() => void hook.current.startAudio(SEGMENTS, 0, 'm4a'));
+    act(() => hook.current.fail('audio', 'unknown_duration'));
+    expect(hook.current.state?.phase).toBe('starting');
+  });
+
+  it('has its own words for the codes and stages that speak of the clip, in English and in Portuguese', () => {
+    for (const code of AUDIO_ERROR_CODES) {
+      expect(KNOWN_CODES.includes(code) || code === 'other', code).toBe(true);
+      expect(exportErrorKey(code, 'audio')).toBe(`exportAudioError_${code}`);
+      expect((en.translation as any)[`exportAudioError_${code}`], code).toBeTruthy();
+      expect((pt.translation as any)[`exportAudioError_${code}`], code).toBeTruthy();
+    }
+    for (const stage of AUDIO_STAGES) {
+      expect(exportStageKey(stage, 'audio')).toBe(`exportAudioStage_${stage}`);
+      expect((en.translation as any)[`exportAudioStage_${stage}`], stage).toBeTruthy();
+      expect((pt.translation as any)[`exportAudioStage_${stage}`], stage).toBeTruthy();
+    }
+    expect(exportErrorKey('unknown_media', 'audio')).toBe('exportError_unknown_media');
+    expect(exportErrorKey('rm -rf', 'audio')).toBe('exportAudioError_other');
+    expect(exportErrorKey('process_failed')).toBe('exportError_process_failed');
+    expect(exportStageKey('cancelling', 'audio')).toBe('exportStage_cancelling');
+    expect(exportStageKey('weird', 'video')).toBe('exportStage_running');
+    for (const key of ['exportAudioDone', 'exportAudioDoneNamed', 'exportAudioCancelled', 'audioExtract', 'audioExtractTrack', 'audioExtractFormat', 'audioExtractNoteFull', 'audioExtractNoteCuts', ...AUDIO_FORMATS.map((f) => `audioFormat_${f}`)]) {
+      expect((en.translation as any)[key], key).toBeTruthy();
+      expect((pt.translation as any)[key], key).toBeTruthy();
+    }
+  });
+});
+
+describe('the name of a published file', () => {
+  it('is shown only when it is a plain name', () => {
+    expect(shownFileName('a.m4a')).toBe('a.m4a');
+    expect(shownFileName('  2026_01_01-audio (2).flac ')).toBe('2026_01_01-audio (2).flac');
+    for (const bad of ['', '  ', '.', '..', 'a/b.m4a', 'a\\b.m4a', 'C:\\x.wav', 'a\u0000.m4a', 'a\n.m4a', 'x'.repeat(201), null, undefined, 5, {}]) {
+      expect(shownFileName(bad), String(bad)).toBeNull();
+    }
   });
 });
 

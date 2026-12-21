@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next';
 import { AudioStream, StreamsStatus, streamsErrorKey } from '../helpers/libraryStreams';
+import { AUDIO_FORMATS, AudioFormat } from '../helpers/libraryExport';
 import { secondsToHHMMSS } from '../helpers/utils';
 
 interface Props {
@@ -14,11 +15,17 @@ interface Props {
   onAll: () => void;
   onNone: () => void;
   onRetry: () => void;
+  // the format of a track taken out as a file, and the track to take (by the index the host gave)
+  format: AudioFormat;
+  onFormat: (format: AudioFormat) => void;
+  onExtract: (index: number) => void;
+  // how many cuts the extraction follows (none: the whole video)
+  cutCount: number;
 }
 
-// The audio streams of the video and which of them a video export keeps (all by default, none is a video without audio). What is
-// said of a failure is by its code. Nothing is shown for a video the page cannot name to the host.
-export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selected, muted, disabled, onToggle, onAll, onNone, onRetry }) => {
+// The audio streams of the video and which of them a video export keeps (all by default, none is a video without audio), and the
+// button that takes one of them out as an audio file. What is said of a failure is by its code. Nothing is shown for a video the page cannot name to the host.
+export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selected, muted, disabled, onToggle, onAll, onNone, onRetry, format, onFormat, onExtract, cutCount }) => {
   const { t } = useTranslation();
   if (status === 'idle') return null;
   const button = 'ml-2 rounded px-2 py-1 hover:bg-gray-200 disabled:opacity-50';
@@ -69,7 +76,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
           const channels = s.channels === 1 ? t('audioChannelsMono') : s.channels === 2 ? t('audioChannelsStereo') : s.channels ? t('audioChannelsN', { count: s.channels }) : null;
           const details = [s.codec, channels, s.durationSec != null ? secondsToHHMMSS(s.durationSec) : null].filter(Boolean).join(' · ');
           return (
-            <li key={s.index}>
+            <li key={s.index} className='flex items-center justify-between gap-2'>
               <label className='flex items-center gap-2'>
                 <input
                   type='checkbox'
@@ -81,12 +88,42 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
                 <span>{name}</span>
                 {details && <span className='text-gray-500'>{details}</span>}
               </label>
+              <button
+                type='button'
+                data-testid={`audio-extract-${s.index}`}
+                className={button}
+                disabled={disabled}
+                aria-label={t('audioExtractTrack', { name })}
+                onClick={() => onExtract(s.index)}
+              >
+                {t('audioExtract')}
+              </button>
             </li>
           );
         })}
       </ul>
       <p data-testid='audio-tracks-note' className={muted ? 'mt-1 text-red-600' : 'mt-1 text-gray-500'}>
         {muted ? t('audioTracksMutedNote') : t('audioTracksExportNote', { count: selected.length, total: streams.length })}
+      </p>
+      <div className='mt-2 flex items-center gap-2 border-t pt-2'>
+        <label htmlFor='audio-extract-format'>{t('audioExtractFormat')}</label>
+        <select
+          id='audio-extract-format'
+          data-testid='audio-extract-format'
+          className='rounded border px-1 py-0.5'
+          value={format}
+          disabled={disabled}
+          onChange={(e) => onFormat(e.target.value as AudioFormat)}
+        >
+          {AUDIO_FORMATS.map((f) => (
+            <option key={f} value={f}>
+              {t(`audioFormat_${f}`)}
+            </option>
+          ))}
+        </select>
+      </div>
+      <p data-testid='audio-extract-note' className='mt-1 text-gray-500'>
+        {cutCount > 0 ? t('audioExtractNoteCuts', { count: cutCount }) : t('audioExtractNoteFull')}
       </p>
     </div>
   );
