@@ -5,6 +5,8 @@ import { useLocation, useParams } from 'react-router-dom';
 import { secondsToHHMMSS } from '../helpers/utils';
 import { SyntheticEvent, useContext, useEffect, useRef, useState } from 'react';
 import { postMessage } from '../helpers/messenger';
+import { isActive, toSegments, useExport } from '../helpers/libraryExport';
+import ExportStatus from '../components/ExportStatus';
 import UploadModal from '../components/UploadModal';
 import Bookmark from '../components/Bookmark';
 import { ContextMenuContext, ModalContext } from '../Contexts';
@@ -61,6 +63,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
 
   const contextMenuCtx = useContext(ContextMenuContext);
   const modalCtx = useContext(ModalContext);
+  // the export of this video (by its id in the library): it goes on in the host while the page is closed
+  const exporting = useExport(current?.id);
 
   useEffect(() => {
     var seekDragging = false,
@@ -314,21 +318,17 @@ export const Player: React.FC<Props> = ({ videos }) => {
     contextMenuCtx?.setPosition({ x: e.pageX, y: e.pageY });
   }
 
+  // the export is the host's: it is given the id of this video (a reference too: it is only read) and the segments in seconds,
+  // and it publishes in the library. Nothing is written about the source from here
   function handleSaveClips() {
-    if (external) return;
-    let convertedClips: any[] = [];
-    clips.forEach((clip) => {
-      convertedClips.push({
-        // now the start & duration are seconds, TODO: maybe have it be this way from the start, instead of having to convert?
-        start: (clip.start / 100) * videoElement.current!.duration,
-        duration: (clip.duration / 100) * videoElement.current!.duration,
-      });
-    });
-    postMessage('CreateClips', {
-      game: game,
-      videoPath: `/${game}/${video}`,
-      clipSegments: convertedClips,
-    });
+    if (isActive(exporting.state)) return;
+    const duration = videoElement.current?.duration || current?.metadata?.duration || 0;
+    exporting.start(
+      toSegments(
+        clips.map((clip) => ({ start: (clip.start / 100) * duration, duration: (clip.duration / 100) * duration })),
+        duration,
+      ),
+    );
   }
 
   function handlePlayClips() {
@@ -759,6 +759,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 title={`${t('playerItem08')}${clips.length > 1 ? 's' : ''}`}
                 type='button'
                 className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
+                disabled={isActive(exporting.state)}
                 onClick={() => handleSaveClips()}
               >
                 <svg
@@ -776,6 +777,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           )}
         </div>
 
+        <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
         <div className='flex justify-end'>
           <div className='border-2 rounded-b-lg bg-white overflow-hidden flex items-center'>
             <button
