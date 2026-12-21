@@ -1248,7 +1248,7 @@ namespace RePlays.Tests {
     // ------------------------------------------------------------------------------------------------------------------
     public class ExportExternalSourceTests {
         // a referenced root with the media, siblings, a hidden file, a read-only file, a sub folder and an empty folder
-        static string BuildExternal(ExportEnv env) {
+        internal static string BuildExternal(ExportEnv env) {
             string media = Path.Combine(env.External, "Games", "match.mp4");
             Directory.CreateDirectory(Path.GetDirectoryName(media));
             File.WriteAllText(media, "the media");
