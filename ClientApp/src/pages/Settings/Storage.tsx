@@ -193,6 +193,19 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
         />
         <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageIncludeAutoClips')}</span>
       </label>
+      <label className='inline-flex items-center text-gray-700 dark:text-gray-400'>
+        {t('storageImportDefaultMode')}
+        <select
+          className='ml-2 px-2 py-1 rounded border border-gray-400 bg-transparent'
+          aria-label={t('storageImportDefaultMode')}
+          defaultValue={settings?.library?.import?.defaultMode === 'copy' ? 'copy' : 'reference'}
+          onChange={(e) => setLibrary((library) => ((library.import ??= { defaultMode: 'reference' }).defaultMode = e.target.value === 'copy' ? 'copy' : 'reference'))}
+        >
+          <option value='reference'>{t('storageImportModeReference')}</option>
+          <option value='copy'>{t('storageImportModeCopy')}</option>
+        </select>
+      </label>
+      <span className='font-normal text-sm'>{t('storageImportDefaultModeHint')}</span>
       <RootsPanel />
       <StoragePanel />
     </div>

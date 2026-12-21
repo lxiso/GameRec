@@ -107,6 +107,33 @@ namespace RePlays.Tests {
             Assert.Equal("reference", h.Plan().GetProperty("defaultMode").GetString());
         }
 
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        [InlineData("Copy")]
+        [InlineData("externalMediaUri")]
+        public void A_default_mode_that_is_not_exactly_reference_or_copy_is_reference(string saved) {
+            using var h = new FlowHost();
+            h.DefaultMode = saved;
+            h.Picked = [h.Env.Put(h.Env.Src, "a.mp4", 3000)];
+            h.Coordinator.Pick().Wait();
+            Assert.Equal("reference", h.Plan().GetProperty("defaultMode").GetString());
+        }
+
+        [Fact]
+        public void A_change_of_the_setting_is_in_the_next_plan_without_a_new_coordinator() {
+            using var h = new FlowHost();
+            h.Picked = [h.Env.Put(h.Env.Src, "a.mp4", 3000)];
+            h.Coordinator.Pick().Wait();
+            Assert.Equal("reference", h.Plan().GetProperty("defaultMode").GetString());
+            h.DefaultMode = "copy";
+            h.Coordinator.Pick().Wait();
+            Assert.Equal("copy", h.Plan().GetProperty("defaultMode").GetString());
+            h.DefaultMode = "reference";
+            h.Coordinator.Pick().Wait();
+            Assert.Equal("reference", h.Plan().GetProperty("defaultMode").GetString());
+        }
+
         [Fact]
         public void A_closed_dialog_is_said_and_makes_no_plan() {
             using var h = new FlowHost();

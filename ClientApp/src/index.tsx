@@ -323,6 +323,8 @@ declare global {
     library?: {
       trash: { enabled: boolean; retentionDays: number; maxSizeGb: number };
       retention: { protectAlbumItems: boolean; includeAutoClips: boolean; writeGuardMinutes: number };
+      // the rest of what the host keeps here (externalMediaUri among it) travels back untouched
+      import?: { defaultMode: string; [setting: string]: unknown };
     };
   }
   interface DetectionSettings {
