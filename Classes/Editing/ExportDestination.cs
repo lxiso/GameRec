@@ -96,6 +96,16 @@ namespace RePlays.Editing {
             return list;
         }
 
+        // the ids of every managed folder: the library one and each the host registered (the sweep of orphans goes over these
+        // and nothing else)
+        public IReadOnlyList<string> ManagedIds() {
+            var ids = new List<string> { LibraryId };
+            foreach (var entry in registered()) {
+                if (!string.IsNullOrEmpty(entry?.Id) && !ids.Contains(entry.Id, StringComparer.Ordinal)) ids.Add(entry.Id);
+            }
+            return ids;
+        }
+
         public DestinationResolution Resolve(string destinationId, string sourcePath = null, bool createLibraryFolder = true) {
             string id = string.IsNullOrEmpty(destinationId) ? LibraryId : destinationId;
             if (id == LibraryId) return ResolveLibrary(sourcePath, createLibraryFolder);
