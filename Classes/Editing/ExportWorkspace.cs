@@ -53,8 +53,12 @@ namespace RePlays.Editing {
         public WorkspaceFailure Failure { get; init; }
         public ExportWorkspace Workspace { get; init; }
         public DestinationFailure DestinationFailure { get; init; }
+        // what a failed attempt could not take away (marker or folder this call made), so that nothing is left silently
+        public IReadOnlyList<string> Leftovers { get; init; } = [];
         public bool Ok => Failure == WorkspaceFailure.None;
     }
+
+    public enum FaultPoint { Enumerate, WriteMarker }
 
     public sealed class ExportWorkspaceOptions {
         public IIdSource Ids { get; init; } = RandomIdSource.Instance;
@@ -66,6 +70,8 @@ namespace RePlays.Editing {
         public int MaxAcquireAttempts { get; init; } = 8;
         public int MaxNameCandidates { get; init; } = 99;
         public int MaxSharingRetries { get; init; } = 5;
+        // test seam: called after the marker exists; may throw to simulate an I/O failure at that point
+        public Action<FaultPoint, string> Fault { get; init; }
     }
 
     // the exclusive working folder of one export job, INSIDE the confirmed destination folder (never beside the media, so
@@ -103,6 +109,7 @@ namespace RePlays.Editing {
         // created by us (CreateNew) in a folder that held nothing else. Whatever was there before is never touched
         public static WorkspaceAcquisition Acquire(ResolvedDestination destination, ExportWorkspaceOptions options = null) {
             options ??= new ExportWorkspaceOptions();
+            var leftovers = new List<string>();
             for (int attempt = 0; attempt < options.MaxAcquireAttempts; attempt++) {
                 // the destination again, right before anything is created in it
                 var again = destination.Revalidate();
@@ -132,11 +139,13 @@ namespace RePlays.Editing {
                 }
 
                 FileStream handle = null;
+                bool markerCreated = false, provenOurs = false, foreignSeen = false, handedOver = false;
+                string markerPath = Path.Combine(directory, MarkerName);
                 try {
                     if ((File.GetAttributes(directory) & FileAttributes.ReparsePoint) != 0) continue; // not ours: nothing deleted
-                    string markerPath = Path.Combine(directory, MarkerName);
                     try {
                         handle = new FileStream(markerPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                        markerCreated = true;
                     }
                     catch (UnauthorizedAccessException) {
                         // could not write there; an empty folder that this call made is taken away again (non recursive:
@@ -150,45 +159,66 @@ namespace RePlays.Editing {
                     }
 
                     // the folder has to hold nothing but our marker
+                    options.Fault?.Invoke(FaultPoint.Enumerate, directory);
                     var entries = System.IO.Directory.EnumerateFileSystemEntries(directory).ToList();
                     if (entries.Any(e => !string.Equals(Path.GetFileName(e), MarkerName, StringComparison.Ordinal)) || entries.Count != 1) {
-                        // a folder that was there before us: only the marker we just made goes
-                        handle.Dispose();
-                        handle = null;
-                        try {
-                            File.Delete(markerPath);
-                        }
-                        catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-                            // it stays; the sweep of orphans decides later
-                        }
+                        // a folder that was there before us: only the marker we just made goes (in the finally)
+                        foreignSeen = true;
                         continue;
                     }
+                    // seen with nothing but our marker, and the marker is ours (CreateNew): the folder is ours too
+                    provenOurs = madeByUs;
 
                     var info = new { version = MarkerVersion, jobId, pid = Environment.ProcessId, createdUtc = options.UtcNow().ToString("O") };
                     byte[] json = JsonSerializer.SerializeToUtf8Bytes(info);
+                    options.Fault?.Invoke(FaultPoint.WriteMarker, markerPath);
                     handle.Write(json, 0, json.Length);
                     handle.Flush(true);
                     var workspace = new ExportWorkspace(jobId, directory, handle, destination, options);
-                    handle = null;
+                    handedOver = true;
                     return new WorkspaceAcquisition { Failure = WorkspaceFailure.None, Workspace = workspace };
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-                    // something went wrong half way: next id. What was ours (only the marker) is closed below
+                    // something went wrong half way: next id. What was ours (only the marker) is taken away in the finally
                     continue;
                 }
                 finally {
-                    handle?.Dispose();
+                    // never a success with a half written marker: anything that did not become a workspace gives back the one
+                    // file this call created, and the folder only when it is proven ours and empty
+                    if (!handedOver) {
+                        handle?.Dispose();
+                        if (markerCreated) DiscardMarker(directory, markerPath, madeByUs && !foreignSeen, provenOurs, leftovers);
+                    }
                 }
             }
-            return new WorkspaceAcquisition { Failure = WorkspaceFailure.WorkspaceUnavailable };
+            return new WorkspaceAcquisition { Failure = WorkspaceFailure.WorkspaceUnavailable, Leftovers = leftovers };
         }
 
-        static void TryRemoveEmptyFolder(string directory) {
+        // the handle is closed already. Only the marker made by this call goes; whatever cannot be taken away is reported
+        static void DiscardMarker(string directory, string markerPath, bool maybeOurs, bool folderProvenOurs, List<string> leftovers) {
+            try {
+                File.Delete(markerPath);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                leftovers.Add($"{markerPath}: {e.Message}");
+                return;
+            }
+            if (!folderProvenOurs) {
+                // not shown to be ours and empty: left alone (it may have been there before)
+                if (maybeOurs && System.IO.Directory.Exists(directory)) leftovers.Add($"{directory}: not removed, it was not shown to be ours and empty");
+                return;
+            }
+            if (!TryRemoveEmptyFolder(directory)) leftovers.Add($"{directory}: could not be removed");
+        }
+
+        static bool TryRemoveEmptyFolder(string directory) {
             try {
                 System.IO.Directory.Delete(directory, recursive: false);
+                return true;
             }
             catch (Exception) {
                 // not empty or not allowed: left as it is
+                return false;
             }
         }
 

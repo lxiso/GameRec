@@ -112,6 +112,17 @@ namespace RePlays.Editing {
             if (rejection != PathRejection.None)
                 return Fail(rejection == PathRejection.Link ? DestinationFailure.Link : DestinationFailure.InvalidPath, detail);
             if (create && inspector.Inspect(guarded.FullPath) == PathEntryKind.Missing) {
+                // the rules that look at the intended path come BEFORE anything is created: a library folder that sits under
+                // a folder the library only reads (or in a system folder) must not get an "Exports" written into it
+                string intended;
+                try {
+                    intended = Path.GetFullPath(guarded.FullPath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                }
+                catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
+                    return Fail(DestinationFailure.InvalidPath, e.Message);
+                }
+                var refused = CheckPolicy(intended, sourcePath);
+                if (refused != null) return refused.Value;
                 try {
                     // one level, under a parent that exists (checked above): this never creates ancestors
                     Directory.CreateDirectory(guarded.FullPath);
@@ -167,6 +178,16 @@ namespace RePlays.Editing {
                 if (kind == PathEntryKind.File) return Fail(DestinationFailure.InvalidPath, "the destination is a file");
             }
 
+            var policy = CheckPolicy(full, sourcePath);
+            if (policy != null) return policy.Value;
+
+            return new DestinationResolution(DestinationFailure.None, new ResolvedDestination(id, full, this, sourcePath));
+        }
+
+        // the rules that read nothing from the folder itself: system folder, folder the library only reads, the media or its
+        // folder. null when the path passes. Safe to run on a path that does not exist yet
+        DestinationResolution? CheckPolicy(string full, string sourcePath) {
+            var cmp = windows ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             foreach (string system in systemFolders) {
                 if (string.IsNullOrEmpty(system)) continue;
                 string systemFull = Path.GetFullPath(system).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -192,7 +213,7 @@ namespace RePlays.Editing {
                     return Fail(DestinationFailure.DestinationIsSource, "the destination is the media or its folder");
             }
 
-            return new DestinationResolution(DestinationFailure.None, new ResolvedDestination(id, full, this, sourcePath));
+            return null;
         }
 
         // the root as written and, when the root itself is a link, where it really is

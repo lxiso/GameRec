@@ -393,6 +393,37 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void A_library_folder_inside_an_external_root_gets_no_Exports_folder() {
+            using var env = new ExportEnv();
+            string library = Path.Combine(env.External, "lib");
+            Directory.CreateDirectory(library);
+            File.WriteAllText(Path.Combine(env.External, "keep.txt"), "x");
+            var before = ExportEnv.Snapshot(env.External);
+            var policy = new ExportDestinations(library, () => env.Registered, () => env.Roots);
+            var r = policy.Resolve("library");
+            Assert.Equal(DestinationFailure.DestinationInsideExternalRoot, r.Failure);
+            Assert.Equal(before, ExportEnv.Snapshot(env.External));
+            Assert.False(Directory.Exists(Path.Combine(library, "Exports")));
+            Assert.Equal(DestinationFailure.DestinationInsideExternalRoot, policy.Resolve(null).Failure);
+            Assert.Equal(before, ExportEnv.Snapshot(env.External));
+        }
+
+        [Fact]
+        public void A_library_folder_in_a_system_folder_or_holding_the_media_gets_no_Exports_folder() {
+            using var env = new ExportEnv();
+            var system = new ExportDestinations(env.Library, () => env.Registered, () => env.Roots, systemFolders: [env.Library]);
+            Assert.Equal(DestinationFailure.SystemFolder, system.Resolve("library").Failure);
+            Assert.False(Directory.Exists(Path.Combine(env.Library, "Exports")));
+            // the media is the Exports folder that is not there yet
+            var plain = env.Policy();
+            Assert.Equal(DestinationFailure.DestinationIsSource, plain.Resolve("library", Path.Combine(env.Library, "Exports")).Failure);
+            Assert.False(Directory.Exists(Path.Combine(env.Library, "Exports")));
+            // and a normal library still gets it
+            Assert.True(plain.Resolve("library").Ok);
+            Assert.True(Directory.Exists(Path.Combine(env.Library, "Exports")));
+        }
+
+        [Fact]
         public void Revalidation_does_not_create_the_library_folder() {
             using var env = new ExportEnv();
             var d = env.Dest();
@@ -573,6 +604,65 @@ namespace RePlays.Tests {
             // alive: nobody else can open the marker
             Assert.ThrowsAny<IOException>(() => new FileStream(ws.MarkerPath, FileMode.Open, FileAccess.Read, FileShare.None).Dispose());
             Assert.Empty(Directory.GetFileSystemEntries(env.Other));
+        }
+
+        [Fact]
+        public void A_failed_marker_write_takes_back_the_marker_and_the_folder_it_made() {
+            using var env = new ExportEnv();
+            var dest = env.Dest();
+            var a = ExportWorkspace.Acquire(dest, new ExportWorkspaceOptions {
+                Fault = (point, _) => { if (point == FaultPoint.WriteMarker) throw new IOException("disk full"); },
+            });
+            Assert.Equal(WorkspaceFailure.WorkspaceUnavailable, a.Failure);
+            Assert.Null(a.Workspace);
+            Assert.Empty(a.Leftovers);
+            Assert.Empty(Directory.GetFileSystemEntries(dest.Path));
+        }
+
+        [Fact]
+        public void A_failed_enumeration_takes_back_only_the_marker_and_reports_the_folder_it_could_not_prove() {
+            using var env = new ExportEnv();
+            var dest = env.Dest();
+            var a = ExportWorkspace.Acquire(dest, new ExportWorkspaceOptions {
+                Ids = new SequenceIds(HexId(1)),
+                MaxAcquireAttempts = 1,
+                Fault = (point, _) => { if (point == FaultPoint.Enumerate) throw new UnauthorizedAccessException("denied"); },
+            });
+            Assert.Equal(WorkspaceFailure.WorkspaceUnavailable, a.Failure);
+            string folder = Path.Combine(dest.Path, ExportWorkspace.FolderPrefix + HexId(1));
+            // no marker is left; the empty folder is not removed because nothing showed it to be ours, and it is said so
+            Assert.True(Directory.Exists(folder));
+            Assert.Empty(Directory.GetFileSystemEntries(folder));
+            Assert.Contains(a.Leftovers, l => l.StartsWith(folder));
+        }
+
+        [Fact]
+        public void A_folder_that_was_there_before_is_never_removed_when_the_attempt_gives_up() {
+            using var env = new ExportEnv();
+            var dest = env.Dest();
+            string stranger = Path.Combine(dest.Path, ExportWorkspace.FolderPrefix + HexId(2));
+            // created between the look and the CreateDirectory of the attempt
+            var a = ExportWorkspace.Acquire(dest, new ExportWorkspaceOptions {
+                Ids = new SequenceIds(HexId(2)),
+                MaxAcquireAttempts = 1,
+                Inspector = new PrecreatingInspector(stranger),
+            });
+            Assert.Equal(WorkspaceFailure.WorkspaceUnavailable, a.Failure);
+            Assert.Equal(["theirs.txt"], Directory.GetFileSystemEntries(stranger).Select(Path.GetFileName));
+            Assert.Empty(a.Leftovers);
+        }
+
+        // reports the folder missing and fills it right after: the race the marker exists for
+        sealed class PrecreatingInspector(string folder) : IPathInspector {
+            public PathEntryKind Inspect(string path) {
+                var kind = DiskPathInspector.Instance.Inspect(path);
+                if (path == folder && kind == PathEntryKind.Missing) {
+                    Directory.CreateDirectory(folder);
+                    File.WriteAllText(Path.Combine(folder, "theirs.txt"), "x");
+                    return PathEntryKind.Missing;
+                }
+                return kind;
+            }
         }
 
         [Fact]
