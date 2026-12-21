@@ -237,6 +237,8 @@ namespace RePlays.Editing {
 
         // removes one file the cache made (either of its two names). True when it is gone (or never was)
         public bool Delete(string id) {
+            // nothing but an id of the cache names a file of it (an id with a separator or ".." would leave the folder)
+            if (!AudioPreviewNames.IsId(id)) return false;
             bool gone = true;
             foreach (string name in new[] { AudioPreviewNames.FinalName(id), AudioPreviewNames.TempName(id) }) {
                 string path = PathOf(name);

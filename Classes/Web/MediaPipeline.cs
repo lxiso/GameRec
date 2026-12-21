@@ -28,11 +28,29 @@ namespace RePlays.Web {
                     },
                 });
             }
+            // .pv is terminal: what the previews did not serve (no provider, an id that is not ready, a path of another shape, empty
+            // segments) is not found, and never goes on to the recordings folder, where a file of that name could have been planted
+            string mediaPath = gate.MediaRequestPath;
+            app.Use(async (context, next) => {
+                if (context.Request.Path.StartsWithSegments(mediaPath, out var rest) && IsPreviewNamespace(rest)) {
+                    context.Response.StatusCode = StatusCodes.Status404NotFound;
+                    return;
+                }
+                await next();
+            });
             app.UseStaticFiles(new StaticFileOptions {
                 ServeUnknownFileTypes = true,
                 RequestPath = gate.MediaRequestPath,
                 FileProvider = playsFolder,
             });
+        }
+
+        // the first non-empty segment after the token, compared the way the static files middleware compares its request path
+        static bool IsPreviewNamespace(PathString rest) {
+            foreach (string segment in rest.Value.Split('/', StringSplitOptions.RemoveEmptyEntries)) {
+                return string.Equals(segment, AudioPreviewNames.Prefix, StringComparison.OrdinalIgnoreCase);
+            }
+            return false;
         }
     }
 }

@@ -962,9 +962,10 @@ namespace RePlays.Tests {
         public string Base { get; }
         public int Port { get; }
         readonly WebApplication app;
+        public string Plays => plays;
         readonly string plays = Path.Combine(Path.GetTempPath(), "replays-preview-" + Guid.NewGuid().ToString("N"));
 
-        public PreviewServer(AudioPreviewService service) {
+        public PreviewServer(AudioPreviewService service, bool withPreviews = true) {
             Directory.CreateDirectory(Path.Combine(plays, "Game"));
             File.WriteAllBytes(Path.Combine(plays, "Game", "a-ses.mp4"), [1, 2, 3]);
             var builder = WebApplication.CreateBuilder();
@@ -972,7 +973,7 @@ namespace RePlays.Tests {
             builder.Logging.ClearProviders();
             app = builder.Build();
             app.Use(LocalAccessGate.Middleware(Gate));
-            MediaPipeline.UseLibraryMedia(app, Gate, () => null, new PhysicalFileProvider(plays), () => service);
+            MediaPipeline.UseLibraryMedia(app, Gate, () => null, new PhysicalFileProvider(plays, Microsoft.Extensions.FileProviders.Physical.ExclusionFilters.None), withPreviews ? () => service : null);
             app.Start();
             Base = app.Urls.First();
             Port = new Uri(Base).Port;
@@ -1077,6 +1078,61 @@ namespace RePlays.Tests {
             }
             // the marker is not reachable through the recordings either
             Assert.Equal(404, await server.Raw("/media/" + server.Gate.Token + "/.gamerec-preview-cache.json"));
+        }
+
+        [Fact]
+        public async Task The_preview_namespace_never_falls_through_to_the_recordings_folder() {
+            var (rig, id, bytes) = await Ready();
+            using var _ = rig;
+            await using var server = new PreviewServer(rig.Service);
+            string other = AudioPreviewStore.NewId();
+            // files planted in the recordings folder with the names a preview would have (and a dot folder with a plain name)
+            foreach (string planted in new[] { other, id + "x" }) {
+                Directory.CreateDirectory(Path.Combine(server.Plays, ".pv"));
+                File.WriteAllText(Path.Combine(server.Plays, ".pv", planted + ".m4a"), "planted");
+            }
+            File.WriteAllText(Path.Combine(server.Plays, ".pv", "plain.txt"), "planted");
+            string token = "/media/" + server.Gate.Token;
+
+            foreach (string target in new[] {
+                token + "/.pv/" + other + ".m4a",
+                token + "/.PV/" + other + ".m4a",
+                token + "//.pv/" + other + ".m4a",
+                token + "/.pv/plain.txt",
+                token + "/.pv/",
+                token + "/.pv",
+                token + "/.pv/" + id + ".m4a/",
+            }) {
+                Assert.Equal(404, await server.Raw(target));
+            }
+            // the registered one still comes from the preview provider
+            using var served = await server.Get(server.Url(id));
+            Assert.Equal(HttpStatusCode.OK, served.StatusCode);
+            Assert.Equal(bytes, await served.Content.ReadAsByteArrayAsync());
+            // a recording elsewhere is still served
+            Assert.Equal(200, await server.Raw(token + "/Game/a-ses.mp4"));
+
+            // with no preview service at all the namespace is still closed
+            await using var bare = new PreviewServer(null, withPreviews: false);
+            Directory.CreateDirectory(Path.Combine(bare.Plays, ".pv"));
+            File.WriteAllText(Path.Combine(bare.Plays, ".pv", other + ".m4a"), "planted");
+            Assert.Equal(404, await bare.Raw("/media/" + bare.Gate.Token + "/.pv/" + other + ".m4a"));
+            Assert.Equal(200, await bare.Raw("/media/" + bare.Gate.Token + "/Game/a-ses.mp4"));
+        }
+
+        [Fact]
+        public async Task Delete_only_takes_ids_of_the_cache() {
+            using var rig = new PreviewRig();
+            Assert.True((await rig.Service.PrepareAsync(new AudioPreviewRequest("ext1", 0, 0), "a")).Ok);
+            string outside = Path.Combine(Path.GetDirectoryName(rig.Root), "pv-" + new string('a', 32) + ".m4a");
+            File.WriteAllText(outside, "mine");
+            try {
+                var store = new AudioPreviewStore(new AudioPreviewStoreOptions { Root = rig.Root });
+                Assert.False(store.Delete("../pv-" + new string('a', 32)));
+                Assert.False(store.Delete(null));
+                Assert.True(File.Exists(outside));
+            }
+            finally { File.Delete(outside); }
         }
 
         [Fact]
