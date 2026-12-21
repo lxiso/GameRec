@@ -30,6 +30,22 @@ namespace RePlays.Library {
         public static bool IsVideoFile(string fileName) =>
             VideoExtensions.Contains(Path.GetExtension(fileName).ToLowerInvariant());
 
+        // the working folder of an export job (.gamerec-export-<id>), and the files in it, are never media: the scan, the
+        // watcher and the counts all step over it
+        public const string ExportWorkspacePrefix = ".gamerec-export-";
+
+        public static bool IsExportWorkspaceName(string name) =>
+            name != null && name.StartsWith(ExportWorkspacePrefix, StringComparison.Ordinal);
+
+        // a relative path (either separator) that goes through an export workspace folder
+        public static bool IsInsideExportWorkspace(string relativePath) {
+            if (string.IsNullOrEmpty(relativePath)) return false;
+            foreach (string part in relativePath.Split('/', '\\')) {
+                if (IsExportWorkspaceName(part)) return true;
+            }
+            return false;
+        }
+
         static readonly string[] TransientExtensions = [".part", ".tmp", ".temp", ".crdownload", ".partial", ".download"];
 
         // what a program names a file it is still making. Such a file has a video extension only by accident (~clip.mp4),

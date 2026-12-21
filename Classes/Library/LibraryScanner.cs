@@ -97,6 +97,7 @@ namespace RePlays.Library {
                     try {
                         if (child is DirectoryInfo subdirectory) {
                             if (Array.IndexOf(AppFolders, subdirectory.Name) >= 0) continue;
+                            if (MediaKinds.IsExportWorkspaceName(subdirectory.Name)) continue;
                             // a link to a folder is not followed: what is behind it may be anywhere, and is not part of the root
                             if (seams.IsLink(subdirectory)) continue;
                             if (!options.Recursive) continue;

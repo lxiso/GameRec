@@ -17,6 +17,7 @@ namespace RePlays.Library {
     public static class WatchHints {
         public static bool IsRelevant(string name) {
             if (string.IsNullOrEmpty(name)) return true;
+            if (MediaKinds.IsInsideExportWorkspace(name)) return false;
             string fileName = Path.GetFileName(name);
             if (string.IsNullOrEmpty(fileName)) return true;
             if (Path.GetExtension(fileName).Length == 0) return true;
