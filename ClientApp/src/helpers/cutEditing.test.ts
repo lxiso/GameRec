@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  addCutAt, cutsToSegments, moveCut, record, redo, resizeCut, setCutBounds, splitCut, undo,
+  addCutAround, addCutAt, cutsToSegments, moveCut, record, redo, resizeCut, setCutBounds, splitCut, undo,
   type Cut, EMPTY_HISTORY,
 } from './cutEditing';
 
@@ -43,6 +43,13 @@ describe('editing cuts in seconds', () => {
     expect(inserted.start).toBe(30);
     expect(inserted.end).toBe(40);
     expect(cuts).toHaveLength(2);
+  });
+
+  it('makes a cut around a marker only in the free space around it', () => {
+    expect(cutsToSegments(addCutAround(cuts, 40, 100)!.cuts, 100)).toEqual([
+      { start: 10, end: 30 }, { start: 35, end: 45 }, { start: 50, end: 60 },
+    ]);
+    expect(addCutAround(cuts, 20, 100)).toBeNull();
   });
 
   it('restores a whole edit with undo and redo', () => {

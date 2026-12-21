@@ -727,6 +727,16 @@
     "cutNoRoom": "There is no room for another cut.",
     "cutSplitOutside": "Move the playhead inside a cut to split it.",
     "cutSplitEdge": "Move the playhead farther from the cut edge.",
-    "cutLimit": "The cut reached its limit."
+    "cutLimit": "The cut reached its limit.",
+    "markerToolbar": "Markers",
+    "markerPrevious": "Previous marker",
+    "markerNext": "Next marker",
+    "markerJump": "Go to marker",
+    "markerLabel": "Label",
+    "markerTime": "Time (seconds)",
+    "markerDelete": "Delete marker",
+    "markerCutAround": "Cut around marker",
+    "markerInvalid": "Enter a time in the video and a label of at most 80 characters.",
+    "markerCutNoRoom": "There is no free space around this marker for a cut."
   }
 }

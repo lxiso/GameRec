@@ -183,6 +183,24 @@ export function addCutAt(cuts: Cut[], at: number, duration: number): { cuts: Cut
   return { cuts: out, id: cut.id };
 }
 
+// A marker can make a cut centered on its time, using only the free space around it.
+export function addCutAround(cuts: Cut[], at: number, duration: number, radius = 5): { cuts: Cut[]; id: number } | null {
+  if (!valid(at) || !valid(duration) || !valid(radius) || duration <= 0 || radius <= 0 || at < 0 || at > duration) return null;
+  const sorted = [...cuts].sort((a, b) => a.start - b.start);
+  let lo = 0;
+  let hi = duration;
+  for (const cut of sorted) {
+    if (cut.start <= at && at <= cut.end) return null;
+    if (cut.end <= at) lo = Math.max(lo, cut.end);
+    if (cut.start >= at) { hi = Math.min(hi, cut.start); break; }
+  }
+  const start = round3(Math.max(lo, at - radius));
+  const end = round3(Math.min(hi, at + radius));
+  if (end - start < minCut(duration) - 1e-9) return null;
+  const cut = { id: nextCutId(), start, end };
+  return { cuts: [...cuts, cut].sort((a, b) => a.start - b.start || a.end - b.end), id: cut.id };
+}
+
 // which cut the playhead is in (the selected one first, for the ones that touch)
 export function cutAt(cuts: Cut[], at: number, preferId?: number | null): Cut | null {
   const inside = cuts.filter((c) => at >= c.start && at <= c.end);

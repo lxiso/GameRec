@@ -6,18 +6,6 @@ import './internationalization/i18n';
 import './index.css';
 import App from './App';
 
-// https://github.com/Microsoft/TypeScript/issues/14975#issuecomment-290995090
-// TODO: don't use enums, change this to a type (see ModalIcon for example)
-// this is a dumb typescript fix for enums, not sure why but
-// if the two lines below aren't here, it will cause runtime issues
-enum BookmarkType {
-  Manual,
-  Kill,
-  Death,
-  Assist,
-}
-(window as { BookmarkType?: typeof BookmarkType }).BookmarkType = BookmarkType;
-
 declare global {
   type ModalIcon = 'none' | 'info' | 'warning' | 'question' | 'success' | 'update';
   interface Window {
@@ -57,7 +45,7 @@ declare global {
       win?: boolean;
       matchId?: number;
       // times are in seconds from the start of the video
-      bookmarks?: { type: BookmarkType; time: number; source?: string; eventId?: string; label?: string }[];
+      bookmarks?: { type: import('./helpers/bookmarkType').BookmarkType; time: number; source?: string; eventId?: string; label?: string }[];
       // only on clips made by the automatic highlights
       autoClip?: AutoClipInfo;
       // only on clips cut by a shortcut, and on the full replay kept when that cut failed
@@ -188,17 +176,11 @@ declare global {
   }
   interface BookmarkInterface {
     id: number;
-    type: BookmarkType;
+    type: import('./helpers/bookmarkType').BookmarkType;
     time: number;
     source?: string;
     eventId?: string;
     label?: string;
-  }
-  enum BookmarkType { // this exact same enum is to stop typescript IntelliSense from complaining
-    Manual,
-    Kill,
-    Death,
-    Assist,
   }
   // userSettings
   interface UserSettings {

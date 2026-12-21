@@ -707,6 +707,16 @@
     "cutNoRoom": "Não há espaço para outro corte.",
     "cutSplitOutside": "Mova o cursor para dentro de um corte para dividi-lo.",
     "cutSplitEdge": "Afaste o cursor da borda do corte.",
-    "cutLimit": "O corte chegou ao limite."
+    "cutLimit": "O corte chegou ao limite.",
+    "markerToolbar": "Marcadores",
+    "markerPrevious": "Marcador anterior",
+    "markerNext": "Próximo marcador",
+    "markerJump": "Ir ao marcador",
+    "markerLabel": "Rótulo",
+    "markerTime": "Tempo (segundos)",
+    "markerDelete": "Excluir marcador",
+    "markerCutAround": "Cortar em torno do marcador",
+    "markerInvalid": "Informe um tempo dentro do vídeo e um rótulo de até 80 caracteres.",
+    "markerCutNoRoom": "Não há espaço livre em torno deste marcador para um corte."
   }
 }

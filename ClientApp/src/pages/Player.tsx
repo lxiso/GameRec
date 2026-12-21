@@ -9,6 +9,7 @@ import { isActive, useExport } from '../helpers/libraryExport';
 import ExportStatus from '../components/ExportStatus';
 import DraftStatus from '../components/DraftStatus';
 import CutToolbar from '../components/CutToolbar';
+import MarkerToolbar from '../components/MarkerToolbar';
 import { readLegacyClips, useEditDraft } from '../helpers/libraryDraft';
 import {
   Cut,
@@ -16,6 +17,7 @@ import {
   History,
   NUDGE,
   NUDGE_BIG,
+  addCutAround,
   addCutAt,
   cutAt,
   cutsToPercentClips,
@@ -37,6 +39,7 @@ import {
 } from '../helpers/cutEditing';
 import UploadModal from '../components/UploadModal';
 import Bookmark from '../components/Bookmark';
+import { BookmarkType } from '../helpers/bookmarkType';
 import { ContextMenuContext, ModalContext } from '../Contexts';
 
 interface Props {
@@ -76,6 +79,7 @@ interface Drag {
 const EMPTY_EDITOR: Editor = { cuts: [], history: EMPTY_HISTORY };
 // edits of one kind in a row (the arrow keys) are one step of the history
 const COALESCE_MS = 800;
+let markerSerial = 0;
 
 const isTextField = (el: EventTarget | null) => {
   const e = el as HTMLElement | null;
@@ -120,6 +124,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
   // which is always the latest
   const api = useRef<{ [name: string]: (...args: any[]) => any }>({});
   const [bookmarks, setBookmarks] = useState<BookmarkInterface[]>([]);
+  const [selectedBookmarkId, setSelectedBookmarkId] = useState<number | null>(null);
   const [currentZoom, setZoom] = useState(0);
   const [currentPlaybackRate, setPlaybackRate] = useState(1);
   const [currentTime, setCurrentTime] = useState(0);
@@ -143,6 +148,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const cuts = editor.cuts;
   const shownCuts = drag ? cuts.map((cut) => (cut.id === drag.id ? drag.cut : cut)) : cuts;
   const selectedCut = cuts.find((cut) => cut.id === selectedId) ?? null;
+  const selectedBookmark = bookmarks.find((bookmark) => bookmark.id === selectedBookmarkId) ?? null;
 
   // ---- the cuts ----
   // Every change to the cuts goes through apply (the list and its history, in the ref and on screen) and persist (the draft). The
@@ -398,8 +404,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           // context menu / Delete Bookmark
           handleDeleteBookmark(e, index);
         } else if (e.button === 0) {
-          // Click on the bookmark
-          mouseSeek(e);
+          jumpToMarker(bookmarks[index]);
         }
       }
     }
@@ -454,6 +459,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
     dragRef.current = null;
     setDrag(null);
     setSelectedId(null);
+    setSelectedBookmarkId(null);
+    setBookmarks([]);
     setNotice(null);
     lastEdit.current = null;
     apply(EMPTY_EDITOR);
@@ -533,14 +540,16 @@ export const Player: React.FC<Props> = ({ videos }) => {
   // Bookmark times are percentages of the video's duration while on screen, but
   // are stored in the video's .metadata file in seconds.
   function saveBookmarks(newBookmarks: BookmarkInterface[]) {
-    setBookmarks(newBookmarks);
     if (external) return;
+    setBookmarks(newBookmarks);
+    const length = durationNow();
+    if (!length) return;
     postMessage('UpdateBookmarks', {
       videoPath: `/${game}/${video}`,
       merge: false,
       bookmarks: newBookmarks.map((b) => ({
         type: b.type,
-        time: (b.time / 100) * videoElement.current!.duration,
+        time: (b.time / 100) * length,
         // kept so editing the markers does not forget which ones the automatic highlights placed
         source: b.source,
         eventId: b.eventId,
@@ -550,22 +559,21 @@ export const Player: React.FC<Props> = ({ videos }) => {
   }
 
   function handleAddBookmark() {
+    if (external) return;
     if (seekWindowElement.current && seekBarElement.current) {
-      let time = (currentTime / videoElement.current!.duration) * 100;
+      const length = durationNow();
+      if (!length) return;
+      let time = (currentTime / length) * 100;
       let newBookmarks = bookmarks.slice();
-
-      if (videoElement.current)
-        newBookmarks.push({
-          id: Date.now(),
-          type: BookmarkType.Manual,
-          time: time,
-        });
-
+      const id = Date.now() * 1000 + (++markerSerial % 1000);
+      newBookmarks.push({ id, type: BookmarkType.Manual, time });
       saveBookmarks(newBookmarks);
+      setSelectedBookmarkId(id);
     }
   }
 
   function handleDeleteBookmark(e: MouseEvent, index: number) {
+    if (external) return;
     contextMenuCtx?.setItems([
       {
         name: 'Delete',
@@ -579,6 +587,52 @@ export const Player: React.FC<Props> = ({ videos }) => {
       },
     ]);
     contextMenuCtx?.setPosition({ x: e.pageX, y: e.pageY });
+  }
+
+  function moveAndLabelMarker(time: number, label: string): boolean {
+    if (!selectedBookmark || external) return false;
+    const length = durationNow();
+    if (!isFinite(time) || !length || time < 0 || time > length || label.length > 80) return false;
+    const next = bookmarks.map((bookmark) => bookmark.id === selectedBookmark.id
+      ? { ...bookmark, time: (time / length) * 100, label: label || undefined }
+      : bookmark);
+    saveBookmarks(next);
+    return true;
+  }
+
+  function nudgeMarker(bookmark: BookmarkInterface, seconds: number) {
+    const length = durationNow();
+    if (external || !length) return;
+    const time = Math.min(length, Math.max(0, (bookmark.time / 100) * length + seconds));
+    saveBookmarks(bookmarks.map((b) => (b.id === bookmark.id ? { ...b, time: (Math.round(time * 1000) / 1000 / length) * 100 } : b)));
+    setSelectedBookmarkId(bookmark.id);
+  }
+
+  function jumpToMarker(bookmark: BookmarkInterface | null) {
+    if (!bookmark || !videoElement.current) return;
+    const time = (bookmark.time / 100) * durationNow();
+    videoElement.current.currentTime = time;
+    setCurrentTime(time);
+    setSelectedBookmarkId(bookmark.id);
+  }
+
+  function jumpRelativeMarker(direction: -1 | 1) {
+    if (bookmarks.length === 0) return;
+    const ordered = [...bookmarks].sort((a, b) => a.time - b.time);
+    const here = (videoElement.current?.currentTime ?? currentTime) / durationNow() * 100;
+    const target = direction < 0
+      ? [...ordered].reverse().find((b) => b.time < here - 0.001) ?? ordered[0]
+      : ordered.find((b) => b.time > here + 0.001) ?? ordered[ordered.length - 1];
+    jumpToMarker(target);
+  }
+
+  function cutAroundMarker() {
+    if (!selectedBookmark || !editing()) return;
+    const at = (selectedBookmark.time / 100) * durationNow();
+    const added = addCutAround(editorRef.current.cuts, at, durationNow());
+    if (!added) return setNotice(t('markerCutNoRoom'));
+    commit(added.cuts);
+    setSelectedId(added.id);
   }
 
   function handlePlaybackRate(rate: number) {
@@ -605,7 +659,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
     if (metadataBookmarks?.length && videoElement.current?.duration) {
       setBookmarks(
         metadataBookmarks.map((b, i) => ({
-          id: Date.now() + i,
+          id: Date.now() * 1000 + (++markerSerial % 1000),
           type: b.type,
           time: (b.time / videoElement.current!.duration) * 100,
           source: b.source,
@@ -613,7 +667,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           label: b.label,
         })),
       );
-    }
+    } else setBookmarks([]);
   }
 
   function handleVideoPlaying(e: SyntheticEvent) {
@@ -740,6 +794,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
                     time={bookmark.time}
                     type={bookmark.type}
                     auto={bookmark.source === 'auto'}
+                    label={bookmark.label}
+                    selected={bookmark.id === selectedBookmarkId}
+                    onFocus={() => setSelectedBookmarkId(bookmark.id)}
+                    onNudge={external ? undefined : (seconds) => nudgeMarker(bookmark, seconds)}
                   />
                 );
               })}
@@ -970,6 +1028,21 @@ export const Player: React.FC<Props> = ({ videos }) => {
           onDelete={() => deleteNow(selectedId)}
           onBounds={(start, end) => selectedId != null && boundsNow(selectedId, start, end)}
         />
+        <MarkerToolbar
+          selected={selectedBookmark ? { id: selectedBookmark.id, time: (selectedBookmark.time / 100) * durationNow(), label: selectedBookmark.label } : null}
+          duration={durationNow()}
+          editable={!external}
+          onChange={moveAndLabelMarker}
+          onJump={() => jumpToMarker(selectedBookmark)}
+          onPrevious={() => jumpRelativeMarker(-1)}
+          onNext={() => jumpRelativeMarker(1)}
+          onCutAround={cutAroundMarker}
+          onDelete={() => {
+            if (!selectedBookmark || external) return;
+            saveBookmarks(bookmarks.filter((bookmark) => bookmark.id !== selectedBookmark.id));
+            setSelectedBookmarkId(null);
+          }}
+        />
         <DraftStatus
           status={draft.status}
           saveState={draft.saveState}
@@ -983,6 +1056,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           <div className='border-2 rounded-b-lg bg-white overflow-hidden flex items-center'>
             <button
               title={t('playerItem09')}
+              disabled={external}
               className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
               type='button'
               onClick={() => handleAddBookmark()}
