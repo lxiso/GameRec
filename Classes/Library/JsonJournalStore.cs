@@ -56,6 +56,10 @@ namespace RePlays.Library {
             this.log = log;
         }
 
+        // where the library keeps its files (the retries of the watched folders are kept next to them) and how it reaches them
+        public string FolderPath => directory;
+        public IFileOps Files => fs;
+
         string SnapshotPath => Path.Combine(directory, SnapshotName);
         string BackupPath => Path.Combine(directory, BackupName);
         string JournalPath => Path.Combine(directory, JournalName);

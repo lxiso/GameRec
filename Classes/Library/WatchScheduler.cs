@@ -549,6 +549,8 @@ namespace RePlays.Library {
             StopUnlisted(wanted);
             foreach (var p in pending.Where(p => p.Effective.watch)) Register(p);
             StopUnlisted(keep);
+            // whatever failed in a folder that is not watched (any more) is not kept
+            s.Importer.PruneRetries();
             lock (gate) {
                 rejected = refused.OrderBy(r => r.Order).Select(r => r.Item).ToList();
                 unwatchedKept = unwatched;

@@ -62,6 +62,7 @@ namespace RePlays.Library {
             tuning.IsBeingRecorded = o.IsBeingRecorded;
             tuning.Settings = () => ImportSettingsNow();
             tuning.Log = o.Log;
+            tuning.Retries ??= new WatchRetryStore(o.Store.FolderPath, o.Store.Files, o.Clock, o.Log);
             Importer = new WatchedImporter(o.Store, o.Import, tuning);
             Scheduler = new WatchScheduler(new WatchSchedulerServices {
                 Store = o.Store,
