@@ -1187,6 +1187,84 @@ namespace RePlays.Tests {
             }
         }
 
+        [Fact]
+        public void A_recording_whose_root_is_not_in_the_index_is_not_read_from_the_plays_folder() {
+            Put(plays, "G/a-ses.mp4");
+            var bare = new JsonJournalStore(Path.Combine(env.Base, "cfg-bare"));
+            bare.Load();
+            bare.Apply(JournalOp.Upsert(new MediaRecord { Id = "r1", RootId = "main", Rel = "G/a-ses.mp4", Kind = MediaKind.Clip, State = ItemState.Ok }));
+            bare.Apply(JournalOp.Upsert(new MediaRecord { Id = "r2", RootId = "nowhere", Rel = "G/a-ses.mp4", Kind = MediaKind.Clip, State = ItemState.Ok }));
+            var resolver = new LibraryExportMediaResolver(bare, () => plays, _ => null);
+            Assert.Null(resolver.Resolve("r1"));
+            Assert.Null(resolver.Resolve("r2"));
+        }
+
+        [Fact]
+        public void A_recording_of_another_library_root_is_not_read_from_the_plays_folder() {
+            Put(plays, "G/b-ses.mp4");
+            store.Apply(JournalOp.ForRoot(new LibraryRoot { Id = "second", Kind = RootKind.Library, Path = plays, State = RootState.Online }));
+            Add("o1", "second", "G/b-ses.mp4");
+            Add("o2", "main", "G/b-ses.mp4");
+            Assert.Null(Resolver().Resolve("o1"));
+            Assert.NotNull(Resolver().Resolve("o2"));
+        }
+
+        [Fact]
+        public void A_recording_of_an_offline_main_root_is_not_found() {
+            Put(plays, "G/c-ses.mp4");
+            Add("f1", "main", "G/c-ses.mp4");
+            Assert.NotNull(Resolver().Resolve("f1"));
+            var main = store.FindRoot("main");
+            main.State = RootState.Offline;
+            store.Apply(JournalOp.ForRoot(main));
+            Assert.Null(Resolver().Resolve("f1"));
+        }
+
+        [Fact]
+        public void A_recording_of_a_main_root_that_is_not_the_current_plays_folder_is_not_found() {
+            string other = Path.Combine(env.Base, "OtherPlays");
+            Put(plays, "G/d-ses.mp4");
+            Put(other, "G/d-ses.mp4");
+            Add("s1", "main", "G/d-ses.mp4");
+            // the settings now name another folder, the index still says the old one: the file of the new folder is not offered as the record's
+            var resolver = new LibraryExportMediaResolver(store, () => other, id => null);
+            Assert.Null(resolver.Resolve("s1"));
+            // and the reverse: the root is moved, the folder of the settings is the old one
+            var main = store.FindRoot("main");
+            main.Path = other;
+            store.Apply(JournalOp.ForRoot(main));
+            Assert.Null(Resolver().Resolve("s1"));
+            Assert.NotNull(new LibraryExportMediaResolver(store, () => other, id => null).Resolve("s1"));
+        }
+
+        [Fact]
+        public void The_same_folder_written_another_way_is_still_the_plays_folder() {
+            Put(plays, "G/e-ses.mp4");
+            Add("t1", "main", "G/e-ses.mp4");
+            string spelled = plays + Path.DirectorySeparatorChar;
+            Assert.NotNull(new LibraryExportMediaResolver(store, () => spelled, id => null).Resolve("t1"));
+            if (OperatingSystem.IsWindows()) Assert.NotNull(new LibraryExportMediaResolver(store, () => plays.ToUpperInvariant(), id => null).Resolve("t1"));
+        }
+
+        [Fact]
+        public void An_index_not_loaded_yet_finds_nothing_until_the_facade_loads_it() {
+            using var h = new ListingHarness();
+            string rel = "G/f-ses.mp4";
+            string path = Path.Combine(h.Root, "G", "f-ses.mp4");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, "media");
+            var seed = new JsonJournalStore(h.StoreDir);
+            seed.Load();
+            seed.Apply(JournalOp.ForRoot(new LibraryRoot { Id = "main", Kind = RootKind.Library, Path = h.Root, State = RootState.Online }));
+            seed.Apply(JournalOp.Upsert(new MediaRecord { Id = "z1", RootId = "main", Rel = rel, Kind = MediaKind.Clip, State = ItemState.Ok }));
+
+            var resolver = new LibraryExportMediaResolver(h.Facade.Store, () => h.Root, _ => null);
+            Assert.Null(resolver.Resolve("z1"));
+            h.Facade.EnsureStoreLoaded();
+            h.Facade.EnsureStoreLoaded();
+            Assert.NotNull(resolver.Resolve("z1"));
+        }
+
         public void Dispose() => env.Dispose();
     }
 
@@ -1204,6 +1282,16 @@ namespace RePlays.Tests {
             string messages = Source(Path.Combine("Classes", "Utils", "Messages.cs"));
             foreach (string name in ExportMessages.Names) Assert.Contains($"case \"{name}\":", messages);
             Assert.Contains("GetExportMessages().HandleAsync", messages);
+        }
+
+        [Fact]
+        public void The_host_loads_the_index_before_it_builds_the_export_messages() {
+            string helpers = Source(Path.Combine("Classes", "Utils", "Helpers.cs"));
+            int start = helpers.IndexOf("public static ExportMessages GetExportMessages()", StringComparison.Ordinal);
+            Assert.True(start >= 0);
+            int load = helpers.IndexOf("facade.EnsureStoreLoaded();", start, StringComparison.Ordinal);
+            int resolver = helpers.IndexOf("new LibraryExportMediaResolver(", start, StringComparison.Ordinal);
+            Assert.True(load > 0 && resolver > load);
         }
 
         [Fact]

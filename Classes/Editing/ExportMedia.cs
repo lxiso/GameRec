@@ -48,7 +48,13 @@ namespace RePlays.Editing {
                 return string.IsNullOrEmpty(path) ? null : new ExportMedia(mediaId, path, name, record.Game, true);
             }
 
+            // a recording of the library is read only from the folder the library is made for: its root has to be the main one,
+            // online, and at the folder the settings name now (a root that is gone, stale or another one is never read as that folder)
+            if (root == null || root.Kind != RootKind.Library || root.Id != LibraryIndexer.MainRootId || root.State != RootState.Online) return null;
             string folder = playsFolder();
+            if (string.IsNullOrEmpty(folder) || string.IsNullOrEmpty(root.Path)) return null;
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            if (!string.Equals(NormalizeFolder(root.Path), NormalizeFolder(folder), comparison)) return null;
             var rejection = MediaPathGuard.TryResolve(folder, record.Rel, out var guarded, out _, inspector);
             if (rejection != PathRejection.None || inspector.Inspect(guarded.FullPath) != PathEntryKind.File) return null;
             string game = record.Game;
@@ -58,6 +64,8 @@ namespace RePlays.Editing {
             }
             return new ExportMedia(mediaId, guarded.FullPath, name, game, false);
         }
+
+        static string NormalizeFolder(string path) => System.IO.Path.GetFullPath(path).TrimEnd(System.IO.Path.DirectorySeparatorChar, System.IO.Path.AltDirectorySeparatorChar);
 
         // an id is a short word of plain characters: anything else is not one of ours and is not looked up
         public static bool ShapeOk(string id) {

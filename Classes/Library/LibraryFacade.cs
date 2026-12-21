@@ -188,6 +188,11 @@ namespace RePlays.Library {
             loaded = true;
         }
 
+        // reads the index from its files if that was not done yet (no scan of the disk): what only looks records up needs this
+        public void EnsureStoreLoaded() {
+            lock (gate) EnsureLoaded();
+        }
+
         // brings the index to the state of the disk. The first time it is the migration (which only reads)
         public ReconcileResult Refresh() {
             lock (gate) {

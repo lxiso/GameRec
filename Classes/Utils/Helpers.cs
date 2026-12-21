@@ -770,6 +770,8 @@ namespace RePlays.Utils {
             lock (listingLock) {
                 if (exportMessages != null) return exportMessages;
                 var facade = GetLibraryFacade();
+                // the index is read before the first message: the resolver only looks records up, and nothing else may have loaded it yet
+                facade.EnsureStoreLoaded();
                 var coordinator = new ExportCoordinator(
                     new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
                     BuildClipExportServices,
