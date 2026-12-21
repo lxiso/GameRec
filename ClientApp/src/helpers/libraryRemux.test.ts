@@ -14,7 +14,7 @@ vi.mock('./messenger', () => ({
 
 import en from '../internationalization/locales/en.json';
 import pt from '../internationalization/locales/pt.json';
-import { BUSY_RETRY_MS, KNOWN_CODES, MAX_ASKED, SUGGEST_TIMEOUT_MS, parseSuggestion, remuxErrorKey, useLibraryRemux } from './libraryRemux';
+import { BATCH_PAUSE_MS, BUSY_RETRY_MS, KNOWN_CODES, MAX_ASKED, SUGGEST_TIMEOUT_MS, parseSuggestion, remuxErrorKey, useLibraryRemux } from './libraryRemux';
 
 const deliver = (message: string, body: any) =>
   act(() => {
@@ -53,12 +53,43 @@ describe('the questions to the host', () => {
     expect(sent('LibraryRemuxAccept')).toHaveLength(0);
   });
 
-  it('are at most as many as the cap, and not for a video the user turned down', () => {
+  it('are in batches of the cap, one at a time, and the ones past the cap are asked too (the 21st is not left out)', () => {
     const ids = Array.from({ length: MAX_ASKED + 5 }, (_, i) => `m${i}`);
     const { result } = renderHook(() => useLibraryRemux(ids, 1, true));
-    for (let i = 0; i < MAX_ASKED; i++) deliver('LibraryRemuxSuggestion', suggestion(ids[i], { ok: false, code: 'NoCandidate', candidate: undefined }));
+    const none = (id: string) => suggestion(id, { ok: false, code: 'NoCandidate', candidate: undefined });
+    for (let i = 0; i < MAX_ASKED; i++) {
+      expect(sent('LibraryRemuxSuggest')).toHaveLength(i + 1);
+      deliver('LibraryRemuxSuggestion', none(ids[i]));
+    }
+    // the batch is over: a pause, not a flood
     expect(sent('LibraryRemuxSuggest')).toHaveLength(MAX_ASKED);
-    expect(result.current.suggestions).toEqual({});
+    act(() => {
+      vi.advanceTimersByTime(BATCH_PAUSE_MS + 1);
+    });
+    expect(sent('LibraryRemuxSuggest')).toHaveLength(MAX_ASKED + 1);
+    expect(sent('LibraryRemuxSuggest')[MAX_ASKED].data.mediaId).toBe(ids[MAX_ASKED]);
+    // the 21st has an offer and it is shown
+    deliver('LibraryRemuxSuggestion', suggestion(ids[MAX_ASKED]));
+    expect(Object.keys(result.current.suggestions)).toEqual([ids[MAX_ASKED]]);
+    for (let i = MAX_ASKED + 1; i < ids.length; i++) deliver('LibraryRemuxSuggestion', none(ids[i]));
+    expect(sent('LibraryRemuxSuggest').map((p) => p.data.mediaId)).toEqual(ids);
+    // the offer stays; nothing is asked again without a new revision
+    expect(Object.keys(result.current.suggestions)).toEqual([ids[MAX_ASKED]]);
+  });
+
+  it('are not restarted from the first by a dismissal or by the list changing: what was answered is not asked again', () => {
+    const ids = ['m1', 'm2', 'm3'];
+    const { result, rerender } = renderHook(({ ids }) => useLibraryRemux(ids, 1, true), { initialProps: { ids } });
+    deliver('LibraryRemuxSuggestion', suggestion('m1'));
+    expect(sent('LibraryRemuxSuggest').map((p) => p.data.mediaId)).toEqual(['m1', 'm2']);
+    act(() => result.current.dismiss('m1'));
+    rerender({ ids: ['m2', 'm3'] });
+    deliver('LibraryRemuxSuggestion', { ...suggestion('m2'), requestId: sent('LibraryRemuxSuggest').at(-1)!.data.requestId });
+    deliver('LibraryRemuxSuggestion', suggestion('m3', { ok: false, code: 'NoCandidate', candidate: undefined }));
+    const asks = sent('LibraryRemuxSuggest').map((p) => p.data.mediaId);
+    expect(asks.filter((id) => id === 'm1')).toHaveLength(1);
+    expect(asks).toContain('m3');
+    expect(Object.keys(result.current.suggestions)).toEqual(['m2']);
   });
 
   it('are asked again when the library changes, because the file may come after the video is marked missing', () => {

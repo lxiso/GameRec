@@ -33,8 +33,10 @@ export interface RemuxOutcome {
   code?: string | null;
 }
 
-// at most this many videos are asked about at a time, one request after the other
+// the host is asked about one video at a time. After this many, the hook rests for BATCH_PAUSE_MS and goes on with the next ones,
+// so every video the page shows is asked about in the end without a long run of probes in a row
 export const MAX_ASKED = 20;
+export const BATCH_PAUSE_MS = 5_000;
 export const SUGGEST_TIMEOUT_MS = 60_000;
 export const ACCEPT_TIMEOUT_MS = 60_000;
 export const BUSY_RETRY_MS = 2_000;
@@ -96,22 +98,31 @@ export function useLibraryRemux(ids: string[], revision: number, enabled: boolea
   const [accepting, setAccepting] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<RemuxOutcome | null>(null);
   const dismissed = useRef<Set<string>>(new Set());
-  const [dismissals, setDismissals] = useState(0);
+  // the videos the host already answered (or let the time run out) for the current `revision`: a new pass, started by the list of
+  // videos changing, does not ask them again
+  const asked = useRef<{ revision: number; ids: Set<string> }>({ revision, ids: new Set() });
   const acceptPending = useRef<{ requestId: string; mediaId: string; timer: ReturnType<typeof setTimeout> } | null>(null);
   const suggestionsRef = useRef(suggestions);
   suggestionsRef.current = suggestions;
   const key = ids.join('\n');
 
   useEffect(() => {
-    if (!enabled) return;
-    const asked = key === '' ? [] : key.split('\n').filter((id) => !dismissed.current.has(id)).slice(0, MAX_ASKED);
-    // what is not missing any more, or is not asked about, is not shown
+    if (!enabled) {
+      // out of the view: what was answered is stale when it comes back
+      asked.current = { revision, ids: new Set() };
+      return;
+    }
+    if (asked.current.revision !== revision) asked.current = { revision, ids: new Set() };
+    const shown = key === '' ? [] : key.split('\n').filter((id) => !dismissed.current.has(id));
+    // what is not missing any more is not shown (what is shown stays while the host is asked again)
     setSuggestions((old) => {
       const kept: Record<string, RemuxSuggestion> = {};
-      for (const id of asked) if (old[id]) kept[id] = old[id];
+      for (const id of shown) if (old[id]) kept[id] = old[id];
       return Object.keys(kept).length === Object.keys(old).length && Object.keys(kept).every((k) => kept[k] === old[k]) ? old : kept;
     });
-    const queue = [...asked];
+    const answeredIds = asked.current.ids;
+    const queue = shown.filter((id) => !answeredIds.has(id));
+    let inBatch = 0;
     let cancelled = false;
     let current: { requestId: string; mediaId: string; timer: ReturnType<typeof setTimeout> } | null = null;
     let retry: ReturnType<typeof setTimeout> | null = null;
@@ -123,12 +134,23 @@ export function useLibraryRemux(ids: string[], revision: number, enabled: boolea
         retry = setTimeout(next, BUSY_RETRY_MS);
         return;
       }
-      const mediaId = queue.shift();
+      let candidate: string | undefined = queue.shift();
+      // the user may have turned it down since the queue was made
+      while (candidate && dismissed.current.has(candidate)) candidate = queue.shift();
+      const mediaId = candidate;
       if (!mediaId) return;
+      if (inBatch >= MAX_ASKED) {
+        inBatch = 0;
+        queue.unshift(mediaId);
+        retry = setTimeout(next, BATCH_PAUSE_MS);
+        return;
+      }
+      inBatch++;
       const requestId = newRequestId();
       const timer = setTimeout(() => {
         if (current?.requestId !== requestId) return;
         current = null;
+        answeredIds.add(mediaId);
         next();
       }, SUGGEST_TIMEOUT_MS);
       current = { requestId, mediaId, timer };
@@ -156,7 +178,8 @@ export function useLibraryRemux(ids: string[], revision: number, enabled: boolea
         retry = setTimeout(next, BUSY_RETRY_MS);
         return;
       }
-      const suggestion = parseSuggestion(body, answered.mediaId);
+      answeredIds.add(answered.mediaId);
+      const suggestion = dismissed.current.has(answered.mediaId) ? null : parseSuggestion(body, answered.mediaId);
       setSuggestions((old) => {
         if (suggestion) return { ...old, [answered.mediaId]: suggestion };
         if (!(answered.mediaId in old)) return old;
@@ -174,7 +197,7 @@ export function useLibraryRemux(ids: string[], revision: number, enabled: boolea
       if (current) clearTimeout(current.timer);
       if (retry) clearTimeout(retry);
     };
-  }, [key, revision, enabled, dismissals]);
+  }, [key, revision, enabled]);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -234,7 +257,6 @@ export function useLibraryRemux(ids: string[], revision: number, enabled: boolea
       const { [mediaId]: _gone, ...rest } = old;
       return rest;
     });
-    setDismissals((n) => n + 1);
   }, []);
 
   const dismissOutcome = useCallback(() => setOutcome(null), []);
