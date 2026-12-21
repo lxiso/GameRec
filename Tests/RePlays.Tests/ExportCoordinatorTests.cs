@@ -530,8 +530,9 @@ namespace RePlays.Tests {
             using var rig = new CoordRig();
             rig.HoldRunner();
             var a = rig.Start(CoordRig.Video(mode: VideoMode.Reencode));
-            var b = rig.Start(CoordRig.Video("lib1", mode: VideoMode.Reencode));
+            // a holds the gate before b exists, so b is the one that must queue
             await rig.WaitStarted();
+            var b = rig.Start(CoordRig.Video("lib1", mode: VideoMode.Reencode));
             // the second is queued, not running: only one reached the tool
             Assert.False(await rig.Started.WaitAsync(TimeSpan.FromMilliseconds(300)));
             Assert.Equal("queued", rig.Coordinator.Snapshot(b.JobId).Progress?.State ?? "queued");
