@@ -467,6 +467,7 @@ namespace RePlays.Tests {
         }
     }
 
+    [Collection("Real FFmpeg")]
     public class BenchTests {
         private static List<PacketInfo> Frames(int count, double fps, params int[] skip) {
             var list = new List<PacketInfo>();

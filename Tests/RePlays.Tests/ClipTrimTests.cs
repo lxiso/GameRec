@@ -248,6 +248,7 @@ namespace RePlays.Tests {
     }
 
     // these run the real ffmpeg. They are skipped (and say so) when none is found
+    [Collection("Real FFmpeg")]
     public class ClipCutterTests : IDisposable {
         private readonly string dir = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), "gamerec-trim-" + Guid.NewGuid().ToString("N"))).FullName;
         private readonly FfmpegTools tools = TestFfmpeg.Find();
