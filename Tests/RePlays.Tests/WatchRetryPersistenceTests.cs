@@ -310,6 +310,103 @@ namespace RePlays.Tests {
             public void Delete(string path) => disk.Delete(path);
         }
 
+        // fails to keep a file aside (Move and Copy), and still writes
+        sealed class NoAsideFs : IFileOps {
+            readonly DiskFileOps disk = DiskFileOps.Instance;
+            public bool FailAside = true;
+            public bool Exists(string path) => disk.Exists(path);
+            public string ReadAllText(string path) => disk.ReadAllText(path);
+            public void WriteAllText(string path, string content) => disk.WriteAllText(path, content);
+            public void Move(string source, string destination, bool overwrite) {
+                // the temporary file of a write is moved too: only what goes to a "corrupt" name is refused
+                if (FailAside && destination.Contains(".corrupt-")) throw new IOException("denied");
+                disk.Move(source, destination, overwrite);
+            }
+            public void Replace(string source, string destination) => disk.Replace(source, destination);
+            public void Copy(string source, string destination, bool overwrite) {
+                if (FailAside) throw new IOException("denied");
+                disk.Copy(source, destination, overwrite);
+            }
+            public void Delete(string path) => disk.Delete(path);
+        }
+
+        static string NewFolder() => Path.Combine(Path.GetTempPath(), "replays-retries-" + Guid.NewGuid().ToString("N"));
+
+        [Fact]
+        public void An_unreadable_file_that_cannot_be_kept_aside_is_not_written_over_until_it_can_be() {
+            string folder = NewFolder();
+            Directory.CreateDirectory(folder);
+            try {
+                var fs = new NoAsideFs();
+                var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                var log = new List<string>();
+                var store = new WatchRetryStore(folder, fs, () => now, log.Add);
+                const string original = "{ not json, but the only copy";
+                File.WriteAllText(store.FilePath, original);
+
+                Assert.Empty(store.Load());
+                Assert.Null(store.Report.CorruptKeptAs);
+                Assert.True(store.WriteProtected);
+
+                var record = new RetryRecord {
+                    PathKey = ImportPaths.Key(Path.Combine(Path.GetTempPath(), "a.mp4")), RootId = "x", Code = "NotPlayable",
+                    State = RetryStates.GaveUp, MtimeUtc = now, SinceUtc = now,
+                };
+                Assert.False(store.Save(new[] { record }));
+                Assert.False(store.Save(new[] { record }));
+                Assert.Equal(original, File.ReadAllText(store.FilePath));
+                Assert.Single(Directory.GetFiles(folder));
+
+                // it can be kept now: kept first, and then the new list is written
+                fs.FailAside = false;
+                now = now.AddSeconds(5);
+                Assert.True(store.Save(new[] { record }));
+                Assert.False(store.WriteProtected);
+                var aside = Assert.Single(Directory.GetFiles(folder), f => f != store.FilePath);
+                Assert.Equal(original, File.ReadAllText(aside));
+                Assert.Single(new WatchRetryStore(folder, null, () => now).Load());
+            }
+            finally {
+                Directory.Delete(folder, true);
+            }
+        }
+
+        [Fact]
+        public void A_file_bigger_than_the_limit_is_cut_by_priority_and_what_is_written_is_read_back() {
+            string folder = NewFolder();
+            try {
+                var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+                var store = new WatchRetryStore(folder, null, () => now);
+                // about 900 characters of path, all of them escaped in the JSON (6 bytes each)
+                string dir = Path.Combine(Path.GetTempPath(), "u", new string('漢', 210), new string('漢', 210), new string('漢', 210), new string('漢', 210));
+                var records = Enumerable.Range(0, WatchRetryStore.MaxEntries).Select(i => new RetryRecord {
+                    PathKey = ImportPaths.Key(Path.Combine(dir, new string('漢', 20) + i.ToString("D4") + ".mp4")),
+                    RootId = "x", Code = "NotPlayable", MtimeUtc = now,
+                    // 300 given up, the rest retrying, the older ones first
+                    State = i < 300 ? RetryStates.GaveUp : RetryStates.Retrying,
+                    SinceUtc = now.AddMinutes(-i),
+                }).ToList();
+                Assert.All(records, r => Assert.True(WatchRetryStore.IsPersistable(r), r.PathKey.Length.ToString()));
+                Assert.True(records[0].PathKey.Length > 800);
+
+                Assert.True(store.Save(records));
+                Assert.True(new FileInfo(store.FilePath).Length <= WatchRetryStore.MaxFileBytes);
+
+                var loaded = new WatchRetryStore(folder, null, () => now).Load();
+                Assert.Empty(Directory.GetFiles(folder).Where(f => f.Contains(".corrupt-")));
+                Assert.True(loaded.Count < records.Count);
+                Assert.Equal(300, loaded.Count(r => r.GaveUp));
+                // of the retries, the most recent are the ones kept
+                var retrying = loaded.Where(r => !r.GaveUp).ToList();
+                Assert.NotEmpty(retrying);
+                var oldestKept = retrying.Min(r => r.SinceUtc);
+                Assert.All(records.Where(r => !r.GaveUp && r.SinceUtc > oldestKept), r => Assert.Contains(loaded, l => l.PathKey == r.PathKey));
+            }
+            finally {
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+        }
+
         [Fact]
         public void A_retry_file_that_cannot_be_written_does_not_stop_the_import_and_is_written_when_it_can() {
             var fs = new FailingFs { Fail = true };

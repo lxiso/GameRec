@@ -119,17 +119,66 @@ namespace RePlays.Library {
                 report.Loaded = 0;
                 string aside = SettingsMigration.CorruptFileName(path, clock());
                 var moved = SettingsFiles.SetAside(fs, path, aside, line => log?.Invoke(line));
-                if (moved != AsideResult.Failed) report.CorruptKeptAs = aside;
-                log?.Invoke($"Watched folders: the retry file could not be read ({e.Message}); it was kept as {aside} and the retries start over");
+                if (moved != AsideResult.Failed) {
+                    report.CorruptKeptAs = aside;
+                    log?.Invoke($"Watched folders: the retry file could not be read ({e.Message}); it was kept as {aside} and the retries start over");
+                }
+                else {
+                    // it could not be kept, so it must not be written over: Save keeps trying to keep it first
+                    lock (asideGate) unpreserved = true;
+                    log?.Invoke($"Watched folders: the retry file could not be read ({e.Message}) and could not be kept aside; it is left as it is and nothing is written over it until it can be");
+                }
             }
             return result;
         }
 
-        // the whole list, in one step. False when it could not be written (the previous file stays as it was)
+        readonly object asideGate = new();
+        // the file that is there is unreadable and was promised to be kept: no write until it is
+        bool unpreserved;
+
+        // true while the unreadable file could not be kept aside, and so nothing is written
+        public bool WriteProtected {
+            get { lock (asideGate) return unpreserved; }
+        }
+
+        // tries again to keep the unreadable file; true when there is nothing left to protect
+        bool ReleaseProtection() {
+            lock (asideGate) {
+                if (!unpreserved) return true;
+                string path = FilePath;
+                try {
+                    if (!fs.Exists(path)) {
+                        unpreserved = false;
+                        return true;
+                    }
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                    log?.Invoke($"Watched folders: the retries are not written, the retry file cannot be checked: {e.Message}");
+                    return false;
+                }
+                string aside = SettingsMigration.CorruptFileName(path, clock());
+                if (SettingsFiles.SetAside(fs, path, aside, line => log?.Invoke(line)) == AsideResult.Failed) {
+                    log?.Invoke("Watched folders: the retries are not written, the unreadable retry file still cannot be kept aside");
+                    return false;
+                }
+                unpreserved = false;
+                log?.Invoke($"Watched folders: the unreadable retry file was kept as {aside}");
+                return true;
+            }
+        }
+
+        // the whole list, in one step. False when it could not be written (the previous file stays as it was). What does not fit
+        // in MaxFileBytes (what Load accepts, counted in the bytes of the file, where the escaping of the characters weighs) is
+        // left out, and a file given up on is what stays the longest: a retry goes first, the oldest first
         public bool Save(IEnumerable<RetryRecord> records) {
             try {
-                var list = records.Where(IsPersistable).OrderBy(r => r.PathKey, StringComparer.Ordinal).Take(MaxEntries).Select(r => r.Clone()).ToList();
-                string json = JsonSerializer.Serialize(new RetryFile { SchemaVersion = SchemaVersion, Entries = list }, LibraryJson.Options);
+                if (!ReleaseProtection()) return false;
+                var ranked = records.Where(IsPersistable)
+                    .GroupBy(r => r.PathKey, StringComparer.Ordinal).Select(g => g.First())
+                    .OrderByDescending(r => r.GaveUp).ThenByDescending(r => r.SinceUtc).ThenBy(r => r.PathKey, StringComparer.Ordinal)
+                    .Take(MaxEntries).Select(r => r.Clone()).ToList();
+                string json = Fit(ranked, out int kept);
+                if (kept < ranked.Count) log?.Invoke($"Watched folders: the retries do not fit in {MaxFileBytes} bytes, {ranked.Count - kept} of them were left out of the file");
                 Directory.CreateDirectory(directory);
                 return SettingsFiles.WriteAtomic(fs, FilePath, json, line => log?.Invoke(line));
             }
@@ -137,6 +186,35 @@ namespace RePlays.Library {
                 log?.Invoke($"Watched folders: could not write the retries: {e.Message}");
                 return false;
             }
+        }
+
+        // the most of the ranked list (by its priority) whose file is not above the limit; the size only grows with the count
+        static string Fit(List<RetryRecord> ranked, out int kept) {
+            string Render(int count) => JsonSerializer.Serialize(new RetryFile {
+                SchemaVersion = SchemaVersion,
+                Entries = ranked.Take(count).OrderBy(r => r.PathKey, StringComparer.Ordinal).ToList(),
+            }, LibraryJson.Options);
+            bool Fits(string text) => System.Text.Encoding.UTF8.GetByteCount(text) <= MaxFileBytes;
+
+            string all = Render(ranked.Count);
+            if (Fits(all)) {
+                kept = ranked.Count;
+                return all;
+            }
+            int low = 0, high = ranked.Count - 1;
+            string best = Render(0);
+            kept = 0;
+            while (low <= high) {
+                int mid = (low + high) / 2;
+                string text = Render(mid);
+                if (Fits(text)) {
+                    best = text;
+                    kept = mid;
+                    low = mid + 1;
+                }
+                else high = mid - 1;
+            }
+            return best;
         }
 
         sealed class RetryFile {
