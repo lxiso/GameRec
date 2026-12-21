@@ -82,15 +82,15 @@ namespace RePlays.Capture {
             bool video = parsed.HasVideo;
 
             double? start = null, end = null;
-            if (video) {
-                var packets = await ProbePacketsAsync(path);
-                if (packets.Count > 0) {
-                    start = packets.Min(p => p.Pts);
-                    var last = packets.OrderBy(p => p.Pts).Last();
-                    end = last.Pts + (last.Duration > 0 ? last.Duration : 0);
-                }
-            }
+            if (video) (start, end) = PacketSpan(await ProbePacketsAsync(path));
             return parsed with { VideoStart = start, VideoEnd = end };
+        }
+
+        // the presented span of the video packets: from the first pts to the end of the last (null, null when there are none)
+        public static (double? Start, double? End) PacketSpan(IReadOnlyList<PacketInfo> packets) {
+            if (packets == null || packets.Count == 0) return (null, null);
+            var last = packets.OrderBy(p => p.Pts).Last();
+            return (packets.Min(p => p.Pts), last.Pts + (last.Duration > 0 ? last.Duration : 0));
         }
     }
 
