@@ -7,6 +7,8 @@ import { SyntheticEvent, useContext, useEffect, useRef, useState } from 'react';
 import { postMessage } from '../helpers/messenger';
 import { isActive, useExport } from '../helpers/libraryExport';
 import ExportStatus from '../components/ExportStatus';
+import AudioTrackList from '../components/AudioTrackList';
+import { useAudioSelection, useMediaStreams } from '../helpers/libraryStreams';
 import DraftStatus from '../components/DraftStatus';
 import CutToolbar from '../components/CutToolbar';
 import MarkerToolbar from '../components/MarkerToolbar';
@@ -135,6 +137,9 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const modalCtx = useContext(ModalContext);
   // the export of this video (by its id in the library): it goes on in the host while the page is closed
   const exporting = useExport(current?.id);
+  // the audio streams of this video, as the host reads them by its id (a reference too), and which of them a video export keeps
+  const streams = useMediaStreams(current?.id);
+  const audio = useAudioSelection(streams.streams, streams.status);
   // the cuts of this video: the host holds them by its id (a reference keeps them in this browser); a video with no id is kept
   // the old way, by its name
   const draft = useEditDraft(current?.id, external);
@@ -521,7 +526,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
     if (isActive(exporting.state)) return;
     draft.flush();
     const total = durationNow();
-    exporting.start(cutsToSegments(editorRef.current.cuts, total));
+    exporting.start(cutsToSegments(editorRef.current.cuts, total), audio.exportTracks);
   }
 
   function handlePlayClips() {
@@ -1050,6 +1055,18 @@ export const Player: React.FC<Props> = ({ videos }) => {
           onRetry={draft.retry}
           onKeepMine={draft.keepMine}
           onUseHost={draft.useHost}
+        />
+        <AudioTrackList
+          status={streams.status}
+          code={streams.code}
+          streams={streams.streams}
+          selected={audio.selected}
+          muted={audio.muted}
+          disabled={isActive(exporting.state)}
+          onToggle={audio.toggle}
+          onAll={audio.selectAll}
+          onNone={audio.selectNone}
+          onRetry={streams.retry}
         />
         <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
         <div className='flex justify-end'>

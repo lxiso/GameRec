@@ -284,7 +284,8 @@ describe('a reference', () => {
     deleteClip(0);
     deleteClip(0);
     advance(SAVE_DEBOUNCE_MS * 4);
-    expect(posted).toEqual([]);
+    // the only thing said is the read of the audio tracks, which writes nothing
+    expect(posted.map((p) => p.message)).toEqual(['MediaStreams']);
     expect(JSON.parse(localStorage.getItem(LOCAL_KEY)!)).toEqual({ r1: { version: 1, segments: [] } });
     expect(localStorage.getItem('videoMetadata')).toBeNull();
   });
@@ -296,7 +297,7 @@ describe('a reference', () => {
     expect(legacyEntry('/x.mp4')).toBeDefined();
     answerLegacy('r1');
     expect(clipBoxes().map((c) => c.style.left)).toEqual(['10%', '50%']);
-    expect(posted.map((p) => p.message)).toEqual(['EditDraftLegacyCheck']);
+    expect(posted.map((p) => p.message).filter((m) => m !== 'MediaStreams')).toEqual(['EditDraftLegacyCheck']);
     expect(JSON.parse(localStorage.getItem(LOCAL_KEY)!).r1.segments).toEqual(SEGMENTS);
     expect(legacyEntry('/x.mp4')).toBeUndefined();
   });

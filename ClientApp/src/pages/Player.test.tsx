@@ -51,6 +51,7 @@ describe('the player', () => {
     unmount();
     const recording = play('/player/G/x.mp4/Clips?id=a', [video({ id: 'a' })]);
     expect(recording.container.querySelector('button[title="playerItem10"]')).not.toBeNull();
-    expect(posted).toEqual([]);
+    // only the reads of the audio tracks: nothing is written
+    expect(posted.map((p) => p.message)).toEqual(['MediaStreams', 'MediaStreams']);
   });
 });

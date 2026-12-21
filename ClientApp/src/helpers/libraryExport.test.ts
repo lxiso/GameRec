@@ -45,6 +45,32 @@ afterEach(() => {
   resetExportsForTests();
 });
 
+describe('the audio tracks of an export', () => {
+  const tracks = (t?: number[]) => {
+    const { result: hook } = open();
+    act(() => void hook.current.start(SEGMENTS, t));
+    return { hook, request: sent('ExportStart').at(-1)?.data.request };
+  };
+
+  it('leaves audioTracks out when none is given (the host keeps all), and sends the ones given, in order', () => {
+    expect(tracks().request).toEqual({ kind: 'video', segments: SEGMENTS });
+    expect(Object.keys(tracks(undefined).request)).not.toContain('audioTracks');
+    posted.length = 0;
+    resetExportsForTests();
+    expect(tracks([2, 0]).request).toEqual({ kind: 'video', segments: SEGMENTS, audioTracks: [2, 0] });
+  });
+
+  it('sends an empty list as no audio, which is not the same as leaving it out', () => {
+    expect(tracks([]).request).toEqual({ kind: 'video', segments: SEGMENTS, audioTracks: [] });
+  });
+
+  it.each([[[0, 0]], [[-1]], [[1.5]], [[Number.NaN]], [['0' as any]], [Array.from({ length: 65 }, (_, i) => i)]])('does not send %j', (bad) => {
+    const { hook } = tracks(bad as number[]);
+    expect(sent('ExportStart')).toEqual([]);
+    expect(hook.current.state).toMatchObject({ phase: 'failed', code: 'invalid_request' });
+  });
+});
+
 describe('starting an export', () => {
   it('sends the id of the media and the segments in seconds, and nothing that names a file', () => {
     const { result: hook } = open();

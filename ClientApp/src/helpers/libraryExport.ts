@@ -267,14 +267,27 @@ export function resetExportsForTests() {
   emit();
 }
 
-// One export at a time for a video: a second press while one is in hand is not sent. `segments` are in seconds.
-export function startExport(mediaId: string | undefined, segments: ExportSegment[]): boolean {
+// the audio tracks the host takes: whole numbers from 0, none repeated, no more than it keeps (an empty list is a video with no audio)
+export const MAX_EXPORT_TRACKS = 64;
+function validTracks(tracks: unknown): boolean {
+  return (
+    Array.isArray(tracks) &&
+    tracks.length <= MAX_EXPORT_TRACKS &&
+    tracks.every((t) => Number.isInteger(t) && t >= 0) &&
+    new Set(tracks).size === tracks.length
+  );
+}
+
+// One export at a time for a video: a second press while one is in hand is not sent. `segments` are in seconds. `audioTracks` are
+// the audio streams to keep, by the index the host gave in MediaStreams: left out (undefined) the host keeps all of them, [] keeps
+// none.
+export function startExport(mediaId: string | undefined, segments: ExportSegment[], audioTracks?: number[]): boolean {
   if (!mediaId) return false;
   if (isActive(states.get(mediaId))) return false;
   ensureListening();
   const requestId = newRequestId();
   const base: ExportState = { mediaId, requestId, jobId: null, phase: 'starting', stage: 'queued', fraction: 0, code: null, cancelAsked: false };
-  if (segments.length === 0) {
+  if (segments.length === 0 || (audioTracks !== undefined && !validTracks(audioTracks))) {
     set(mediaId, { ...base, phase: 'failed', code: 'invalid_request' });
     return false;
   }
@@ -289,7 +302,11 @@ export function startExport(mediaId: string | undefined, segments: ExportSegment
       update(state, { phase: 'failed', code: 'no_answer' });
     }, START_TIMEOUT_MS),
   );
-  postMessage('ExportStart', { requestId, mediaId, request: { kind: 'video', segments } });
+  postMessage('ExportStart', {
+    requestId,
+    mediaId,
+    request: audioTracks === undefined ? { kind: 'video', segments } : { kind: 'video', segments, audioTracks },
+  });
   return true;
 }
 
@@ -336,7 +353,7 @@ export function useExport(mediaId: string | undefined) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mediaId]);
 
-  const start = useCallback((segments: ExportSegment[]) => startExport(mediaId, segments), [mediaId]);
+  const start = useCallback((segments: ExportSegment[], audioTracks?: number[]) => startExport(mediaId, segments, audioTracks), [mediaId]);
   const cancel = useCallback(() => cancelExport(mediaId), [mediaId]);
   const dismiss = useCallback(() => dismissExport(mediaId), [mediaId]);
   return { state, start, cancel, dismiss };

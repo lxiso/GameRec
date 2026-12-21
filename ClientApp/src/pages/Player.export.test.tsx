@@ -88,8 +88,8 @@ describe('saving the clips from the player', () => {
     deliver('ExportStarted', { requestId: started.data.requestId, ok: true, jobId: 'j1' });
     deliver('ExportProgress', { jobId: 'j1', mediaId: 'r1', state: 'running', stage: 'running', fraction: 0.5 });
     deliver('ExportResult', { jobId: 'j1', mediaId: 'r1', ok: true, state: 'done', kind: 'video' });
-    // the only things the page said to the host: the start (nothing was cut with a path, no bookmark, no metadata)
-    expect(posted.map((p) => p.message)).toEqual(['ExportStart']);
+    // the only things the page said to the host: the read of the tracks and the start (nothing was cut with a path, no bookmark, no metadata)
+    expect(posted.map((p) => p.message)).toEqual(['MediaStreams', 'ExportStart']);
     expect(screen.getByTestId('export-status').textContent).toContain('exportDone');
   });
 
