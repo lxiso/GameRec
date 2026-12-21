@@ -53,6 +53,14 @@ describe('default import mode setting', () => {
     expect(picker().value).toBe('copy');
   });
 
+  it('follows a later saved value after a local choice', () => {
+    const settings = storage();
+    const { rerender } = render(<Storage settings={settings} updateSettings={() => {}} />);
+    fireEvent.change(picker(), { target: { value: 'copy' } });
+    rerender(<Storage settings={storage(library({ defaultMode: 'reference' }))} updateSettings={() => {}} />);
+    expect(picker().value).toBe('reference');
+  });
+
   it('shows reference for a value that is neither mode', () => {
     render(<Storage settings={storage(library({ defaultMode: 'move' }))} updateSettings={() => {}} />);
     expect(picker().value).toBe('reference');

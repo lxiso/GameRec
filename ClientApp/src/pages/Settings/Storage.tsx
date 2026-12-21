@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 import Button from '../../components/Button';
 import DirectoryBrowser from '../../components/DirectoryBrowser';
 import { postMessage } from '../../helpers/messenger';
-import React, {KeyboardEvent, ChangeEvent, useState} from 'react';
+import React, {KeyboardEvent, ChangeEvent} from 'react';
 import StoragePanel from '../../components/StoragePanel';
 import RootsPanel from '../../components/RootsPanel';
 
@@ -15,9 +15,8 @@ interface Props {
 export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
   const { t } = useTranslation();
 
-  // settings arrive after the first render, so the select follows them; a choice the user made (and saved) wins over them
-  const [chosenImportMode, setChosenImportMode] = useState<'reference' | 'copy' | undefined>(undefined);
-  const importMode = chosenImportMode ?? (settings?.library?.import?.defaultMode === 'copy' ? 'copy' : 'reference');
+  // The saved settings can arrive or change after this page has mounted.
+  const importMode = settings?.library?.import?.defaultMode === 'copy' ? 'copy' : 'reference';
 
   const validate = (e: ChangeEvent<HTMLInputElement>) => {
     let value: number | string = parseInt(e.target.value);
@@ -206,7 +205,6 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
           onChange={(e) => {
             if (!settings) return;
             const mode = e.target.value === 'copy' ? 'copy' : 'reference';
-            setChosenImportMode(mode);
             setLibrary((library) => ((library.import ??= { defaultMode: 'reference' }).defaultMode = mode));
           }}
         >
