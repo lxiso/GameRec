@@ -361,6 +361,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
         // kept so editing the markers does not forget which ones the automatic highlights placed
         source: b.source,
         eventId: b.eventId,
+        label: b.label,
       })),
     });
   }
@@ -424,6 +425,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           time: (b.time / videoElement.current!.duration) * 100,
           source: b.source,
           eventId: b.eventId,
+          label: b.label,
         })),
       );
     }

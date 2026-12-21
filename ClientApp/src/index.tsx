@@ -57,7 +57,7 @@ declare global {
       win?: boolean;
       matchId?: number;
       // times are in seconds from the start of the video
-      bookmarks?: { type: BookmarkType; time: number; source?: string; eventId?: string }[];
+      bookmarks?: { type: BookmarkType; time: number; source?: string; eventId?: string; label?: string }[];
       // only on clips made by the automatic highlights
       autoClip?: AutoClipInfo;
       // only on clips cut by a shortcut, and on the full replay kept when that cut failed
@@ -192,6 +192,7 @@ declare global {
     time: number;
     source?: string;
     eventId?: string;
+    label?: string;
   }
   enum BookmarkType { // this exact same enum is to stop typescript IntelliSense from complaining
     Manual,

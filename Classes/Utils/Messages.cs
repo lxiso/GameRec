@@ -586,6 +586,13 @@ namespace RePlays.Utils {
                         }
                     }
                     break;
+                case "EditDraftGet":
+                case "EditDraftSave": {
+                        // the media is an id and the cuts are seconds; the draft is read and written in the recording's .metadata
+                        var drafts = GetEditDraftMessages();
+                        await Task.Run(() => drafts.Handle(webMessage.message, webMessage.data));
+                    }
+                    break;
                 case "UploadVideo": {
                         UploadVideo data = JsonSerializer.Deserialize<UploadVideo>(webMessage.data);
                         if (!TryResolveMedia(data.file, "UploadVideo", out var media)) break;

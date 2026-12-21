@@ -127,6 +127,23 @@ namespace RePlays.Utils {
         // only on screenshots
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public ScreenshotInfo screenshot { get; set; }
+        // the cuts the user is preparing in the player, kept by the host (see EditDraftService); older files do not have it
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public EditDraftInfo editDraft { get; set; }
+    }
+
+    // the saved cuts of one video: seconds from its start, as the host holds them. The revision goes up with every write, so
+    // that a writer that read an older draft is told so instead of overwriting a newer one
+    public class EditDraftInfo {
+        public int version { get; set; } = 1;
+        public long revision { get; set; }
+        public DateTime updatedAt { get; set; }
+        public List<EditDraftSegment> segments { get; set; } = new();
+    }
+
+    public class EditDraftSegment {
+        public double start { get; set; }
+        public double end { get; set; }
     }
 
     public class ClipInfo {
@@ -181,5 +198,8 @@ namespace RePlays.Services {
         // the game's own identity of the event, used to avoid marking it twice
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string eventId { get; set; }
+        // what the user called the marker in the player; absent in files written before markers had names
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string label { get; set; }
     }
 }

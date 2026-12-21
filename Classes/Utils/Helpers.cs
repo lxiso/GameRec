@@ -793,6 +793,25 @@ namespace RePlays.Utils {
             }
         }
 
+        static EditDraftMessages editDraftMessages;
+
+        // what EditDraftGet and EditDraftSave run: the media is found by its id like the exports do (the index is loaded first),
+        // and the draft lives in the .metadata of the recording
+        public static EditDraftMessages GetEditDraftMessages() {
+            lock (listingLock) {
+                if (editDraftMessages != null) return editDraftMessages;
+                var facade = GetLibraryFacade();
+                facade.EnsureStoreLoaded();
+                var service = new EditDraftService(
+                    new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
+                    Metadata,
+                    log: line => Logger.WriteLine(line));
+                return editDraftMessages = new EditDraftMessages(service,
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    line => Logger.WriteLine(line));
+            }
+        }
+
         static ExportJobServices BuildClipExportServices() {
             var tools = new FfmpegTools(Path.Join(GetFFmpegFolder(), "ffmpeg"), Path.Join(GetFFmpegFolder(), "ffprobe"));
             return new ExportJobServices {

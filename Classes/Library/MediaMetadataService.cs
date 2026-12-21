@@ -34,6 +34,8 @@ namespace RePlays.Library {
         }
     }
 
+    public enum MetadataUpdate { Unchanged, Written, WriteFailed }
+
     // the .metadata next to each video, read, made (probing the video when there is none) and updated, one at a time.
     // The rules are the ones the application has always had; the probe, the folder it all happens in, the question of
     // which video is still being recorded and the log are given to it so that it can be tested on a temporary folder
@@ -150,6 +152,16 @@ namespace RePlays.Library {
                 var metadata = GetOrCreateScreenshot(imagePath);
                 metadata.screenshot = info;
                 Write(metadata.filePath, metadata);
+            }
+        }
+
+        // the read, the decision and the write of one update, with nobody else's write in between. update says whether it
+        // changed anything: when it did not, nothing is written (a sidecar a video did not have yet is still made, as in any read)
+        public MetadataUpdate TryUpdate(string videoPath, Func<VideoMetadata, bool> update) {
+            lock (gate) {
+                var metadata = GetOrCreate(videoPath);
+                if (!update(metadata)) return MetadataUpdate.Unchanged;
+                return Write(metadata.filePath, metadata) ? MetadataUpdate.Written : MetadataUpdate.WriteFailed;
             }
         }
 
