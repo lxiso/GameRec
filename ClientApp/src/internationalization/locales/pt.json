@@ -760,6 +760,18 @@
     "markerDelete": "Excluir marcador",
     "markerCutAround": "Cortar em torno do marcador",
     "markerInvalid": "Informe um tempo dentro do vídeo e um rótulo de até 80 caracteres.",
-    "markerCutNoRoom": "Não há espaço livre em torno deste marcador para um corte."
+    "markerCutNoRoom": "Não há espaço livre em torno deste marcador para um corte.",
+    "audioPreviewPlay": "Ouvir",
+    "audioPreviewStop": "Parar de ouvir",
+    "audioPreviewTrack": "Ouvir {{name}} enquanto o vídeo toca",
+    "audioPreviewOff": "Som original do vídeo",
+    "audioPreviewPreparing": "Preparando a prévia da faixa...",
+    "audioPreviewPlaying": "Tocando {{name}} no lugar do som do vídeo. Salvar e extrair não dependem desta escolha.",
+    "audioPreviewRetry": "Tentar a prévia de novo",
+    "audioPreviewError_unreadable_source": "Não foi possível ler esta faixa para a prévia. O som original voltou.",
+    "audioPreviewError_process_timed_out": "A prévia demorou demais para ficar pronta. O som original voltou.",
+    "audioPreviewError_no_answer": "A prévia não respondeu. O som original voltou.",
+    "audioPreviewError_playback_error": "Não foi possível tocar a prévia. O som original voltou.",
+    "audioPreviewError_other": "A prévia da faixa falhou. O som original voltou."
   }
 }

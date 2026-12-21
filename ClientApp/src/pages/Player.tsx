@@ -9,6 +9,7 @@ import { AudioFormat, DEFAULT_AUDIO_FORMAT, ExportSegment, isActive, useExport }
 import ExportStatus from '../components/ExportStatus';
 import AudioTrackList from '../components/AudioTrackList';
 import { useAudioSelection, useMediaStreams } from '../helpers/libraryStreams';
+import { previewBase, useAudioPreview } from '../helpers/libraryPreview';
 import DraftStatus from '../components/DraftStatus';
 import CutToolbar from '../components/CutToolbar';
 import MarkerToolbar from '../components/MarkerToolbar';
@@ -141,6 +142,12 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const streams = useMediaStreams(current?.id);
   const audio = useAudioSelection(streams.streams, streams.status);
   const [audioFormat, setAudioFormat] = useState<AudioFormat>(DEFAULT_AUDIO_FORMAT);
+  // the track listened to in place of the video's sound: it belongs to one media and to a track that media has
+  const [previewPick, setPreviewPick] = useState<{ mediaId: string | undefined; track: number | null }>({ mediaId: undefined, track: null });
+  const previewTrack =
+    current?.id && previewPick.mediaId === current.id && streams.status === 'ready' && streams.streams.some((s) => s.index === previewPick.track) ? previewPick.track : null;
+  const previewAddress = previewBase(current?.mediaUrl, current?.folder);
+  const preview = useAudioPreview(videoElement, current?.id, previewAddress, previewTrack);
   // the cuts of this video: the host holds them by its id (a reference keeps them in this browser); a video with no id is kept
   // the old way, by its name
   const draft = useEditDraft(current?.id, external);
@@ -1091,6 +1098,11 @@ export const Player: React.FC<Props> = ({ videos }) => {
           onFormat={setAudioFormat}
           onExtract={handleExtractTrack}
           cutCount={cuts.length}
+          preview={
+            current?.id && previewAddress
+              ? { track: previewTrack, status: preview.status, code: preview.code, onSelect: (track) => setPreviewPick({ mediaId: current.id, track }), onRetry: preview.retry }
+              : undefined
+          }
         />
         <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
         <div className='flex justify-end'>

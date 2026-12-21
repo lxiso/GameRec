@@ -780,6 +780,18 @@
     "markerDelete": "Delete marker",
     "markerCutAround": "Cut around marker",
     "markerInvalid": "Enter a time in the video and a label of at most 80 characters.",
-    "markerCutNoRoom": "There is no free space around this marker for a cut."
+    "markerCutNoRoom": "There is no free space around this marker for a cut.",
+    "audioPreviewPlay": "Listen",
+    "audioPreviewStop": "Stop listening",
+    "audioPreviewTrack": "Listen to {{name}} while the video plays",
+    "audioPreviewOff": "Original video sound",
+    "audioPreviewPreparing": "Preparing the track preview...",
+    "audioPreviewPlaying": "Playing {{name}} instead of the video sound. Saving and extracting do not depend on this choice.",
+    "audioPreviewRetry": "Try the preview again",
+    "audioPreviewError_unreadable_source": "This track could not be read for the preview. The original sound is back.",
+    "audioPreviewError_process_timed_out": "The preview took too long to prepare. The original sound is back.",
+    "audioPreviewError_no_answer": "The preview did not answer. The original sound is back.",
+    "audioPreviewError_playback_error": "The preview could not be played. The original sound is back.",
+    "audioPreviewError_other": "The track preview failed. The original sound is back."
   }
 }

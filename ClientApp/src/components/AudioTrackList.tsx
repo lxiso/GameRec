@@ -1,7 +1,17 @@
 import { useTranslation } from 'react-i18next';
 import { AudioStream, StreamsStatus, streamsErrorKey } from '../helpers/libraryStreams';
 import { AUDIO_FORMATS, AudioFormat } from '../helpers/libraryExport';
+import { PreviewStatus, previewErrorKey } from '../helpers/libraryPreview';
 import { secondsToHHMMSS } from '../helpers/utils';
+
+// the track the user listens to in the player instead of the video's own sound (apart from the tracks a save keeps)
+export interface PreviewControl {
+  track: number | null;
+  status: PreviewStatus;
+  code: string | null;
+  onSelect: (index: number | null) => void;
+  onRetry: () => void;
+}
 
 interface Props {
   status: StreamsStatus;
@@ -21,11 +31,12 @@ interface Props {
   onExtract: (index: number) => void;
   // how many cuts the extraction follows (none: the whole video)
   cutCount: number;
+  preview?: PreviewControl;
 }
 
 // The audio streams of the video and which of them a video export keeps (all by default, none is a video without audio), and the
 // button that takes one of them out as an audio file. What is said of a failure is by its code. Nothing is shown for a video the page cannot name to the host.
-export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selected, muted, disabled, onToggle, onAll, onNone, onRetry, format, onFormat, onExtract, cutCount }) => {
+export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selected, muted, disabled, onToggle, onAll, onNone, onRetry, format, onFormat, onExtract, cutCount, preview }) => {
   const { t } = useTranslation();
   if (status === 'idle') return null;
   const button = 'ml-2 rounded px-2 py-1 hover:bg-gray-200 disabled:opacity-50';
@@ -88,6 +99,18 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
                 <span>{name}</span>
                 {details && <span className='text-gray-500'>{details}</span>}
               </label>
+              {preview && (
+                <button
+                  type='button'
+                  data-testid={`audio-preview-${s.index}`}
+                  className={button}
+                  aria-pressed={preview.track === s.index}
+                  aria-label={t('audioPreviewTrack', { name })}
+                  onClick={() => preview.onSelect(preview.track === s.index ? null : s.index)}
+                >
+                  {preview.track === s.index ? t('audioPreviewStop') : t('audioPreviewPlay')}
+                </button>
+              )}
               <button
                 type='button'
                 data-testid={`audio-extract-${s.index}`}
@@ -102,6 +125,25 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
           );
         })}
       </ul>
+      {preview && preview.track != null && (
+        <div data-testid='audio-preview-status' role={preview.status === 'failed' ? 'alert' : 'status'} className={preview.status === 'failed' ? 'mt-1 text-red-600' : 'mt-1 text-gray-500'}>
+          <span>
+            {preview.status === 'failed'
+              ? t(previewErrorKey(preview.code))
+              : preview.status === 'ready'
+                ? t('audioPreviewPlaying', { name: streams.find((s) => s.index === preview.track)?.title ?? t('audioTrackN', { n: preview.track + 1 }) })
+                : t('audioPreviewPreparing')}
+          </span>
+          {preview.status === 'failed' && (
+            <button type='button' data-testid='audio-preview-retry' className={button} onClick={preview.onRetry}>
+              {t('audioPreviewRetry')}
+            </button>
+          )}
+          <button type='button' data-testid='audio-preview-off' className={button} onClick={() => preview.onSelect(null)}>
+            {t('audioPreviewOff')}
+          </button>
+        </div>
+      )}
       <p data-testid='audio-tracks-note' className={muted ? 'mt-1 text-red-600' : 'mt-1 text-gray-500'}>
         {muted ? t('audioTracksMutedNote') : t('audioTracksExportNote', { count: selected.length, total: streams.length })}
       </p>
