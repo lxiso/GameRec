@@ -81,7 +81,7 @@ namespace RePlays.Library {
             var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
             if (string.Equals(main.Path, current, cmp)) return false;
 
-            string id = "old_" + Guid.NewGuid().ToString("N").Substring(0, 8);
+            string id = FormerMainPrefix + Guid.NewGuid().ToString("N").Substring(0, 8);
             log?.Invoke($"The recordings folder changed, what was in the old one is kept as the read-only root {id}");
             var ops = new List<JournalOp> {
                 JournalOp.ForRoot(new LibraryRoot { Id = id, Kind = RootKind.External, State = RootState.Online, Path = main.Path, LastScanUtc = main.LastScanUtc }),
@@ -96,6 +96,49 @@ namespace RePlays.Library {
             main.Path = current;
             main.LastScanUtc = null;
             ops.Add(JournalOp.ForRoot(main));
+            store.ApplyBatch(ops);
+            return true;
+        }
+
+        const string FormerMainPrefix = "old_";
+
+        // the recordings folder is one that was left before (the user went back to it, or the drive is there again): what was
+        // kept of it as a read-only root is the library's again. While that root stood, everything in the folder was refused
+        // as read-only, the cleanup and the user's own deletions included. An item the library already has again is only
+        // dropped from the old root; the others come back with their id, favourite, tags and albums
+        public static bool ReclaimFormerMain(JsonJournalStore store, string currentPath, IFileOps fs = null, Action<string> log = null) {
+            string current = Normalize(currentPath);
+            var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            var former = store.Roots.Where(r => r.Kind == RootKind.External && r.Id.StartsWith(FormerMainPrefix, StringComparison.Ordinal) && !r.Configured
+                && !string.IsNullOrEmpty(r.Path) && string.Equals(Normalize(r.Path), current, cmp)).OrderByDescending(r => r.LastScanUtc).ToList();
+            if (former.Count == 0) return false;
+
+            fs ??= DiskFileOps.Instance;
+            var items = store.Items;
+            var taken = new HashSet<string>(items.Where(i => i.RootId == MainRootId).Select(i => i.Rel), OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal);
+            var ops = new List<JournalOp>();
+            foreach (var root in former) {
+                foreach (var item in items.Where(i => i.RootId == root.Id)) {
+                    if (!taken.Add(item.Rel)) {
+                        ops.Add(JournalOp.Remove(item.Id));
+                        continue;
+                    }
+                    string file = Path.Combine(current, item.Rel.Replace('/', Path.DirectorySeparatorChar));
+                    var peek = PeekSidecar(fs, Path.Combine(Path.GetDirectoryName(file), ".thumbs", Path.GetFileNameWithoutExtension(file) + ".metadata"), null, out _);
+                    var back = item.Clone();
+                    back.RootId = MainRootId;
+                    // what the library had brought in is told by its name, and stays so
+                    if (MediaKinds.TryClassify(Path.GetFileName(file), peek?.HasAutoClip ?? false, peek?.HasClip ?? false, RootKind.Library, MediaOrigin.Recorded, out var kind)) back.Kind = kind;
+                    back.Origin = back.Kind == MediaKind.Import ? MediaOrigin.Imported : MediaOrigin.Recorded;
+                    ops.Add(JournalOp.Upsert(back));
+                }
+                // a root is never removed from the index: without a path it holds nothing
+                var empty = root.Clone();
+                empty.Path = null;
+                empty.State = RootState.Offline;
+                ops.Add(JournalOp.ForRoot(empty));
+            }
+            log?.Invoke($"The recordings folder is one that was used before: {former.Count} read-only record(s) of it are the library's again");
             store.ApplyBatch(ops);
             return true;
         }

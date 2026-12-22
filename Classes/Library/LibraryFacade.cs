@@ -201,6 +201,7 @@ namespace RePlays.Library {
                 var now = utcNow();
                 // the recordings folder was changed by the user: what was in the old one is kept, as an external root
                 LibraryIndexer.DemoteMainRootIfMoved(store, root, now, services.Log);
+                LibraryIndexer.ReclaimFormerMain(store, root, null, services.Log);
                 var result = LibraryIndexer.V0ToV1(store, root, now, services.Zone, null, services.Log);
                 if (result.AlreadyDone) result = LibraryIndexer.Reconcile(store, LibraryIndexer.MainRootId, RootKind.Library, root, now, services.Zone, null, services.Log);
                 if (store.Report.NeedsRebuild && !result.RootOffline) {
