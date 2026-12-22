@@ -76,6 +76,8 @@ namespace RePlays.Services {
                     windowCapture = ProfileService.HasExperimental("windowCapture"),
                     // the choice of backend is closed until both have an approved measurement (ReplayBackendGate)
                     backendSelection = ReplayBackendGate.SelectionEnabled,
+                    // a track for each application the user picks: never on Linux, whose libobs sources have no such capture
+                    appAudio = AudioApplicationService.Enabled,
                     hdr = CapabilityGate.HdrPipelineImplemented,
                 },
             };

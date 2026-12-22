@@ -213,6 +213,11 @@ declare global {
     gpuManufacturer?: 'NVIDIA' | 'AMD' | 'Intel';
   }
 
+  interface AudioApplication {
+    name: string;
+    windowClassNameId: string;
+    applicationVolume: number;
+  }
   interface AudioDevice {
     deviceId: string;
     deviceLabel: string;
@@ -243,6 +248,7 @@ declare global {
     inputDevicesCache: AudioDevice[];
     outputDevices: AudioDevice[];
     outputDevicesCache: AudioDevice[];
+    audioApplications?: AudioApplication[];
     hasNvidiaAudioSDK: boolean;
     fileFormatsCache: FileFormat[];
     fileFormat: FileFormat;

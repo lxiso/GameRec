@@ -350,7 +350,10 @@ namespace RePlays.Recorders {
             audioEncoders.TryAdd("combined", obs_audio_encoder_create(audioEncoderId, "combined", IntPtr.Zero, 0, IntPtr.Zero));
             obs_encoder_set_audio(audioEncoders["combined"], obs_get_audio());
             trackMap = null;
-            if (ProfileService.HasExperimental("audioTrackPlan")) SetupPlannedAudio(session.GameTitle, recordWindow, session.IsIdle);
+            if (ProfileService.HasExperimental("audioTrackPlan")) {
+                string gameWindow = windowHandle == IntPtr.Zero ? "" : ObsWindow.Encode(WindowService.GetWindowTitle(windowHandle), WindowService.GetClassName(windowHandle), Path.GetFileName(session.Exe));
+                SetupPlannedAudio(session.GameTitle, gameWindow, session.IsIdle);
+            }
             else
 #if WINDOWS
             if (captureSettings.captureGameAudio && !session.IsIdle) CreateAudioApplicationSource(new AudioApplication(session.GameTitle, recordWindow));
@@ -644,6 +647,7 @@ namespace RePlays.Recorders {
 #if WINDOWS
             IntPtr settings = obs_data_create();
             obs_data_set_string(settings, "window", track.Target);
+            obs_data_set_int(settings, "priority", ObsWindow.PriorityExe);
             return obs_audio_source_create(audioProcessSourceId, track.Label, settings: settings, mono: false);
 #else
             return IntPtr.Zero;

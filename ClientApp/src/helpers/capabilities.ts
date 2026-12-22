@@ -48,6 +48,8 @@ export interface Capabilities {
     idleDesktop: boolean;
     windowCapture: boolean;
     backendSelection: boolean;
+    // a track for each application (Windows, experimental)
+    appAudio?: boolean;
     hdr: boolean;
   };
 }

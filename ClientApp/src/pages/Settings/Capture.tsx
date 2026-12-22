@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import DropDownMenu from '../../components/DropDownMenu';
 import AudioDevice from '../../components/AudioDevice';
+import AudioApplications from '../../components/AudioApplications';
 import HelpSymbol from '../../components/HelpSymbol';
 import { optionLabel, useCapabilities, visibleOptions } from '../../helpers/capabilities';
 
@@ -774,6 +775,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
             groups={[t('settingsCaptureItem25'), t('settingsCaptureItem26')]}
           />
         </div>
+        {capabilities?.features.appAudio && <AudioApplications settings={settings} updateSettings={updateSettings} />}
         </>
       )}
       <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem27')}</h1>

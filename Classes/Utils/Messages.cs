@@ -361,6 +361,10 @@ namespace RePlays.Utils {
                         await Task.Run(() => GetWatchService().Coordinator.Rescan(webMessage.data));
                     }
                     break;
+                case "AudioApplications":
+                    // the applications with a window open now, for the settings page to pick from
+                    SendMessage(await Task.Run(() => AudioApplicationService.Reply(webMessage.data)));
+                    break;
                 case "GetCapabilities": {
                         // what this machine and this scope (global or a game) can offer, for the settings page
                         string scope = null;
