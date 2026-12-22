@@ -309,11 +309,126 @@ describe('the audio track preview in the Player', () => {
     // still plays the window in hand, with no gap, until the next one is there
     expect(audio().src).toBe(`${BASE}/.pv/${ID1}.m4a`);
     clock.currentTime = 152;
+    audioClock[0].currentTime = 152 - 98;
+    const pauses = audioClock[0].pauses;
     reply(next, {}, ID2);
-    expect(audio().src).toBe(`${BASE}/.pv/${ID2}.m4a`);
+    // the next one loads in an element of its own; the one in hand goes on playing until that one can play
+    expect(audios).toHaveLength(2);
+    expect(audios[1].src).toBe(`${BASE}/.pv/${ID2}.m4a`);
     loadAudio();
-    expect(audioClock[0].currentTime).toBe(152 - 148);
+    expect(audioClock[1].currentTime).toBe(152 - 148);
+    expect(audioClock[1].played).toBe(0);
+    expect(audioClock[0].pauses).toBe(pauses);
+    expect(audios[0].src).toBe(`${BASE}/.pv/${ID1}.m4a`);
+    fireEvent(audios[1], new Event('canplay'));
+    expect(audioClock[1].played).toBe(1);
+    expect(audios[0].getAttribute('src')).toBeNull();
+    expect(status()).toContain('audioPreviewPlaying');
+    for (let i = 0; i < 20; i++) fireEvent.timeUpdate(videoEl);
     expect(prepares()).toHaveLength(2);
+  });
+
+  it('keeps the next window for later when the video goes back before it, and asks for no other', () => {
+    open();
+    clock.currentTime = 100;
+    ready();
+    clock.currentTime = 150;
+    fireEvent.timeUpdate(videoEl);
+    const next = lastPrepare();
+    seekVideo(110);
+    reply(next, {}, ID2);
+    loadAudio();
+    fireEvent(audios[1], new Event('canplay'));
+    expect(audioClock[1].played).toBe(0);
+    expect(audios[0].src).toBe(`${BASE}/.pv/${ID1}.m4a`);
+    clock.currentTime = 149;
+    audioClock[0].currentTime = 149 - 98;
+    fireEvent.timeUpdate(videoEl);
+    expect(audioClock[1].played).toBe(1);
+    expect(audioClock[1].currentTime).toBe(1);
+    expect(prepares()).toHaveLength(2);
+  });
+
+  it('a next window that does not go on from the one in hand is not asked for without end', () => {
+    open();
+    clock.currentTime = 100;
+    ready();
+    clock.currentTime = 150;
+    for (let i = 0; i < 40; i++) {
+      fireEvent.timeUpdate(videoEl);
+      if (prepares().length > 1) reply(lastPrepare(), { startSec: 200 }, ID2);
+      act(() => {
+        vi.advanceTimersByTime(100);
+      });
+    }
+    expect(prepares().length).toBeLessThanOrEqual(5);
+    expect(screen.getByTestId('audio-preview-status').getAttribute('role')).toBe('alert');
+  });
+
+  it('a track that ends before the video is silent from there on: no request, no failure, no start over', () => {
+    open();
+    clock.currentTime = 100;
+    fireEvent.click(previewButton(0));
+    // the track ends at 98 + 20
+    reply(lastPrepare(), { durationSec: 20 });
+    loadAudio();
+    clock.currentTime = 117.9;
+    audioClock[0].currentTime = 19.9;
+    fireEvent.timeUpdate(videoEl);
+    const played = audioClock[0].played;
+    // the element ends a little before the video gets there: play() now would start it over from 0
+    audioClock[0].ended = true;
+    fireEvent(audio(), new Event('ended'));
+    fireEvent.timeUpdate(videoEl);
+    expect(audioClock[0].played).toBe(played);
+    for (const at of [118, 130, 170]) {
+      clock.currentTime = at;
+      fireEvent.timeUpdate(videoEl);
+    }
+    seekVideo(250);
+    expect(prepares()).toHaveLength(1);
+    expect(audioClock[0].played).toBe(played);
+    expect(status()).toContain('audioPreviewPlaying');
+    expect(videoEl.muted).toBe(true);
+    // and it is heard again when the video goes back
+    audioClock[0].ended = false;
+    seekVideo(105);
+    expect(audioClock[0].currentTime).toBe(105 - 98);
+    expect(audioClock[0].played).toBe(played + 1);
+    expect(prepares()).toHaveLength(1);
+  });
+
+  it('asks for nothing in the last moments of the video', () => {
+    open();
+    clock.currentTime = 250;
+    ready();
+    clock.duration = 308;
+    for (const at of [300, 307.8, 307.99, 308]) {
+      clock.currentTime = at;
+      fireEvent.timeUpdate(videoEl);
+    }
+    expect(prepares()).toHaveLength(1);
+    expect(status()).toContain('audioPreviewPlaying');
+  });
+
+  it('an old play() refused late does not leave the audio playing under a paused video', async () => {
+    open();
+    clock.currentTime = 100;
+    const refuse: ((e: Error) => void)[] = [];
+    fireEvent.click(previewButton(0));
+    audio().play = vi.fn(() => new Promise<void>((_, reject) => refuse.push(reject)));
+    reply(lastPrepare());
+    loadAudio();
+    fireEvent.pause(videoEl);
+    fireEvent.play(videoEl);
+    expect(refuse).toHaveLength(2);
+    await act(async () => {
+      refuse[0](Object.assign(new Error('x'), { name: 'AbortError' }));
+      await Promise.resolve();
+    });
+    const pauses = audioClock[0].pauses;
+    fireEvent.pause(videoEl);
+    expect(audioClock[0].pauses).toBe(pauses + 1);
   });
 
   it('does not ask for a next window past the end of the media, nor while the video is paused', () => {

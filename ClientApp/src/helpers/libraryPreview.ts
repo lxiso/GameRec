@@ -82,17 +82,27 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
       setState(OFF);
       return;
     }
-    const audio = new Audio();
-    audio.preload = 'auto';
     const originalMuted = v.muted;
     v.muted = true;
 
-    let win: Win | null = null;
-    let loaded = false;
-    let audioPlaying = false;
+    // a window and the element that plays it. The one after it is loaded in an element of its own while this one still plays, so
+    // that going from one to the next does not wait for a load
+    interface Slot {
+      audio: HTMLAudioElement;
+      win: Win | null;
+      loaded: boolean;
+      canPlay: boolean;
+      playing: boolean;
+      // which play() is the last one: what an older one says when it is refused is not of now
+      plays: number;
+      release: () => void;
+    }
+    let slot = makeSlot();
+    let spare: Slot | null = null;
     let pending: { requestId: string; startSec: number; timer: ReturnType<typeof setTimeout> } | null = null;
     let lastRequestAt = 0;
-    let askedNext = false;
+    // where the track ends, once a window shorter than asked has told it (a track may be shorter than the video)
+    let trackEnd = Infinity;
     let stale = 0;
     let needSeek = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -101,12 +111,87 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
     const publish = (status: PreviewStatus, code: string | null = null) => {
       if (!dead || status === 'failed') setState((prev) => (prev.status === status && prev.code === code ? prev : { status, code }));
     };
-    const covers = (t: number) => !!win && t >= win.start - 0.05 && t < win.start + win.dur - END_MARGIN_SEC;
+    const endOf = (w: Win) => w.start + w.dur;
+    const limit = () => Math.min(trackEnd, isFinite(v!.duration) ? v!.duration : Infinity);
+    // nothing of the track worth asking for comes after this window
+    const isLast = (w: Win) => endOf(w) >= limit() - 1;
+    const covers = (w: Win | null, t: number) => !!w && t >= w.start - 0.05 && t < endOf(w) - (isLast(w) ? 0 : END_MARGIN_SEC);
+    // the track is over here and the video goes on: silence, which is what the track has
+    const isOver = (t: number) => t >= trackEnd || (!!slot.win && isLast(slot.win) && t >= endOf(slot.win));
+
+    function makeSlot(): Slot {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      const onLoaded = () => {
+        if (dead || !made.win) return;
+        made.loaded = true;
+        if (made === spare && covers(made.win, v!.currentTime)) audio.currentTime = v!.currentTime - made.win.start;
+        evaluate(made === slot);
+      };
+      const onCanPlay = () => {
+        if (dead || !made.win) return;
+        made.canPlay = true;
+        if (made === spare) evaluate();
+      };
+      const onEnded = () => {
+        made.playing = false;
+        if (made === slot) evaluate();
+      };
+      const onError = () => fail('playback_error');
+      const events: [string, () => void][] = [
+        ['loadedmetadata', onLoaded],
+        ['canplay', onCanPlay],
+        ['ended', onEnded],
+        ['error', onError],
+      ];
+      events.forEach(([name, fn]) => audio.addEventListener(name, fn));
+      const made: Slot = {
+        audio,
+        win: null,
+        loaded: false,
+        canPlay: false,
+        playing: false,
+        plays: 0,
+        release: () => {
+          events.forEach(([name, fn]) => audio.removeEventListener(name, fn));
+          made.plays += 1;
+          made.playing = false;
+          audio.pause();
+          audio.removeAttribute('src');
+          try {
+            audio.load();
+          } catch {
+            // nothing to release
+          }
+        },
+      };
+      return made;
+    }
+
+    function load(into: Slot, w: Win) {
+      into.win = w;
+      into.loaded = false;
+      into.canPlay = false;
+      into.audio.src = w.url;
+    }
+
+    function dropSpare() {
+      spare?.release();
+      spare = null;
+    }
+
+    function promote() {
+      const old = slot;
+      slot = spare!;
+      spare = null;
+      old.release();
+    }
 
     function stopAudio() {
-      if (!audioPlaying) return;
-      audioPlaying = false;
-      audio.pause();
+      if (!slot.playing) return;
+      slot.playing = false;
+      slot.plays += 1;
+      slot.audio.pause();
     }
 
     function cancelPending() {
@@ -136,6 +221,7 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
       timer = null;
       cancelPending();
       stopAudio();
+      dropSpare();
       v!.muted = originalMuted;
       publish('failed', code);
     }
@@ -151,17 +237,23 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
 
     // the audio follows the video: its rate, its volume, its place and whether it plays
     function sync(force: boolean) {
-      if (dead || !win || !loaded) return;
-      const target = v!.currentTime - win.start;
+      if (dead || !slot.win || !slot.loaded) return;
+      const { audio } = slot;
+      const target = v!.currentTime - slot.win.start;
       audio.playbackRate = v!.playbackRate;
       audio.volume = Math.min(1, Math.max(0, v!.volume));
       audio.muted = originalMuted;
+      // play() on an element that has ended starts it over from 0: it is left alone until the video goes back
+      if (audio.ended && target > audio.currentTime - DRIFT_SEC) return;
       if (force || Math.abs(audio.currentTime - target) > DRIFT_SEC) audio.currentTime = target;
       const shouldPlay = !v!.paused && !v!.ended && !v!.seeking;
-      if (shouldPlay && !audioPlaying) {
-        audioPlaying = true;
+      if (shouldPlay && !slot.playing) {
+        const mine = slot;
+        mine.playing = true;
+        const play = ++mine.plays;
         Promise.resolve(audio.play()).catch((e) => {
-          audioPlaying = false;
+          if (play !== mine.plays) return;
+          mine.playing = false;
           if (e?.name !== 'AbortError') fail('playback_error');
         });
       } else if (!shouldPlay) {
@@ -174,18 +266,26 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
     function evaluate(force = false) {
       if (dead) return;
       const t = v!.currentTime;
-      if (win && covers(t)) {
-        publish(loaded ? 'ready' : 'preparing');
+      if (spare && covers(spare.win, t) && (spare.canPlay || !covers(slot.win, t))) {
+        promote();
+      }
+      if (slot.win && covers(slot.win, t)) {
+        publish(slot.loaded ? 'ready' : 'preparing');
         sync(force);
-        const end = win.start + win.dur;
-        const more = end < (isFinite(v!.duration) ? v!.duration : Infinity) - 1;
-        if (!v!.paused && !pending && !askedNext && end - t <= PREVIEW_APPROACH_SEC && more) {
-          askedNext = true;
-          request(t);
-        }
+        if (dead) return;
+        const end = endOf(slot.win);
+        const have = !!spare?.win && spare.win.start <= end - END_MARGIN_SEC && endOf(spare.win) > end;
+        const near = end - t <= PREVIEW_APPROACH_SEC && !isLast(slot.win);
+        // after an answer that was of no use the next request waits, so that a wrong host is not asked at every timeupdate
+        const rested = stale === 0 || Date.now() - lastRequestAt >= PREVIEW_MIN_GAP_MS;
+        if (!v!.paused && near && !have && !pending && rested) request(t);
         return;
       }
       stopAudio();
+      if (isOver(t)) {
+        publish('ready');
+        return;
+      }
       publish('preparing');
       if (pending && t >= pending.startSec && t < pending.startSec + PREVIEW_WINDOW_SEC - PREVIEW_APPROACH_SEC) return;
       const wait = lastRequestAt + PREVIEW_MIN_GAP_MS - Date.now();
@@ -210,32 +310,36 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
       if (!next) return fail('invalid_response');
       clearTimeout(pending.timer);
       pending = null;
+      // the host cuts a window short only where the track (or the media) ends
+      if (next.dur < PREVIEW_WINDOW_SEC - 1) trackEnd = endOf(next);
       const t = v!.currentTime;
-      if (!(t >= next.start - 0.05 && t < next.start + next.dur - END_MARGIN_SEC)) {
+      if (covers(slot.win, t)) {
+        // the one in hand still plays: this one waits its turn, unless it does not go on from there
+        const end = endOf(slot.win!);
+        if (next.start <= end - END_MARGIN_SEC && endOf(next) > end) {
+          stale = 0;
+          dropSpare();
+          spare = makeSlot();
+          load(spare, next);
+        } else {
+          stale += 1;
+          if (stale > MAX_STALE_REPLIES) return fail('window_missed');
+        }
+        return evaluate();
+      }
+      if (!covers(next, t)) {
         // the video went on past it, or back before it
-        stale += 1;
+        if (!isOver(t)) stale += 1;
         if (stale > MAX_STALE_REPLIES) return fail('window_missed');
         return evaluate();
       }
       stale = 0;
       stopAudio();
-      win = next;
-      loaded = false;
-      askedNext = false;
-      audio.src = next.url;
+      dropSpare();
+      load(slot, next);
       evaluate(true);
     };
 
-    const onLoaded = () => {
-      if (dead || !win) return;
-      loaded = true;
-      evaluate(true);
-    };
-    const onAudioEnded = () => {
-      audioPlaying = false;
-      evaluate();
-    };
-    const onAudioError = () => fail('playback_error');
     const onSeeking = () => {
       stopAudio();
       schedule(PREVIEW_SEEK_DEBOUNCE_MS, true);
@@ -257,9 +361,6 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
       ['ended', onHold],
     ];
     videoEvents.forEach(([name, fn]) => v.addEventListener(name, fn));
-    audio.addEventListener('loadedmetadata', onLoaded);
-    audio.addEventListener('ended', onAudioEnded);
-    audio.addEventListener('error', onAudioError);
     addEventListener('message', handler);
 
     setState({ status: 'preparing', code: null });
@@ -272,16 +373,8 @@ export function useAudioPreview(video: RefObject<HTMLVideoElement>, mediaId: str
       if (!wasDead) cancelPending();
       removeEventListener('message', handler);
       videoEvents.forEach(([name, fn]) => v.removeEventListener(name, fn));
-      audio.removeEventListener('loadedmetadata', onLoaded);
-      audio.removeEventListener('ended', onAudioEnded);
-      audio.removeEventListener('error', onAudioError);
-      audio.pause();
-      audio.removeAttribute('src');
-      try {
-        audio.load();
-      } catch {
-        // nothing to release
-      }
+      dropSpare();
+      slot.release();
       if (!wasDead) v.muted = originalMuted;
     };
   }, [video, mediaId, base, track, attempt]);
