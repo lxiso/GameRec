@@ -682,7 +682,7 @@ namespace RePlays.Utils {
         // a path from the interface, as a path inside the recording folder, or not at all. The interface is not trusted
         // to say which file: a refused path is logged and the operation does not happen
         static bool TryResolveMedia(string fromInterface, string operation, out GuardedPath media) {
-            var rejection = MediaPathGuard.TryResolve(GetPlaysFolder(), MediaPathGuard.NormalizeFromUi(fromInterface), out media, out string detail);
+            var rejection = MediaPathGuard.TryResolve(GetPlaysFolder(), GetLibraryFacade().RelOf(MediaPathGuard.NormalizeFromUi(fromInterface)), out media, out string detail);
             if (rejection == PathRejection.None) return true;
             Logger.WriteLine($"{operation}: refused a path from the interface ({rejection}: {detail}): {fromInterface}");
             return false;

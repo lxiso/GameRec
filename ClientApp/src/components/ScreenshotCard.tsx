@@ -19,6 +19,7 @@ interface Props {
   // A reference (external) can only be taken out of the library
   state?: 'offline' | 'missing' | 'unreadable';
   external?: boolean;
+  mediaUrl?: string;
   thumbUrl?: string;
   onRemoveReference?: () => void;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
@@ -26,11 +27,11 @@ interface Props {
 
 // a screenshot of the library. It is not a video: there is no player for it, the picture opens in the
 // window of the app and the thumbnail (a small jpg next to its metadata) is what the grid decodes
-export const ScreenshotCard: React.FC<Props> = ({ game, fileName, folder, thumb, date, size, width, height, checked, state, external, thumbUrl, onRemoveReference, onChange }) => {
+export const ScreenshotCard: React.FC<Props> = ({ game, fileName, folder, thumb, date, size, width, height, checked, state, external, mediaUrl, thumbUrl, onRemoveReference, onChange }) => {
   const { t } = useTranslation();
   const modalCtx = useContext(ModalContext);
   const unavailable = state !== undefined;
-  const image = `${folder}/${encodeURIComponent(game)}/${encodeURIComponent(fileName)}`;
+  const image = mediaUrl ?? `${folder}/${encodeURIComponent(game)}/${encodeURIComponent(fileName)}`;
 
   function open() {
     // the picture is not where the library looked for it

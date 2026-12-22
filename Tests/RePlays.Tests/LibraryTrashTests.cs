@@ -443,6 +443,30 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void An_exported_clip_is_found_where_it_is_though_it_carries_the_name_of_its_game() {
+            using var e = new Env();
+            var when = new DateTime(2026, 8, 8, 10, 0, 0, DateTimeKind.Local);
+            const string name = "2026_08_08_10_00_00-clp.mp4";
+            e.H.Add("Exports/" + name, 31, when, "{\"duration\":3,\"fps\":60,\"game\":\"Counter-Strike Source\",\"source\":\"edit\",\"parentFile\":\"a-ses.mp4\"}");
+            e.H.Add("Valorant/2026_08_08_11_00_00-clp.mp4", 32, when.AddHours(1), duration: 3);
+            var listed = e.H.Facade.Build("All Games", "Latest", true);
+            var clip = listed.clips.Single(c => c.fileName == name);
+            Assert.Equal("Counter-Strike Source", clip.game);
+            Assert.Equal("file://root/Exports/" + name, clip.mediaUrl);
+            Assert.Null(listed.clips.Single(c => c.fileName == "2026_08_08_11_00_00-clp.mp4").mediaUrl);
+
+            var item = e.Service.Query(new LibraryQuery(), true).Items.Single(i => i.FileName == name);
+            Assert.Equal("file://root/Exports/" + name, item.MediaUrl);
+
+            // what the interface asks for by name: the exact path first, then the one media of that game and name, never a guess
+            Assert.Equal("Exports/" + name, e.H.Facade.RelOf("/Counter-Strike Source/" + name));
+            Assert.Equal("Valorant/2026_08_08_11_00_00-clp.mp4", e.H.Facade.RelOf("Valorant/2026_08_08_11_00_00-clp.mp4"));
+            Assert.Equal("Counter-Strike Source/other.mp4", e.H.Facade.RelOf("Counter-Strike Source/other.mp4"));
+            Assert.Equal(1, e.Service.TrashByKeys(["Counter-Strike Source/" + name]).Ok);
+            Assert.False(File.Exists(e.Full("Exports/" + name)));
+        }
+
+        [Fact]
         public void A_file_made_a_moment_ago_is_found_by_delete_after_the_index_is_brought_up_to_date() {
             using var e = new Env();
             e.H.Add("Valorant/2026_08_08_10_00_00-ses.mp4", 31, new DateTime(2026, 8, 8, 10, 0, 0, DateTimeKind.Local), duration: 3);

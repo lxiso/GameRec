@@ -151,7 +151,7 @@ namespace RePlays.Library {
             var result = new MutateResult { Op = "trash" };
             var ids = new List<string>();
             foreach (string key in wanted) {
-                if (byRel.TryGetValue(key.Replace('\\', '/'), out var record)) ids.Add(record.Id);
+                if (byRel.TryGetValue((facade.RelOf(key) ?? "").Replace('\\', '/'), out var record)) ids.Add(record.Id);
                 else result.Skipped.Add(new MutateSkip { Id = key, Reason = "NotFound" });
             }
             var inner = Mutate(new MutateRequest { Op = "trash", Target = new MutateTarget { Ids = ids } });

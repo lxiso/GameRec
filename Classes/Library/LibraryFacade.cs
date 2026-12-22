@@ -250,6 +250,8 @@ namespace RePlays.Library {
                     bool pending = media.Probe == ProbeState.Pending;
                     if (thumb == null || (media.Kind != MediaKind.Screenshot && media.Probe != ProbeState.Done)) visible.Add(media.Id);
 
+                    string folderUrl = services.FolderUrl(full, isRePlaysWebView);
+                    var own = OwnAddresses(folderUrl, full, media.Game, thumb == null ? null : Path.GetFileName(thumb));
                     if (media.Kind == MediaKind.Screenshot) {
                         var shot = new Video {
                             size = media.Size,
@@ -259,7 +261,9 @@ namespace RePlays.Library {
                             game = media.Game,
                             thumbnail = thumb == null ? "" : Path.GetFileName(thumb),
                             thumbnailPending = thumb == null,
-                            folder = services.FolderUrl(full, isRePlaysWebView),
+                            folder = folderUrl,
+                            mediaUrl = own.Media,
+                            thumbUrl = own.Thumb,
                             id = media.Id,
                             favorite = media.Favorite,
                             tags = media.Tags,
@@ -284,7 +288,9 @@ namespace RePlays.Library {
                         game = media.Game,
                         thumbnail = thumb == null ? "" : Path.GetFileName(thumb),
                         thumbnailPending = thumb == null,
-                        folder = services.FolderUrl(full, isRePlaysWebView),
+                        folder = folderUrl,
+                        mediaUrl = own.Media,
+                        thumbUrl = own.Thumb,
                         id = media.Id,
                         favorite = media.Favorite,
                         tags = media.Tags,
@@ -338,6 +344,38 @@ namespace RePlays.Library {
             // a reference weighs nothing on the disk of the library: it is shown with its size but not counted in the sizes of the lists
             if (media.Kind == MediaKind.Session) videoList.sessions.Add(video);
             else videoList.clips.Add(video);
+        }
+
+        // the addresses of a file of the recordings folder that is not in the folder named after its game: an exported clip (in Exports,
+        // with the game it was cut from) or a media whose game the user changed. The interface makes the others itself, as
+        // folder/game/file, and that would be a file that does not exist here. (null, null) when the folder is the game's
+        public static (string Media, string Thumb) OwnAddresses(string folderUrl, string full, string game, string thumbName) {
+            string directory = Path.GetFileName(Path.GetDirectoryName(full));
+            if (string.IsNullOrEmpty(directory) || string.Equals(directory, game, StringComparison.Ordinal)) return (null, null);
+            string at = $"{folderUrl}/{Uri.EscapeDataString(directory)}";
+            return ($"{at}/{Uri.EscapeDataString(Path.GetFileName(full))}", string.IsNullOrEmpty(thumbName) ? null : $"{at}/.thumbs/{Uri.EscapeDataString(thumbName)}");
+        }
+
+        // the file "game/name" is, as the interface calls the media it does not name by id: the path in the recordings folder. What is
+        // at that very path comes first; else the one media with that game and that name (see OwnAddresses). More than one is
+        // none: the name is given back as it came, and nothing is guessed
+        public string RelOf(string key) {
+            if (string.IsNullOrEmpty(key)) return key;
+            string wanted = key.Replace('\\', '/').TrimStart('/');
+            int slash = wanted.IndexOf('/');
+            if (slash <= 0) return key;
+            string game = wanted.Substring(0, slash), name = wanted.Substring(slash + 1);
+            var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+            string found = null;
+            foreach (var item in store.Items) {
+                if (item.RootId != LibraryIndexer.MainRootId || string.IsNullOrEmpty(item.Rel)) continue;
+                if (string.Equals(item.Rel, wanted, comparison)) return key;
+                if (item.State != ItemState.Ok || !string.Equals(item.Game, game, StringComparison.Ordinal)) continue;
+                if (!string.Equals(item.Rel.Substring(item.Rel.LastIndexOf('/') + 1), name, comparison)) continue;
+                // the exact path may still come: two media of one name are seen to the end
+                found = found == null ? item.Rel : "";
+            }
+            return string.IsNullOrEmpty(found) ? key : found;
         }
 
         static string FullPath(string rootFull, string rel) => Path.Combine(rootFull, rel.Replace('/', Path.DirectorySeparatorChar));

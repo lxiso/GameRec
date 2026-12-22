@@ -346,6 +346,7 @@ export const VideosPage: React.FC<Props> = ({
                   checked={selected.has(selectionKey(videos[index]))}
                   state={videos[index].state}
                   external={videos[index].external}
+                  mediaUrl={videos[index].mediaUrl}
                   thumbUrl={videos[index].thumbUrl}
                   onRemoveReference={() => removeReferences(videos[index].id ? [videos[index].id!] : [])}
                   onChange={(e) => onVideoSelected(e, videos[index])}

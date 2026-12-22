@@ -511,7 +511,7 @@ namespace RePlays.Utils {
 
         public static LibraryPage QueryLibrary(LibraryQuery query, bool isRePlaysWebView) => GetLibraryService().Query(query, isRePlaysWebView);
 
-        static LibraryFacade GetLibraryFacade() {
+        internal static LibraryFacade GetLibraryFacade() {
             lock (listingLock) {
                 if (libraryFacade != null) return libraryFacade;
                 libraryFacade = new LibraryFacade(new JsonJournalStore(Path.Combine(GetCfgFolder(), "library"), DiskFileOps.Instance, null, line => Logger.WriteLine(line)), GetListingServices());

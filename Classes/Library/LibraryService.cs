@@ -94,6 +94,7 @@ namespace RePlays.Library {
                         break;
                     }
                 }
+                (item.MediaUrl, item.ThumbUrl) = LibraryFacade.OwnAddresses(item.Folder, full, item.Game, item.Thumbnail);
                 if (record.State == ItemState.Ok) item.Metadata = services.Metadata.Get(full);
             }
         }
