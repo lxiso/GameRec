@@ -1,184 +1,102 @@
-﻿using RePlays.Services;
+using RePlays.Services;
 using RePlays.Utils;
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Text;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 
 namespace RePlays.Integrations {
+    // the game writes a folder for each match when it ends. Every new one is read until all of it can be: the game may
+    // still be writing it when it is first seen
     internal class PubgIntegration : Integration {
-        public class MatchData {
-            public int LengthInMS { get; set; }
-            public int NetworkVersion { get; set; }
-            public int Changelist { get; set; }
-            public string FriendlyName { get; set; }
-            public int DemoFileLastOffset { get; set; }
-            public int SizeInBytes { get; set; }
-            public long Timestamp { get; set; } // Start of the game
-            public bool bIsLive { get; set; }
-            public bool bIncomplete { get; set; }
-            public bool bIsServerRecording { get; set; }
-            public bool bShouldKeep { get; set; }
-            public string GameVersion { get; set; }
-            public string Mode { get; set; }
-            public string RecordUserId { get; set; }
-            public string RecordUserNickName { get; set; } // Current players username
-            public string MapName { get; set; }
-            public bool bAllDeadOrWin { get; set; }
-            public List<object> Reports { get; set; }
-            public bool bIsClip { get; set; }
-            public int ClipTime { get; set; }
-            public int ClipStartTime { get; set; }
-            public int ClipEndTime { get; set; }
-            public string ClipTargetUserId { get; set; }
-            public string ClipTargetUserNickName { get; set; }
-            public string ReportToken { get; set; }
-            public int MK3DReplayVerstion { get; set; }
-        }
+        const int Attempts = 12;
+        static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(2500);
 
+        readonly string demoDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"TslGame\Saved\Demos");
+        readonly CancellationTokenSource stop = new();
+        readonly HashSet<string> done = new(StringComparer.OrdinalIgnoreCase);
+        readonly Dictionary<string, int> attempts = new(StringComparer.OrdinalIgnoreCase);
+        Task watching = Task.CompletedTask;
 
-        public class DataOverview {
-            public string id { get; set; }
-            public string group { get; set; }
-            public string meta { get; set; }
-            public int time1 { get; set; } // Milliseconds since MatchData.Timestamp
-            public int time2 { get; set; }
-            public string data { get; set; } // Base64-encoded data
-        }
-
-        System.Timers.Timer timer = new System.Timers.Timer() {
-            Interval = 2500,
-        };
-        private readonly string demoDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), @"TslGame\Saved\Demos");
-        private HashSet<string> oldDemos;
         public override Task Start() {
-            if (!Directory.Exists(demoDirectory)) {
-                Directory.CreateDirectory(demoDirectory);
-            }
-
-            oldDemos = Directory.GetDirectories(demoDirectory).ToHashSet();
-            Logger.WriteLine("Starting PUBG integration");
-            timer.Elapsed += (sender, e) => {
-                try {
-                    HashSet<string> demos = Directory.GetDirectories(demoDirectory).ToHashSet();
-                    if (demos.SetEquals(oldDemos))
-                        return;
-                    HashSet<string> newDemos = demos.Where(x => !oldDemos.Any(y => y == x)).ToHashSet();
-                    oldDemos = demos;
-
-                    foreach (var demoPath in newDemos) {
-                        Logger.WriteLine("Found new PUBG match data: " + demoPath);
-                        HashSet<string> appliedBookmarks = new HashSet<string>();
-                        Thread.Sleep(500);
-                        // Get match data
-                        string json = GetJsonFromFile(Path.Combine(demoPath, @"PUBG.replayinfo"));
-                        MatchData matchData = JsonSerializer.Deserialize<MatchData>(json);
-
-                        AddDownedBookmarks(demoPath, matchData, appliedBookmarks);
-                        AddKillsBookmarks(demoPath, matchData, appliedBookmarks);
-                    }
-                }
-                catch (Exception ex) {
-                    Logger.WriteLine("PUBG integration error: " + ex.Message);
-                }
-            };
-            timer.Start();
+            foreach (string demo in Demos()) done.Add(demo);
+            watching = Task.Run(Watch);
             Logger.WriteLine("Successfully started PUBG integration");
             return Task.CompletedTask;
         }
 
-        public override Task Shutdown() {
+        async Task Watch() {
+            while (!stop.IsCancellationRequested) {
+                try {
+                    await Task.Delay(Interval, stop.Token);
+                }
+                catch (OperationCanceledException) {
+                    return;
+                }
+                Scan(false);
+            }
+        }
+
+        public override async Task Shutdown() {
             Logger.WriteLine("Shutting down PUBG integration");
-            timer.Stop();
-            return Task.CompletedTask;
+            stop.Cancel();
+            await watching;
+            // the match that ended since the last look, with whatever can be read of it
+            Scan(true);
         }
 
-        private void AddDownedBookmarks(string demoPath, MatchData matchData, HashSet<string> appliedBookmarks) {
-            // All downing are saved as individual files (ex. groggy0, groggy1, groggy3)
-            string[] downedMetaFiles = Directory.GetFiles(demoPath + @"\events", "groggy*");
-            Logger.WriteLine("Found " + downedMetaFiles.Length + " downed players");
-            foreach (string downedPlayerFilePath in downedMetaFiles) {
-                // Get event data
-                string json = GetJsonFromFile(downedPlayerFilePath);
-                DataOverview dataOverview = JsonSerializer.Deserialize<DataOverview>(json);
+        // the folder only exists after the first replay
+        string[] Demos() => Directory.Exists(demoDirectory) ? Directory.GetDirectories(demoDirectory) : [];
 
-                // Decode and create a list
-                string jsonData = Encoding.UTF8.GetString(Convert.FromBase64String(dataOverview.data));
-                Dictionary<string, object> downedDataDictionary = JsonSerializer.Deserialize<Dictionary<string, object>>(jsonData);
-                List<object> downedDataList = downedDataDictionary.Values.ToList();
-
-                // We need to get by index because PUBG changes variable name every patch
-                string instigatorName = downedDataList[1]?.ToString();
-                string victimName = downedDataList[3]?.ToString();
-
-                // If current user downed someone (not themselves)
-                if (instigatorName == matchData.RecordUserNickName && victimName != matchData.RecordUserNickName) {
-                    Logger.WriteLine(instigatorName + " downed " + victimName);
-
-                    // DateTime at the event (downing)
-                    DateTime bookmarkDateTime = TimeZoneInfo.ConvertTimeFromUtc(DateTimeOffset.FromUnixTimeMilliseconds(matchData.Timestamp + dataOverview.time1).DateTime, TimeZoneInfo.Local);
-
-                    // Add to a HashSet to make sure that RePlays bookmarks the actual downing (not the kill)
-                    appliedBookmarks.Add(victimName);
-
-                    Bookmark bookmark = new() {
-                        type = Bookmark.BookmarkType.Kill
-                    };
-                    BookmarkService.AddBookmark(bookmark, bookmarkDateTime);
+        void Scan(bool last) {
+            try {
+                foreach (string demo in Demos().Where(d => !done.Contains(d))) {
+                    int attempt = attempts[demo] = attempts.GetValueOrDefault(demo) + 1;
+                    if (ReadDemo(demo, last || attempt >= Attempts)) done.Add(demo);
                 }
+            }
+            catch (Exception e) {
+                Logger.WriteLine("PUBG integration error: " + e.Message);
             }
         }
 
-        private void AddKillsBookmarks(string demoPath, MatchData matchData, HashSet<string> appliedBookmarks) {
-            // All kills are saved as individual files (ex. kill0, kill1, kill3)
-            string[] killsMetaFiles = Directory.GetFiles(demoPath + @"\events", "kill*");
-            Logger.WriteLine("Found " + killsMetaFiles.Length + " kills");
-            foreach (string killFilePath in killsMetaFiles) {
-                //Get event data
-                string json = GetJsonFromFile(killFilePath);
-                DataOverview killDataOverview = JsonSerializer.Deserialize<DataOverview>(json);
+        // false: not all of it could be read, to be tried again. The last time, what was read is what there is
+        bool ReadDemo(string demo, bool final) {
+            var match = PubgDemo.ReadMatch(ReadText(Path.Combine(demo, "PUBG.replayinfo")));
+            var (downs, badDowns) = ReadEvents(demo, "groggy*");
+            var (kills, badKills) = ReadEvents(demo, "kill*");
+            bool complete = match != null && downs != null && badDowns + badKills == 0;
+            if (!complete && !final) return false;
 
-                // Decode and create a list
-                string jsonData = Encoding.UTF8.GetString(Convert.FromBase64String(killDataOverview.data));
-                Dictionary<string, object> killDataDictionary = JsonSerializer.Deserialize<Dictionary<string, object>>(jsonData);
-                List<object> killDataList = killDataDictionary.Values.ToList();
+            string name = Path.GetFileName(demo);
+            if (match == null || downs == null) {
+                Logger.WriteLine($"The PUBG match {name} could not be read");
+                return true;
+            }
+            if (badDowns + badKills > 0) Logger.WriteLine($"{badDowns + badKills} events of the PUBG match {name} could not be read");
+            var moments = PubgDemo.Moments(match, downs, kills);
+            Logger.WriteLine($"PUBG match {name}: {moments.Count} moments of the player");
+            foreach (var moment in moments) BookmarkService.AddBookmark(new Bookmark { type = Bookmark.BookmarkType.Kill }, moment);
+            return true;
+        }
 
-                // We need to get by index because PUBG changes variable name every patch
-                string killerName = killDataList[1]?.ToString();
-                string victimName = killDataList[3]?.ToString();
+        static (List<PubgEvent> Events, int Unreadable) ReadEvents(string demo, string pattern) {
+            string folder = Path.Combine(demo, "events");
+            if (!Directory.Exists(folder)) return (null, 0);
+            var read = Directory.GetFiles(folder, pattern).Select(f => PubgDemo.ReadEvent(ReadText(f))).ToList();
+            return (read.Where(e => e != null).ToList(), read.Count(e => e == null));
+        }
 
-                // If current user kills someone (not themselves)
-                if (killerName == matchData.RecordUserNickName && victimName != matchData.RecordUserNickName) {
-                    Logger.WriteLine(killerName + " killed " + victimName);
-
-                    // DateTime at the event (kill)
-                    DateTime bookmarkDateTime = TimeZoneInfo.ConvertTimeFromUtc(DateTimeOffset.FromUnixTimeMilliseconds(matchData.Timestamp + killDataOverview.time1).DateTime, TimeZoneInfo.Local);
-                    bool killedDirectlyWithoutDowning = appliedBookmarks.Add(victimName);
-
-                    // Only add the kill if I haven't downed the person before (this is known as an instant kill where the victim is alone left in their team)
-                    // This is to prevent bookmarks at both downing and killing.
-                    if (killedDirectlyWithoutDowning) {
-                        Bookmark bookmark = new() {
-                            type = Bookmark.BookmarkType.Kill
-                        };
-                        BookmarkService.AddBookmark(bookmark, bookmarkDateTime);
-                    }
-                }
+        // empty when the file is not there or the game has it open
+        static string ReadText(string file) {
+            try {
+                return File.ReadAllText(file);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
+                return "";
             }
         }
-
-
-        private string GetJsonFromFile(string fileLocation) {
-            // The file includes random characters at the start and end
-            string json = File.ReadAllText(fileLocation);
-            int jsonStartIndex = json.IndexOf("{");
-            int jsonEndIndex = json.LastIndexOf("}") + 1;
-            return json.Substring(jsonStartIndex, jsonEndIndex - jsonStartIndex);
-        }
-
     }
 }
