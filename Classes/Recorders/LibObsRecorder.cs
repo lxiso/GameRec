@@ -1190,11 +1190,14 @@ namespace RePlays.Recorders {
                 RecordingService.lastVideoDuration = GetVideoDuration(session.VideoSavePath);
             }
 
-            if (IntegrationService.ActiveGameIntegration is LeagueOfLegendsIntegration lol) {
-                lol.UpdateMetadataWithStats(session.VideoSavePath);
+            // before the bookmarks are saved: an integration that reads the matches when it stops adds its own here
+            var integration = await IntegrationService.StopAsync();
+            try {
+                if (integration is LeagueOfLegendsIntegration lol) lol.UpdateMetadataWithStats(session.VideoSavePath);
+                else if (integration is DeadlockIntegration deadlock) deadlock.UpdateMetadataWithStats(session.VideoSavePath);
             }
-            else if (IntegrationService.ActiveGameIntegration is DeadlockIntegration deadlock) {
-                deadlock.UpdateMetadataWithStats(session.VideoSavePath);
+            catch (Exception e) {
+                Logger.WriteLine($"Could not write the stats of the game: {e.Message}");
             }
 
             // save before the video list refresh below so the refreshed metadata
@@ -1203,6 +1206,11 @@ namespace RePlays.Recorders {
                 BookmarkService.SaveBookmarks(session.VideoSavePath);
                 var recordedTracks = trackMap;
                 if (recordedTracks != null && File.Exists(session.VideoSavePath)) UpdateMetadata(session.VideoSavePath, metadata => metadata.trackMap = recordedTracks);
+            }
+            else {
+                // there is no file left for them, and the next recording counts its time from its own start
+                int dropped = BookmarkService.TakeBookmarks().Count;
+                if (dropped > 0) Logger.WriteLine($"Dropped {dropped} bookmarks that no replay was saved for");
             }
 
 #if RELEASE && WINDOWS
@@ -1218,8 +1226,6 @@ namespace RePlays.Recorders {
                 return Task.CompletedTask;
             });
 #endif
-            IntegrationService.Shutdown();
-
             Logger.WriteLine($"LibObs stopped recording {session.Pid} {session.GameTitle} [{bnum_allocs()}]");
             return !signalOutputStop;
         }

@@ -1,0 +1,19 @@
+using System;
+
+namespace RePlays.Integrations {
+    // where the game reads the file that makes it report its state, from the path of its executable
+    public static class Cs2ConfigPath {
+        const string FileName = "gamestate_integration_replays.cfg";
+
+        // null when the path is not one of a Counter-Strike installation
+        public static string From(string exe) {
+            if (string.IsNullOrWhiteSpace(exe)) return null;
+            string path = exe.Replace('/', '\\');
+            // CS2 is <game>\bin\win64\cs2.exe with its files in <game>\csgo; CS:GO is <root>\csgo.exe with them in <root>\csgo
+            foreach (string tail in new[] { @"\bin\win64\cs2.exe", @"\csgo.exe" }) {
+                if (path.EndsWith(tail, StringComparison.OrdinalIgnoreCase)) return path[..^tail.Length] + @"\csgo\cfg\" + FileName;
+            }
+            return null;
+        }
+    }
+}

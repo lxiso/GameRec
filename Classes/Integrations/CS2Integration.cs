@@ -20,25 +20,23 @@ namespace RePlays.Integrations {
         private SemaphoreSlim semaphore = new SemaphoreSlim(1, 1);
         private HttpListener listener = new HttpListener();
 
-        private Task EnsureConfigFileIsInstalledAsync() {
-            string installationPath = GetInstallationPath();
-            if (!File.Exists(installationPath)) {
-                File.Copy(Functions.GetResourcesFolder() + "cs2.cfg", installationPath);
+        // the game reads the file when it starts. Not being able to put it there is no reason not to listen: it may be
+        // there under another name, or the game may be running from a folder that cannot be told from its path
+        private static void EnsureConfigFileIsInstalled() {
+            string exe = RecordingService.GetCurrentSession()?.Exe;
+            string target = Cs2ConfigPath.From(exe);
+            if (target == null) {
+                Logger.WriteLine($"Could not tell the CS2 folder from '{exe}', its config file was not installed");
+                return;
             }
-
-            return Task.CompletedTask;
-        }
-
-        private string GetInstallationPath() {
-            const string searchPath = "\\bin\\win64\\cs2.exe";
-            const string replacePath = "\\csgo\\cfg\\gamestate_integration_replays.cfg";
-
-            var currentSession = RecordingService.GetCurrentSession();
-            if (currentSession == null || string.IsNullOrEmpty(currentSession.Exe)) {
-                throw new Exception("Could not get CS2 path, Session path: " + currentSession.Exe);
+            try {
+                if (File.Exists(target)) return;
+                File.Copy(Functions.GetResourcesFolder() + "cs2.cfg", target);
+                Logger.WriteLine("Installed the CS2 config file. The game reports its state from its next start on");
             }
-
-            return currentSession.Exe.Replace(searchPath, replacePath);
+            catch (Exception ex) {
+                Logger.WriteLine($"Could not install the CS2 config file: {ex.Message}");
+            }
         }
 
         private async Task HandleRequest(HttpListenerContext context) {
@@ -177,7 +175,7 @@ namespace RePlays.Integrations {
         }
 
         public override async Task Start() {
-            await EnsureConfigFileIsInstalledAsync();
+            EnsureConfigFileIsInstalled();
             InitializeListener();
 
             while (listener.IsListening) {

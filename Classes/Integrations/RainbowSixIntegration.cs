@@ -159,7 +159,6 @@ namespace RePlays.Integrations {
             }
             catch (Exception ex) {
                 Logger.WriteLine($"Error during Rainbow Six Siege integration: {ex.Message}");
-                IntegrationService.Shutdown();
             }
 
             try {

@@ -30,6 +30,11 @@ namespace RePlays.Services {
                 }
 
                 double bookmarkTimestamp = RecordingService.GetTotalRecordingTimeInSecondsWithDecimals(dateTime);
+                if (bookmarkTimestamp < 0) {
+                    // a match that was already on when the recording began tells of moments that are not in it
+                    Logger.WriteLine($"Not adding a bookmark from {-bookmarkTimestamp:0.0}s before the recording");
+                    return;
+                }
                 Logger.WriteLine("Adding bookmark: " + bookmarkTimestamp);
                 bookmark.time = bookmarkTimestamp;
                 lock (bookmarksLock) {
