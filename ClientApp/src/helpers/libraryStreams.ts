@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import type { TFunction } from 'i18next';
 import { addEventListener, postMessage, removeEventListener } from './messenger';
 import { newRequestId } from './libraryRelink';
 
@@ -18,6 +19,18 @@ export interface AudioStream {
   channels: number | null;
   title: string | null;
   durationSec: number | null;
+  // what the recorder sent to the track, when it wrote it down
+  kind?: TrackKind | null;
+  label?: string | null;
+}
+
+export const TRACK_KINDS = ['combined', 'output', 'input', 'application'] as const;
+export type TrackKind = (typeof TRACK_KINDS)[number];
+
+// the name of a track: what the recorder says it holds, then the title in the file, then its number
+export function trackName(stream: AudioStream, t: TFunction): string {
+  if (stream.kind === 'combined') return t('audioTrackCombined');
+  return stream.label ?? stream.title ?? t('audioTrackN', { n: stream.index + 1 });
 }
 
 export type StreamsStatus = 'idle' | 'loading' | 'ready' | 'failed';
@@ -45,6 +58,11 @@ function text(value: unknown, max: number): string | null {
   return out === '' ? null : out;
 }
 
+function named(s: Record<string, unknown>): Pick<AudioStream, 'kind' | 'label'> {
+  const kind = TRACK_KINDS.find((k) => k === s.kind);
+  return kind ? { kind, label: text(s.label, 80) } : {};
+}
+
 // The streams of an answer that said ok, or null when they cannot be trusted: not a list, too many, an index that is not a whole
 // number, repeated, or outside 0..count-1 (the host refuses a track that does not exist, and two entries of one track cannot be
 // told apart). Sorted by index.
@@ -60,7 +78,7 @@ export function parseStreams(raw: unknown): AudioStream[] | null {
     seen.add(index);
     const channels = typeof s.channels === 'number' && Number.isInteger(s.channels) && s.channels > 0 && s.channels <= 64 ? s.channels : null;
     const durationSec = typeof s.durationSec === 'number' && isFinite(s.durationSec) && s.durationSec >= 0 && s.durationSec <= MAX_DURATION_SEC ? s.durationSec : null;
-    out.push({ index, codec: text(s.codec, 32), channels, title: text(s.title, 80), durationSec });
+    out.push({ index, codec: text(s.codec, 32), channels, title: text(s.title, 80), durationSec, ...named(s) });
   }
   return out.sort((a, b) => a.index - b.index);
 }

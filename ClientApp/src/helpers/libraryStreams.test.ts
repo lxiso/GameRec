@@ -18,7 +18,7 @@ import {
   KNOWN_STREAM_CODES,
   STREAMS_TIMEOUT_MS,
   audioTracksForExport,
-  parseStreams,
+  parseStreams, trackName,
   streamsErrorKey,
   useAudioSelection,
   useMediaStreams,
@@ -68,6 +68,18 @@ describe('parseStreams', () => {
     expect(parseStreams([stream(0, { durationSec: NaN })])![0].durationSec).toBeNull();
     expect(parseStreams([stream(0, { durationSec: 1e300 })])![0].durationSec).toBeNull();
     expect(parseStreams([stream(0, { channels: 1.5 })])![0].channels).toBeNull();
+  });
+
+  it('names a track by what the recorder wrote, then by its title, then by its number', () => {
+    const t = ((key: string, o?: any) => (o ? `${key}${o.n}` : key)) as any;
+    const out = parseStreams([
+      stream(0, { title: 'x', kind: 'combined', label: null }),
+      stream(1, { title: 'x', kind: 'input', label: ' Mic\u0007 ' }),
+      stream(2, { title: 'In the file', kind: 'application', label: 7 }),
+      stream(3, { title: 'In the file', kind: 'other', label: 'not trusted' }),
+      stream(4, { title: null }),
+    ])!;
+    expect(out.map((s) => trackName(s, t))).toEqual(['audioTrackCombined', 'Mic', 'In the file', 'In the file', 'audioTrackN5']);
   });
 
   it('accepts an empty list (a source with no audio)', () => {

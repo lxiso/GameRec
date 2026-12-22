@@ -35,6 +35,9 @@ namespace RePlays.Recorders {
         private static CaptureSettings globalSettings => SettingsService.Settings.captureSettings;
         Dictionary<string, IntPtr> audioSources = new(), videoSources = new();
         Dictionary<string, IntPtr> audioEncoders = new(), videoEncoders = new();
+        // what each audio track of this recording holds, written to its metadata when it ends. Null when the tracks were not
+        // made from the plan
+        List<AudioTrackInfo> trackMap;
 
         private readonly Dictionary<string, string> videoEncoderIds = new() {
 #if WINDOWS
@@ -346,12 +349,17 @@ namespace RePlays.Recorders {
 
             audioEncoders.TryAdd("combined", obs_audio_encoder_create(audioEncoderId, "combined", IntPtr.Zero, 0, IntPtr.Zero));
             obs_encoder_set_audio(audioEncoders["combined"], obs_get_audio());
+            trackMap = null;
+            if (ProfileService.HasExperimental("audioTrackPlan")) SetupPlannedAudio(session.GameTitle, recordWindow, session.IsIdle);
+            else
 #if WINDOWS
             if (captureSettings.captureGameAudio && !session.IsIdle) CreateAudioApplicationSource(new AudioApplication(session.GameTitle, recordWindow));
             else SetupAudioSources();
 #else
-            if (captureSettings.captureGameAudio && !session.IsIdle) Logger.WriteLine("Game-only audio capture is unavailable on Linux; using configured audio devices.");
-            SetupAudioSources();
+            {
+                if (captureSettings.captureGameAudio && !session.IsIdle) Logger.WriteLine("Game-only audio capture is unavailable on Linux; using configured audio devices.");
+                SetupAudioSources();
+            }
 #endif
             if (!await SetupVideoSources(recordWindow, session.Pid, session.ForceDisplayCapture)) return false;
             SetupOutput(session.VideoSavePath);
@@ -587,6 +595,70 @@ namespace RePlays.Recorders {
             return true;
         }
 
+        // the sources and the encoders as AudioTrackPlanner lays them out: every source with a track has a mixer of its own, and one
+        // beyond the limit is only in the combined track (experimental "audioTrackPlan": not tried on a real recording yet)
+        private void SetupPlannedAudio(string gameTitle, string gameWindow, bool isIdle) {
+            AudioSourceSpec Device(AudioDevice d) => new(d.isInput ? AudioTrackKind.Input : AudioTrackKind.Output, d.deviceId, d.deviceLabel, d.deviceVolume, d.denoiser);
+            var plan = AudioTrackPlanner.Plan(new AudioTrackInputs(
+                captureSettings.outputDevices.Select(Device).ToList(),
+                captureSettings.inputDevices.Select(Device).ToList(),
+                captureSettings.audioApplications.Select(a => new AudioSourceSpec(AudioTrackKind.Application, a.name, a.name, a.applicationVolume, Target: a.windowClassNameId)).ToList(),
+                captureSettings.captureGameAudio, isIdle, gameTitle, gameWindow, ProfileService.IsWindows, AudioTrackPlanner.SafeMaxSources));
+            foreach (string warning in plan.Warnings) Logger.WriteLine($"[audio plan] {warning}");
+
+            var recorded = new List<AudioTrackEntry>();
+            foreach (var track in plan.Tracks) {
+                if (track.Kind == AudioTrackKind.Combined) {
+                    recorded.Add(track);
+                    continue;
+                }
+                IntPtr source = CreatePlannedSource(track);
+                if (source == IntPtr.Zero) {
+                    Logger.WriteLine($"[audio plan] could not create the source {track.Label}");
+                    continue;
+                }
+                audioSources[track.SourceId] = source;
+                obs_set_output_source((uint)track.TrackIndex, source);
+                obs_source_set_audio_mixers(source, track.MixerBit);
+                obs_source_set_volume(source, track.Volume);
+                if (track.Denoiser) AddDenoiser(source);
+                if (!track.HasEncoder) continue;
+                IntPtr encoder = obs_audio_encoder_create(audioEncoderId, track.Label, IntPtr.Zero, (UIntPtr)track.EncoderMixerIdx, IntPtr.Zero);
+                if (encoder == IntPtr.Zero) {
+                    Logger.WriteLine($"[audio plan] could not create the encoder of {track.Label}: it is only in the combined track");
+                    continue;
+                }
+                obs_encoder_set_audio(encoder, obs_get_audio());
+                audioEncoders[track.SourceId] = encoder;
+                recorded.Add(track);
+            }
+            trackMap = AudioTrackPlanner.TrackMap(recorded);
+            Logger.WriteLine($"[audio plan] tracks: {string.Join(", ", trackMap.Select(t => $"{t.index}={t.kind}"))}");
+        }
+
+        private IntPtr CreatePlannedSource(AudioTrackEntry track) {
+            if (track.Kind != AudioTrackKind.Application) {
+                bool isInput = track.Kind == AudioTrackKind.Input;
+                return obs_audio_source_create(isInput ? audioInSourceId : audioOutSourceId, track.Label, deviceId: track.Target, mono: isInput);
+            }
+#if WINDOWS
+            IntPtr settings = obs_data_create();
+            obs_data_set_string(settings, "window", track.Target);
+            return obs_audio_source_create(audioProcessSourceId, track.Label, settings: settings, mono: false);
+#else
+            return IntPtr.Zero;
+#endif
+        }
+
+        private static void AddDenoiser(IntPtr source) {
+            nint settings = obs_data_create();
+            obs_data_set_string(settings, "method", "denoiser");
+            obs_data_set_string(settings, "versioned_id", "noise_suppress_filter_v2");
+            nint noiseSuppressFilter = obs_source_create("noise_suppress_filter", "Noise Suppression", settings, IntPtr.Zero);
+            obs_source_filter_add(source, noiseSuppressFilter);
+            obs_data_release(settings);
+        }
+
         private void SetupAudioSources() {
             // SETUP NEW AUDIO SOURCES & ENCODERS
             // - Create sources for output and input devices
@@ -641,14 +713,7 @@ namespace RePlays.Recorders {
             else
                 Logger.WriteLine($"[Warning] Exceeding 6 audio sources ({audioSources.Count}), cannot add another track (max = 6)");
 
-            if (device.denoiser) {
-                nint settings = obs_data_create();
-                obs_data_set_string(settings, "method", "denoiser");
-                obs_data_set_string(settings, "versioned_id", "noise_suppress_filter_v2");
-                nint noiseSuppressFilter = obs_source_create("noise_suppress_filter", "Noise Suppression", settings, IntPtr.Zero);
-                obs_source_filter_add(audioSources[id], noiseSuppressFilter);
-                obs_data_release(settings);
-            }
+            if (device.denoiser) AddDenoiser(audioSources[id]);
         }
 
         private async Task GetValidWindowSize() {
@@ -1133,8 +1198,11 @@ namespace RePlays.Recorders {
 
             // save before the video list refresh below so the refreshed metadata
             // already carries the bookmarks
-            if (!isReplayBuffer)
+            if (!isReplayBuffer) {
                 BookmarkService.SaveBookmarks(session.VideoSavePath);
+                var recordedTracks = trackMap;
+                if (recordedTracks != null && File.Exists(session.VideoSavePath)) UpdateMetadata(session.VideoSavePath, metadata => metadata.trackMap = recordedTracks);
+            }
 
 #if RELEASE && WINDOWS
             var t = Task.Run(() => {

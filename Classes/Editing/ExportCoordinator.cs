@@ -1,3 +1,4 @@
+using RePlays.Capture;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -32,7 +33,7 @@ namespace RePlays.Editing {
     // what a late listener can ask for: the last progress and, once it ended, the result
     public sealed record ExportSnapshot(string JobId, bool Finished, ExportProgressEvent Progress, ExportResultEvent Result);
 
-    public sealed record StreamInfoDto(int Index, string Codec, int Channels, string Title, double? DurationSec);
+    public sealed record StreamInfoDto(int Index, string Codec, int Channels, string Title, double? DurationSec, string Kind = null, string Label = null);
 
     public sealed record MediaStreamsResult(bool Ok, string Code, string MediaId, double DurationSec, bool HasVideo, IReadOnlyList<StreamInfoDto> Streams);
 
@@ -98,12 +99,16 @@ namespace RePlays.Editing {
             public Action<ExportResultEvent> AfterSuccess;
         }
 
+        // trackMap: what the recorder wrote of the audio tracks of a media (null when it wrote nothing)
+        readonly Func<ExportMedia, IReadOnlyList<AudioTrackInfo>> trackMap;
+
         // media: id -> file. services: asked for at every start (the library folder and the tools can change while the
         // application runs). settings: the clip settings, the encoder of a re-encode. annotate(finalPath, media): the
         // metadata of a published video (parentFile, source "edit", game); never called for audio
         public ExportCoordinator(IExportMediaResolver media, Func<ExportJobServices> services, Func<ClipEncoderPreference> settings,
             Action<string, ExportMedia> annotate = null, Action<ExportProgressEvent> onProgress = null, Action<ExportResultEvent> onResult = null,
-            Func<DateTime> now = null, Action<string> log = null) {
+            Func<DateTime> now = null, Action<string> log = null, Func<ExportMedia, IReadOnlyList<AudioTrackInfo>> trackMap = null) {
+            this.trackMap = trackMap;
             this.media = media ?? throw new ArgumentNullException(nameof(media));
             this.services = services ?? throw new ArgumentNullException(nameof(services));
             this.settings = settings ?? throw new ArgumentNullException(nameof(settings));
@@ -360,7 +365,12 @@ namespace RePlays.Editing {
                     log($"MediaStreams: unreadable: {probe?.Error}");
                     return new MediaStreamsResult(false, ExportStartCodes.UnreadableSource, source.Id, 0, false, []);
                 }
-                var streams = (probe.AudioStreams ?? []).Select(a => new StreamInfoDto(a.Index, Word.IsMatch(a.Codec ?? "") ? a.Codec : null, a.Channels, CleanTitle(a.Title), a.DurationSec)).ToList();
+                var found = probe.AudioStreams ?? [];
+                var map = AudioTrackPlanner.MatchMap(ReadTrackMap(source), found.Count);
+                var streams = found.Select(a => {
+                    var track = map != null && a.Index >= 0 && a.Index < map.Count ? map[a.Index] : null;
+                    return new StreamInfoDto(a.Index, Word.IsMatch(a.Codec ?? "") ? a.Codec : null, a.Channels, CleanTitle(a.Title), a.DurationSec, track?.kind, CleanTitle(track?.label));
+                }).ToList();
                 return new MediaStreamsResult(true, null, source.Id, probe.FormatDuration, probe.HasVideo, streams);
             }
             catch (OperationCanceledException) when (cancel.IsCancellationRequested) {
@@ -372,6 +382,17 @@ namespace RePlays.Editing {
             }
             finally {
                 probes.Release();
+            }
+        }
+
+        // the names are a help: a metadata that cannot be read leaves the tracks without them, never without the list
+        IReadOnlyList<AudioTrackInfo> ReadTrackMap(ExportMedia source) {
+            try {
+                return trackMap?.Invoke(source);
+            }
+            catch (Exception e) {
+                log($"MediaStreams: the names of the tracks could not be read: {e.GetType().Name}: {e.Message}");
+                return null;
             }
         }
 

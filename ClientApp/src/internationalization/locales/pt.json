@@ -391,6 +391,7 @@
     "audioTracksRetry": "Tentar de novo",
     "audioTracksAll": "Todas as faixas",
     "audioTracksMute": "Sem áudio",
+    "audioTrackCombined": "Todas as fontes juntas",
     "audioTrackN": "Faixa {{n}}",
     "audioChannelsMono": "mono",
     "audioChannelsStereo": "estéreo",

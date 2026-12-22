@@ -158,7 +158,7 @@ namespace RePlays.Editing {
             var m = Parse<MediaStreamsMessage>(data);
             string requestId = m != null && VideoList.IsValidRequestId(m.requestId) ? m.requestId : null;
             var result = await coordinator.StreamsAsync(m?.mediaId, cancel).ConfigureAwait(false);
-            var streams = result.Streams.Select(s => new { index = s.Index, codec = s.Codec, channels = s.Channels, title = s.Title, durationSec = s.DurationSec });
+            var streams = result.Streams.Select(s => new { index = s.Index, codec = s.Codec, channels = s.Channels, title = s.Title, durationSec = s.DurationSec, kind = s.Kind, label = s.Label });
             Send("MediaStreams", new { requestId, mediaId = result.MediaId ?? Clip(m?.mediaId), ok = result.Ok, code = result.Code, durationSec = result.DurationSec, hasVideo = result.HasVideo, streams });
         }
 

@@ -411,6 +411,7 @@
     "audioTracksRetry": "Try again",
     "audioTracksAll": "All tracks",
     "audioTracksMute": "No audio",
+    "audioTrackCombined": "All sources mixed",
     "audioTrackN": "Track {{n}}",
     "audioChannelsMono": "mono",
     "audioChannelsStereo": "stereo",

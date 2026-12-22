@@ -98,6 +98,59 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void WithTheSafeLimitTheSourcesBeyondItAreOnlyInTheCombinedTrack() {
+            var plan = AudioTrackPlanner.Plan(Inputs(Many(7), max: AudioTrackPlanner.SafeMaxSources));
+            Assert.Equal([0, 1, 2, 3, 4, 5, -1, -1], plan.Tracks.Select(t => t.EncoderMixerIdx));
+            // no two tracks share a mixer, and no encoder is out of the mixers libobs has
+            Assert.Equal([1u, 3u, 5u, 9u, 17u, 33u, 1u, 1u], plan.Tracks.Select(t => t.MixerBit));
+            Assert.All(plan.Tracks, t => Assert.True(t.EncoderMixerIdx < AudioTrackPlanner.ObsMixers));
+            Assert.Equal(["exceeds_limit"], plan.Tracks[6].Warnings);
+            Assert.Equal(["exceeds_limit:(output) dev6", "exceeds_limit:(output) dev7"], plan.Warnings);
+        }
+
+        [Fact]
+        public void ThePlanCarriesWhatLibobsOpens() {
+            var app = new AudioSourceSpec(AudioTrackKind.Application, "Discord", "Discord", Target: "Discord:Chrome:Discord.exe");
+            var plan = AudioTrackPlanner.Plan(Inputs([Out("o1")], apps: [app]));
+            Assert.Equal([null, "o1", "Discord:Chrome:Discord.exe"], plan.Tracks.Select(t => t.Target));
+            Assert.Equal("Win:Class:game.exe", AudioTrackPlanner.Plan(Inputs(game: true)).Tracks[1].Target);
+        }
+
+        [Fact]
+        public void TheTrackMapNamesTheTracksThatWereRecordedInTheirOrder() {
+            var plan = AudioTrackPlanner.Plan(Inputs([Out("o1"), Out("o2")], [In("i1")], max: AudioTrackPlanner.SafeMaxSources));
+            // the encoder of the second output could not be made: what comes after it moves up in the file
+            var map = AudioTrackPlanner.TrackMap(plan.Tracks.Where(t => t.SourceId != "(output) o2"));
+            Assert.Equal([0, 1, 2], map.Select(t => t.index));
+            Assert.Equal(["combined", "output", "input"], map.Select(t => t.kind));
+            Assert.Equal([null, "Label o1", "Label i1"], map.Select(t => t.label));
+        }
+
+        [Fact]
+        public void AMapIsUsedOnlyWhenItDescribesEveryStream() {
+            static List<AudioTrackInfo> Map(params (int, string)[] t) => t.Select(x => new AudioTrackInfo { index = x.Item1, kind = x.Item2 }).ToList();
+            var good = Map((0, "combined"), (1, "input"));
+            Assert.Same(good, AudioTrackPlanner.MatchMap(good, 2));
+            Assert.Null(AudioTrackPlanner.MatchMap(good, 1));
+            Assert.Null(AudioTrackPlanner.MatchMap(good, 3));
+            Assert.Null(AudioTrackPlanner.MatchMap(null, 0));
+            Assert.Null(AudioTrackPlanner.MatchMap([], 0));
+            Assert.Null(AudioTrackPlanner.MatchMap(Map((1, "combined"), (0, "input")), 2));
+            Assert.Null(AudioTrackPlanner.MatchMap(Map((0, "combined"), (1, "<b>")), 2));
+            Assert.Null(AudioTrackPlanner.MatchMap([null, good[1]], 2));
+        }
+
+        [Fact]
+        public void TheMetadataKeepsTheMapAndOldFilesHaveNone() {
+            var old = System.Text.Json.JsonSerializer.Deserialize<RePlays.Utils.VideoMetadata>("{\"duration\":3}");
+            Assert.Null(old.trackMap);
+            Assert.DoesNotContain("trackMap", System.Text.Json.JsonSerializer.Serialize(old));
+            old.trackMap = AudioTrackPlanner.TrackMap(AudioTrackPlanner.Plan(Inputs([Out("o1")])).Tracks);
+            var back = System.Text.Json.JsonSerializer.Deserialize<RePlays.Utils.VideoMetadata>(System.Text.Json.JsonSerializer.Serialize(old));
+            Assert.Equal("Label o1", AudioTrackPlanner.MatchMap(back.trackMap, 2)[1].label);
+        }
+
+        [Fact]
         public void ARepeatedIdIsOneSourceAndTheCountDoesNotAdvance() {
             var plan = AudioTrackPlanner.Plan(Inputs([Out("same"), Out("other"), Out("same")], [In("same")]));
             // an input and an output with the same device id are different sources: the id carries the kind

@@ -130,6 +130,9 @@ namespace RePlays.Utils {
         // the cuts the user is preparing in the player, kept by the host (see EditDraftService); older files do not have it
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public EditDraftInfo editDraft { get; set; }
+        // which source each audio track of a recording holds; older files, and files not made by the recorder, do not have it
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<RePlays.Capture.AudioTrackInfo> trackMap { get; set; }
     }
 
     // the saved cuts of one video: seconds from its start, as the host holds them. The revision goes up with every write, so

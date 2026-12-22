@@ -1,5 +1,5 @@
 import { useTranslation } from 'react-i18next';
-import { AudioStream, StreamsStatus, streamsErrorKey } from '../helpers/libraryStreams';
+import { AudioStream, StreamsStatus, streamsErrorKey, trackName } from '../helpers/libraryStreams';
 import { AUDIO_FORMATS, AudioFormat } from '../helpers/libraryExport';
 import { PreviewStatus, previewErrorKey } from '../helpers/libraryPreview';
 import { secondsToHHMMSS } from '../helpers/utils';
@@ -83,7 +83,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
       </div>
       <ul className='mt-1'>
         {streams.map((s) => {
-          const name = s.title ?? t('audioTrackN', { n: s.index + 1 });
+          const name = trackName(s, t);
           const channels = s.channels === 1 ? t('audioChannelsMono') : s.channels === 2 ? t('audioChannelsStereo') : s.channels ? t('audioChannelsN', { count: s.channels }) : null;
           const details = [s.codec, channels, s.durationSec != null ? secondsToHHMMSS(s.durationSec) : null].filter(Boolean).join(' · ');
           return (
@@ -131,7 +131,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
             {preview.status === 'failed'
               ? t(previewErrorKey(preview.code))
               : preview.status === 'ready'
-                ? t('audioPreviewPlaying', { name: streams.find((s) => s.index === preview.track)?.title ?? t('audioTrackN', { n: preview.track + 1 }) })
+                ? t('audioPreviewPlaying', { name: trackName(streams.find((s) => s.index === preview.track) ?? { index: preview.track, codec: null, channels: null, title: null, durationSec: null }, t) })
                 : t('audioPreviewPreparing')}
           </span>
           {preview.status === 'failed' && (

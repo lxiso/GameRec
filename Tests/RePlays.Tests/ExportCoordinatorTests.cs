@@ -50,6 +50,7 @@ namespace RePlays.Tests {
         public ClipEncoderPreference Preference { get; set; } = new(false, "libx264", "CPU", 23, null);
         public DateTime Now { get; set; } = new(2026, 12, 21, 10, 0, 0);
         public Action<string, ExportMedia> OnAnnotate { get; set; }
+        public Func<ExportMedia, IReadOnlyList<RePlays.Capture.AudioTrackInfo>> TrackMap { get; set; }
         public ExportCoordinator Coordinator { get; }
         public string External { get; }
         public string LibraryMediaPath { get; }
@@ -75,7 +76,7 @@ namespace RePlays.Tests {
                 },
                 p => { lock (Order) { Progress.Add(p); Order.Add("progress:" + p.JobId); } },
                 r => { lock (Order) { Results.Add(r); Order.Add("result:" + r.JobId); } },
-                () => Now, line => { lock (Logs) Logs.Add(line); });
+                () => Now, line => { lock (Logs) Logs.Add(line); }, media => TrackMap?.Invoke(media));
         }
 
         public ExportJobServices Services() => new() {
@@ -680,6 +681,26 @@ namespace RePlays.Tests {
             Assert.Equal("aac", result.Streams[0].Codec);
             Assert.Null(result.Streams[1].Codec);
             Assert.Equal(ExportCoordinator.MaxTitleLength, result.Streams[1].Title.Length);
+        }
+
+        [Fact]
+        public async Task The_streams_carry_what_the_recorder_wrote_of_them_only_when_it_fits() {
+            using var rig = new CoordRig();
+            rig.Probe.SourceProbe = Probes.Media(30, audio: 2);
+            rig.TrackMap = media => media.Id == "lib1"
+                ? [new() { index = 0, kind = "combined" }, new() { index = 1, kind = "input", label = "Mic\u0007" }]
+                : [new() { index = 0, kind = "combined" }];
+            var named = await rig.Coordinator.StreamsAsync("lib1");
+            Assert.Equal(["combined", "input"], named.Streams.Select(s => s.Kind));
+            Assert.Null(named.Streams[0].Label);
+            Assert.Equal("Mic", named.Streams[1].Label);
+            // a map of one track for a file of two
+            Assert.All((await rig.Coordinator.StreamsAsync("ext1")).Streams, s => Assert.Null(s.Kind));
+            // a metadata that cannot be read does not take the list away
+            rig.TrackMap = _ => throw new IOException("no");
+            var plain = await rig.Coordinator.StreamsAsync("lib1");
+            Assert.True(plain.Ok);
+            Assert.Equal(2, plain.Streams.Count);
         }
 
         [Fact]

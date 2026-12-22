@@ -782,7 +782,9 @@ namespace RePlays.Utils {
                     (finalPath, source) => AnnotateEditedClip(finalPath, source.FileName, source.Game),
                     progress => exportMessages?.SendProgress(progress),
                     result => exportMessages?.SendResult(result),
-                    log: line => Logger.WriteLine(line));
+                    log: line => Logger.WriteLine(line),
+                    // a reference has no metadata of the application next to it
+                    trackMap: source => source.External ? null : GetMetadata(source.Path)?.trackMap);
                 exportCoordinator = coordinator;
                 exportMessages = new ExportMessages(coordinator,
                     (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
