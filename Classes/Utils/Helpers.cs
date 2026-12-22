@@ -788,7 +788,8 @@ namespace RePlays.Utils {
                 exportCoordinator = coordinator;
                 exportMessages = new ExportMessages(coordinator,
                     (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
-                    line => Logger.WriteLine(line));
+                    line => Logger.WriteLine(line),
+                    () => RePlays.Classes.Utils.WebServer.MediaBaseUrl);
                 // a job in hand is told to stop when the application closes: its working folder is cleaned and nothing half made is published
                 AppDomain.CurrentDomain.ProcessExit += (_, _) => coordinator.CancelAll();
                 return exportMessages;

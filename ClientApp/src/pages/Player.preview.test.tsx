@@ -154,6 +154,9 @@ describe('the audio track preview helpers', () => {
     expect(previewBase(undefined, 'http://localhost:3001/media/tok')).toBe('http://localhost:3001/media/tok');
     expect(previewBase(undefined, 'C:/Videos')).toBeNull();
     expect(previewBase('file:///C:/a.mp4', '')).toBeNull();
+    // the installed application opens its videos as files: the host says where it serves from
+    expect(previewBase(undefined, 'file:///C:/Videos', 'http://localhost:3001/media/tok')).toBe('http://localhost:3001/media/tok');
+    expect(previewBase(undefined, 'file:///C:/Videos', 'file:///C:/Videos')).toBeNull();
   });
 
   it('accepts only the exact address under the base, a 32 hex id and a sane window', () => {
@@ -538,6 +541,51 @@ describe('the audio track preview in the Player', () => {
     // a preview of the new media asks for the new media
     fireEvent.click(previewButton(0));
     expect(lastPrepare().mediaId).toBe('b');
+  });
+
+  it('the tools are below the controls, not columns of their row (they once left no height to the video)', () => {
+    open();
+    const row = screen.getByTestId('player-controls');
+    expect(row.children.length).toBe(3);
+    const tools = screen.getByTestId('player-tools');
+    expect(tools.contains(screen.getByTestId('audio-tracks'))).toBe(true);
+    expect(tools.querySelectorAll('[role=toolbar]').length).toBe(2);
+    expect(tools.previousElementSibling).toBe(row);
+  });
+
+  it('a video opened as a file is previewed from where the host says it serves its media, and not without it', () => {
+    const file = video({ id: 'f', mediaUrl: undefined, folder: 'file:///D:/Videos' });
+    history = createMemoryHistory({ initialEntries: ['/player/G/x.mp4/Clips?id=f'] });
+    view = render(
+      <Router history={history}>
+        <Route exact path='/player/:game/:video/:videoType'>
+          <Player videos={[file]} />
+        </Route>
+      </Router>,
+    );
+    videoEl = document.querySelector('video')!;
+    clock = drive(videoEl, { paused: false });
+    fireEvent.loadedMetadata(videoEl);
+    expect(videoEl.getAttribute('src')).toMatch(/^file:/);
+    const answer = (over: any) => {
+      const request = sent('MediaStreams').at(-1)!.data;
+      deliver('MediaStreams', { requestId: request.requestId, mediaId: 'f', ok: true, durationSec: 300, hasVideo: true, streams: [stream(0), stream(1)], ...over });
+    };
+    answer({ mediaBase: BASE });
+    fireEvent.click(previewButton(1));
+    reply(lastPrepare());
+    expect(audio().getAttribute('src')).toBe(`${BASE}/.pv/${ID1}.m4a`);
+    view.unmount();
+    view = render(
+      <Router history={history}>
+        <Route exact path='/player/:game/:video/:videoType'>
+          <Player videos={[file]} />
+        </Route>
+      </Router>,
+    );
+    answer({ mediaBase: null });
+    expect(screen.getByTestId('audio-extract-1')).toBeTruthy();
+    expect(screen.queryByTestId('audio-preview-1')).toBeNull();
   });
 
   it('answers of another request are ignored, and one of this request for another media or track is a failure', () => {

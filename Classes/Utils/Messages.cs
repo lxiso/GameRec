@@ -229,11 +229,9 @@ namespace RePlays.Utils {
                 case "BrowserReady": {
                         GetAudioDevices();
 #if WINDOWS
-#if DEBUG
-                        // TODO: Make WebServer optional through a setting
-                        // Serve video files/thumbnails to allow the frontend to use them
-                        WebServer.Start();
-#endif
+                        // Serves what the frontend cannot open as a file: the audio previews and the media kept outside the recordings
+                        // folder (and, in debug, the recordings). Without it the application still records and plays its own videos
+                        WebServer.TryStart();
                         WindowsInterface.webView2.CoreWebView2.Navigate(GetRePlaysURI());
 #endif
                         break;

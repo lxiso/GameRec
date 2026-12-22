@@ -30,6 +30,9 @@ export type TrackKind = (typeof TRACK_KINDS)[number];
 // the name of a track: what the recorder says it holds, then the title in the file, then its number
 export function trackName(stream: AudioStream, t: TFunction): string {
   if (stream.kind === 'combined') return t('audioTrackCombined');
+  // the speakers and the microphone may have one name (both are "Default Device" until the user picks a device)
+  if (stream.label && stream.kind === 'output') return t('audioTrackOutput', { name: stream.label });
+  if (stream.label && stream.kind === 'input') return t('audioTrackInput', { name: stream.label });
   return stream.label ?? stream.title ?? t('audioTrackN', { n: stream.index + 1 });
 }
 
@@ -98,9 +101,11 @@ export interface MediaStreamsState {
   streams: AudioStream[];
   durationSec: number | null;
   hasVideo: boolean | null;
+  // where the host serves its media from, as it says it (libraryPreview.ts checks it before use)
+  mediaBase: string | null;
 }
 
-const IDLE: MediaStreamsState = { status: 'idle', code: null, streams: [], durationSec: null, hasVideo: null };
+const IDLE: MediaStreamsState = { status: 'idle', code: null, streams: [], durationSec: null, hasVideo: null, mediaBase: null };
 const LOADING: MediaStreamsState = { ...IDLE, status: 'loading' };
 const failure = (code: string): MediaStreamsState => ({ ...IDLE, status: 'failed', code });
 
@@ -142,6 +147,7 @@ export function useMediaStreams(mediaId: string | undefined) {
         streams,
         durationSec: typeof body.durationSec === 'number' && isFinite(body.durationSec) && body.durationSec >= 0 && body.durationSec <= MAX_DURATION_SEC ? body.durationSec : null,
         hasVideo: typeof body.hasVideo === 'boolean' ? body.hasVideo : null,
+        mediaBase: typeof body.mediaBase === 'string' ? body.mediaBase : null,
       });
     };
     const timer = setTimeout(() => settle(failure('no_answer')), STREAMS_TIMEOUT_MS);

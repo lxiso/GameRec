@@ -424,6 +424,8 @@
     "audioAppsNone": "No other application has a window open.",
     "audioTrackCombined": "All sources mixed",
     "audioTrackN": "Track {{n}}",
+    "audioTrackOutput": "Output: {{name}}",
+    "audioTrackInput": "Input: {{name}}",
     "audioChannelsMono": "mono",
     "audioChannelsStereo": "stereo",
     "audioChannelsN": "{{count}} channels",

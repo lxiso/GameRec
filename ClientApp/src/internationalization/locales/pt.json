@@ -404,6 +404,8 @@
     "audioAppsNone": "Nenhum outro aplicativo tem uma janela aberta.",
     "audioTrackCombined": "Todas as fontes juntas",
     "audioTrackN": "Faixa {{n}}",
+    "audioTrackOutput": "Saída: {{name}}",
+    "audioTrackInput": "Entrada: {{name}}",
     "audioChannelsMono": "mono",
     "audioChannelsStereo": "estéreo",
     "audioChannelsN": "{{count}} canais",

@@ -37,7 +37,7 @@ export const MarkerToolbar: React.FC<Props> = ({ selected, duration, editable, o
 
   const button = 'rounded px-2 py-1 bg-white hover:bg-gray-100 disabled:opacity-40';
   return (
-    <div role='toolbar' aria-label={t('markerToolbar')} className='flex flex-wrap items-center gap-2 bg-gray-200 px-2 py-1 text-sm'>
+    <div role='toolbar' aria-label={t('markerToolbar')} className='flex flex-wrap items-center gap-2 bg-gray-200 px-2 py-1 text-sm text-gray-700'>
       <button type='button' className={button} onClick={onPrevious} aria-label={t('markerPrevious')}>{t('markerPrevious')}</button>
       <button type='button' className={button} onClick={onNext} aria-label={t('markerNext')}>{t('markerNext')}</button>
       {selected && <>

@@ -1063,6 +1063,18 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public async Task The_streams_message_says_where_the_media_is_served_from_only_with_an_answer() {
+            using var wire = new Wire();
+            wire.Rig.Probe.SourceProbe = Probes.Media(30, audio: 2);
+            var sent = new List<string>();
+            var messages = new ExportMessages(wire.Coordinator, (_, json) => sent.Add(json), null, () => "http://localhost:3001/media/tok");
+            await messages.HandleAsync("MediaStreams", JsonSerializer.Serialize(new { requestId = "s1", mediaId = "ext1" }));
+            await messages.HandleAsync("MediaStreams", JsonSerializer.Serialize(new { requestId = "s2", mediaId = "nope" }));
+            Assert.Equal("http://localhost:3001/media/tok", JsonDocument.Parse(sent[0]).RootElement.GetProperty("mediaBase").GetString());
+            Assert.DoesNotContain("media/tok", sent[1]);
+        }
+
+        [Fact]
         public async Task A_listener_that_throws_does_not_stop_the_export() {
             using var wire = new Wire();
             var throwing = new ExportMessages(wire.Coordinator, (_, _) => throw new InvalidOperationException("socket closed"), line => wire.Rig.Logs.Add(line));

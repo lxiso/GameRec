@@ -12,7 +12,7 @@ import { newRequestId } from './libraryRelink';
 //   AudioPreviewCancel {requestId}                                  -> AudioPreviewCancelAck (not waited for)
 //
 // An answer is used only when it is of the request in hand, for the media and track in hand, and its address is exactly
-// <the media base of this video>/.pv/<previewId>.m4a (the base is the part of the video's own address up to the token). Anything
+// <the media base of this video>/.pv/<previewId>.m4a (the base is the part of the video's own address up to the token, see previewBase). Anything
 // else is a failure. Any failure puts the original sound back and stops asking: the user retries (nothing loops by itself).
 
 export const PREVIEW_WINDOW_SEC = 60;
@@ -38,10 +38,11 @@ export function previewErrorKey(code: string | null | undefined): string {
   return code && KNOWN_PREVIEW_CODES.includes(code) ? `audioPreviewError_${code}` : 'audioPreviewError_other';
 }
 
-// Where the host serves the media of this run from (http://host:port/media/<token>), taken from the address of the video itself.
-// null when the video has no such address: then there is nothing the page could trust, and no preview
-export function previewBase(mediaUrl: string | null | undefined, folder: string | null | undefined): string | null {
-  for (const source of [mediaUrl, folder]) {
+// Where the host serves the media of this run from (http://host:port/media/<token>), taken from the address of the video itself,
+// or from what the host said with the streams of the media (hostBase) when the video is opened as a file, as the installed
+// application does on Windows. null when there is no such address: then there is nothing the page could trust, and no preview
+export function previewBase(mediaUrl: string | null | undefined, folder: string | null | undefined, hostBase?: string | null): string | null {
+  for (const source of [mediaUrl, folder, hostBase]) {
     const match = typeof source === 'string' ? /^(https?:\/\/[^/?#\s]+\/media\/[^/?#\s]+)(?:\/|$)/.exec(source) : null;
     if (match) return match[1];
   }

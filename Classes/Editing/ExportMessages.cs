@@ -54,7 +54,7 @@ namespace RePlays.Editing {
     //                       ExportStart {requestId?, mediaId, destinationId?, request}  -> ExportStarted {requestId?, ok, jobId?, code?}
     //                       ExportCancel {jobId}                         -> ExportCancelAck {jobId, ok, code?}
     //                       ExportProgress {jobId} | ExportResult {jobId} -> the last ExportProgress, or the ExportResult
-    //                       MediaStreams {requestId?, mediaId}            -> MediaStreams {requestId?, mediaId, ok, code?, durationSec, hasVideo, streams}
+    //                       MediaStreams {requestId?, mediaId}            -> MediaStreams {requestId?, mediaId, ok, code?, durationSec, hasVideo, streams, mediaBase?}
     //   host -> interface   ExportProgress {jobId, mediaId, state, stage, fraction}
     //                       ExportResult {jobId, mediaId, ok, state, code?, reason?, path?, destinationId, kind}
     //
@@ -68,11 +68,15 @@ namespace RePlays.Editing {
         readonly ExportCoordinator coordinator;
         readonly Action<string, string> send;
         readonly Action<string> log;
+        readonly Func<string> mediaBase;
 
-        public ExportMessages(ExportCoordinator coordinator, Action<string, string> send, Action<string> log = null) {
+        // mediaBase: where the media of the host is served from (the token included). The page needs it to accept the address of an
+        // audio preview: a video it opened as a file has no such address of its own
+        public ExportMessages(ExportCoordinator coordinator, Action<string, string> send, Action<string> log = null, Func<string> mediaBase = null) {
             this.coordinator = coordinator ?? throw new ArgumentNullException(nameof(coordinator));
             this.send = send ?? throw new ArgumentNullException(nameof(send));
             this.log = log ?? (_ => { });
+            this.mediaBase = mediaBase ?? (() => null);
         }
 
         public static bool Handles(string message) => Names.Contains(message);
@@ -159,7 +163,7 @@ namespace RePlays.Editing {
             string requestId = m != null && VideoList.IsValidRequestId(m.requestId) ? m.requestId : null;
             var result = await coordinator.StreamsAsync(m?.mediaId, cancel).ConfigureAwait(false);
             var streams = result.Streams.Select(s => new { index = s.Index, codec = s.Codec, channels = s.Channels, title = s.Title, durationSec = s.DurationSec, kind = s.Kind, label = s.Label });
-            Send("MediaStreams", new { requestId, mediaId = result.MediaId ?? Clip(m?.mediaId), ok = result.Ok, code = result.Code, durationSec = result.DurationSec, hasVideo = result.HasVideo, streams });
+            Send("MediaStreams", new { requestId, mediaId = result.MediaId ?? Clip(m?.mediaId), ok = result.Ok, code = result.Code, durationSec = result.DurationSec, hasVideo = result.HasVideo, streams, mediaBase = result.Ok ? mediaBase() : null });
         }
 
         public void SendProgress(ExportProgressEvent e) =>

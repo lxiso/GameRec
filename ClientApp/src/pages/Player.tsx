@@ -146,7 +146,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const [previewPick, setPreviewPick] = useState<{ mediaId: string | undefined; track: number | null }>({ mediaId: undefined, track: null });
   const previewTrack =
     current?.id && previewPick.mediaId === current.id && streams.status === 'ready' && streams.streams.some((s) => s.index === previewPick.track) ? previewPick.track : null;
-  const previewAddress = previewBase(current?.mediaUrl, current?.folder);
+  const previewAddress = previewBase(current?.mediaUrl, current?.folder, streams.mediaBase);
   const preview = useAudioPreview(videoElement, current?.id, previewAddress, previewTrack);
   // the cuts of this video: the host holds them by its id (a reference keeps them in this browser); a video with no id is kept
   // the old way, by its name
@@ -746,9 +746,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
   }
 
   return (
-    <div className='h-full flex flex-col'>
+    // the video takes what the timeline, the controls and the tools leave, and never less than half: beyond that the page scrolls
+    <div className='h-full flex flex-col overflow-y-auto'>
       <div
-        className='relative flex w-full h-full bg-black justify-center cursor-pointer'
+        className='relative flex flex-1 w-full min-h-[55%] bg-black justify-center cursor-pointer'
         onClick={() => {
           videoElement.current?.paused
             ? videoElement.current?.play()
@@ -765,7 +766,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
         />
       </div>
 
-      <div className='flex flex-initial h-20 grid grid-flow-row'>
+      <div className='flex flex-none h-20 grid grid-flow-row'>
         <div
           ref={timelineElement}
           className='w-full h-full overflow-x-scroll overflow-y-hidden bg-gray-400'
@@ -842,7 +843,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
         </div>
       </div>
 
-      <div className='flex flex-initial grid grid-flow-col'>
+      <div data-testid='player-controls' className='flex flex-none grid grid-flow-col'>
         <div className='flex justify-start'>
           <div className='border-2 rounded-b-lg'>
             <button
@@ -1047,64 +1048,6 @@ export const Player: React.FC<Props> = ({ videos }) => {
           )}
         </div>
 
-        <CutToolbar
-          canUndo={editing() && editor.history.past.length > 0}
-          canRedo={editing() && editor.history.future.length > 0}
-          canSplit={editing() && cutAt(cuts, videoElement.current?.currentTime ?? currentTime, selectedId) != null}
-          selected={selectedCut}
-          duration={durationNow()}
-          notice={notice}
-          onUndo={undoNow}
-          onRedo={redoNow}
-          onSplit={splitNow}
-          onDelete={() => deleteNow(selectedId)}
-          onBounds={(start, end) => selectedId != null && boundsNow(selectedId, start, end)}
-        />
-        <MarkerToolbar
-          selected={selectedBookmark ? { id: selectedBookmark.id, time: (selectedBookmark.time / 100) * durationNow(), label: selectedBookmark.label } : null}
-          duration={durationNow()}
-          editable={!external}
-          onChange={moveAndLabelMarker}
-          onJump={() => jumpToMarker(selectedBookmark)}
-          onPrevious={() => jumpRelativeMarker(-1)}
-          onNext={() => jumpRelativeMarker(1)}
-          onCutAround={cutAroundMarker}
-          onDelete={() => {
-            if (!selectedBookmark || external) return;
-            saveBookmarks(bookmarks.filter((bookmark) => bookmark.id !== selectedBookmark.id));
-            setSelectedBookmarkId(null);
-          }}
-        />
-        <DraftStatus
-          status={draft.status}
-          saveState={draft.saveState}
-          conflict={draft.conflict != null}
-          onRetry={draft.retry}
-          onKeepMine={draft.keepMine}
-          onUseHost={draft.useHost}
-        />
-        <AudioTrackList
-          status={streams.status}
-          code={streams.code}
-          streams={streams.streams}
-          selected={audio.selected}
-          muted={audio.muted}
-          disabled={isActive(exporting.state)}
-          onToggle={audio.toggle}
-          onAll={audio.selectAll}
-          onNone={audio.selectNone}
-          onRetry={streams.retry}
-          format={audioFormat}
-          onFormat={setAudioFormat}
-          onExtract={handleExtractTrack}
-          cutCount={cuts.length}
-          preview={
-            current?.id && previewAddress
-              ? { track: previewTrack, status: preview.status, code: preview.code, onSelect: (track) => setPreviewPick({ mediaId: current.id, track }), onRetry: preview.retry }
-              : undefined
-          }
-        />
-        <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
         <div className='flex justify-end'>
           <div className='border-2 rounded-b-lg bg-white overflow-hidden flex items-center'>
             <button
@@ -1194,6 +1137,68 @@ export const Player: React.FC<Props> = ({ videos }) => {
             </span>
           </div>
         </div>
+      </div>
+
+      {/* one under the other, below the row of the controls: inside it each would be a column of its own */}
+      <div data-testid='player-tools' className='flex flex-none flex-col'>
+        <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
+        <CutToolbar
+          canUndo={editing() && editor.history.past.length > 0}
+          canRedo={editing() && editor.history.future.length > 0}
+          canSplit={editing() && cutAt(cuts, videoElement.current?.currentTime ?? currentTime, selectedId) != null}
+          selected={selectedCut}
+          duration={durationNow()}
+          notice={notice}
+          onUndo={undoNow}
+          onRedo={redoNow}
+          onSplit={splitNow}
+          onDelete={() => deleteNow(selectedId)}
+          onBounds={(start, end) => selectedId != null && boundsNow(selectedId, start, end)}
+        />
+        <MarkerToolbar
+          selected={selectedBookmark ? { id: selectedBookmark.id, time: (selectedBookmark.time / 100) * durationNow(), label: selectedBookmark.label } : null}
+          duration={durationNow()}
+          editable={!external}
+          onChange={moveAndLabelMarker}
+          onJump={() => jumpToMarker(selectedBookmark)}
+          onPrevious={() => jumpRelativeMarker(-1)}
+          onNext={() => jumpRelativeMarker(1)}
+          onCutAround={cutAroundMarker}
+          onDelete={() => {
+            if (!selectedBookmark || external) return;
+            saveBookmarks(bookmarks.filter((bookmark) => bookmark.id !== selectedBookmark.id));
+            setSelectedBookmarkId(null);
+          }}
+        />
+        <DraftStatus
+          status={draft.status}
+          saveState={draft.saveState}
+          conflict={draft.conflict != null}
+          onRetry={draft.retry}
+          onKeepMine={draft.keepMine}
+          onUseHost={draft.useHost}
+        />
+        <AudioTrackList
+          status={streams.status}
+          code={streams.code}
+          streams={streams.streams}
+          selected={audio.selected}
+          muted={audio.muted}
+          disabled={isActive(exporting.state)}
+          onToggle={audio.toggle}
+          onAll={audio.selectAll}
+          onNone={audio.selectNone}
+          onRetry={streams.retry}
+          format={audioFormat}
+          onFormat={setAudioFormat}
+          onExtract={handleExtractTrack}
+          cutCount={cuts.length}
+          preview={
+            current?.id && previewAddress
+              ? { track: previewTrack, status: preview.status, code: preview.code, onSelect: (track) => setPreviewPick({ mediaId: current.id, track }), onRetry: preview.retry }
+              : undefined
+          }
+        />
       </div>
     </div>
   );

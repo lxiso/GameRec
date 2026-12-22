@@ -30,6 +30,29 @@ namespace RePlays.Classes.Utils {
         // where the video files and thumbnails are served from. The interface puts the game and the file name after it
         public static string MediaBaseUrl => $"http://localhost:{Port}{gate.MediaRequestPath}";
 
+        // for a host that works without the server: a failure is written down and nothing else happens
+        public static void TryStart() {
+            try {
+                Start();
+            }
+            catch (Exception e) {
+                Logger.WriteLine($"Local web server could not start: {e.GetType().Name}: {e.Message}");
+            }
+        }
+
+        // the recordings folder, made when it does not exist yet (a new install). One that cannot be reached serves nothing, and what
+        // does not live in it is still served
+        static IFileProvider PlaysFolderProvider() {
+            string folder = Functions.GetPlaysFolder();
+            try {
+                return new PhysicalFileProvider(Directory.CreateDirectory(folder).FullName);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) {
+                Logger.WriteLine($"The recordings folder is not served: {e.GetType().Name}: {e.Message}");
+                return new NullFileProvider();
+            }
+        }
+
         public static void Start() {
             if (isRunning) {
                 return;
@@ -48,7 +71,7 @@ namespace RePlays.Classes.Utils {
 
                     // Serve videos, under a path that holds the token: the files the library keeps elsewhere by media id (.ext/),
                     // then the recordings folder
-                    MediaPipeline.UseLibraryMedia(app, gate, Functions.GetExternalMediaResolver, new PhysicalFileProvider(Functions.GetPlaysFolder()), Functions.GetAudioPreviewService);
+                    MediaPipeline.UseLibraryMedia(app, gate, Functions.GetExternalMediaResolver, PlaysFolderProvider(), Functions.GetAudioPreviewService);
 
                     app.UseFileServer();
 
@@ -66,7 +89,7 @@ namespace RePlays.Classes.Utils {
                     });
                 })
                 .UseWebRoot(webRootDir).Build();
-            server.RunAsync();
+            server.RunAsync().ContinueWith(run => Logger.WriteLine($"Local web server stopped: {run.Exception.GetBaseException().Message}"), TaskContinuationOptions.OnlyOnFaulted);
             isRunning = true;
             Logger.WriteLine("Local web server started with WebRoot dir: " + webRootDir);
         }

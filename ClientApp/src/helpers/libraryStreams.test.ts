@@ -71,15 +71,18 @@ describe('parseStreams', () => {
   });
 
   it('names a track by what the recorder wrote, then by its title, then by its number', () => {
-    const t = ((key: string, o?: any) => (o ? `${key}${o.n}` : key)) as any;
+    const t = ((key: string, o?: any) => (o ? `${key}:${o.name ?? o.n}` : key)) as any;
     const out = parseStreams([
       stream(0, { title: 'x', kind: 'combined', label: null }),
       stream(1, { title: 'x', kind: 'input', label: ' Mic\u0007 ' }),
       stream(2, { title: 'In the file', kind: 'application', label: 7 }),
       stream(3, { title: 'In the file', kind: 'other', label: 'not trusted' }),
       stream(4, { title: null }),
+      stream(5, { kind: 'output', label: 'Default Device' }),
+      stream(6, { kind: 'input', label: 'Default Device' }),
+      stream(7, { title: 'In the file', kind: 'input', label: null }),
     ])!;
-    expect(out.map((s) => trackName(s, t))).toEqual(['audioTrackCombined', 'Mic', 'In the file', 'In the file', 'audioTrackN5']);
+    expect(out.map((s) => trackName(s, t))).toEqual(['audioTrackCombined', 'audioTrackInput:Mic', 'In the file', 'In the file', 'audioTrackN:5', 'audioTrackOutput:Default Device', 'audioTrackInput:Default Device', 'In the file']);
   });
 
   it('accepts an empty list (a source with no audio)', () => {
