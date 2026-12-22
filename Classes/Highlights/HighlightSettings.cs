@@ -7,8 +7,9 @@ namespace RePlays.Highlights {
     // session's game title
     public static class HighlightGames {
         public const string CounterStrike2 = "Counter-Strike 2";
+        public const string LeagueOfLegends = "League of Legends";
 
-        public static readonly string[] Supported = [CounterStrike2];
+        public static readonly string[] Supported = [CounterStrike2, LeagueOfLegends];
     }
 
     public static class HighlightEventTypes {

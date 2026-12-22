@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 
 namespace RePlays.Services {
     public static class IntegrationService {
-        private const string LEAGUE_OF_LEGENDS = "League of Legends";
+        private const string LEAGUE_OF_LEGENDS = RePlays.Highlights.HighlightGames.LeagueOfLegends;
         private const string PUBG = "PLAYERUNKNOWN'S BATTLEGROUNDS";
         private const string CS2 = RePlays.Highlights.HighlightGames.CounterStrike2;
         private const string CSGO = "Counter-Strike Global Offensive";

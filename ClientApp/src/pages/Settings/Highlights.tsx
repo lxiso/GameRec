@@ -159,9 +159,11 @@ export const Highlights: React.FC<Props> = ({ settings, captureSettings, updateS
               <span className='text-xs text-gray-700 dark:text-gray-400'>
                 {t('settingsHighlightsItem19')}
               </span>
-              <span className='text-xs text-gray-700 dark:text-gray-400'>
-                {t('settingsHighlightsItem17')}
-              </span>
+              {gameName === 'Counter-Strike 2' && (
+                <span className='text-xs text-gray-700 dark:text-gray-400'>
+                  {t('settingsHighlightsItem17')}
+                </span>
+              )}
             </div>
           );
         })}

@@ -1,157 +1,99 @@
-﻿using RePlays.Services;
+using RePlays.Highlights;
+using RePlays.Services;
 using RePlays.Utils;
 using System;
-using System.IO;
 using System.Linq;
 using System.Net.Http;
-using System.Text.Json;
-using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
-using Timer = System.Timers.Timer;
-
 
 namespace RePlays.Integrations {
     internal class LeagueOfLegendsIntegration : Integration {
-        static Timer timer;
+        const string Address = "https://127.0.0.1:2999/liveclientdata/allgamedata";
+        static readonly TimeSpan Interval = TimeSpan.FromMilliseconds(250);
 
-        public PlayerStats stats;
+        readonly CancellationTokenSource stop = new();
+        readonly LeagueMatchTracker tracker = new();
+        Task polling = Task.CompletedTask;
+        bool unreadableLogged;
+
+        // of the last match seen, null while there was none
+        volatile LeagueReading latest;
 
         public override Task Start() {
             Logger.WriteLine("Starting League Of Legends integration");
-            stats = new PlayerStats();
-            timer = new() {
-                Interval = 250,
-            };
-
-            timer.Elapsed += async (sender, e) => {
-                using var handler = new HttpClientHandler {
-                    ServerCertificateCustomValidationCallback = (message, cert, chain, errors) => true
-                };
-                string result = "";
-                using HttpClient client = new(handler);
-                try {
-                    result = await client.GetStringAsync("https://127.0.0.1:2999/liveclientdata/allgamedata");
-                    JsonDocument doc = JsonDocument.Parse(result);
-                    JsonElement root = doc.RootElement;
-
-                    if (!root.TryGetProperty("events", out JsonElement eventList)) {
-                        return;
-                    }
-                    else {
-                        if (!eventList.TryGetProperty("Events", out JsonElement events)) {
-                            return;
-                        }
-                        else {
-                            if (!events.EnumerateArray().Any(
-                                element => element.TryGetProperty("EventName", out JsonElement propertyValue) &&
-                                propertyValue.GetString() == "GameStart")) {
-                                return;
-                            }
-                        }
-                    }
-
-                    string username = "";
-
-                    // lulzsun: now, i no longer play LOL so i am not exactly sure of this,
-                    // but how come api documentation sample does not use 'riotId'? is it wrong or 
-                    // is it not updated?
-                    // https://static.developer.riotgames.com/docs/lol/liveclientdata_sample.json
-                    // just incase, we will fallback to using the 'summonerName' property if it fails
-                    if (root.TryGetProperty("activePlayer", out JsonElement activePlayer) &&
-                        activePlayer.TryGetProperty("riotId", out JsonElement id)) {
-                        username = id.GetString();
-                    }
-                    else if (root.TryGetProperty("activePlayer", out activePlayer) &&
-                        activePlayer.TryGetProperty("summonerName", out id)) {
-                        username = id.GetString();
-                    }
-
-                    // Parsing all players
-                    JsonElement allPlayers = root.GetProperty("allPlayers");
-                    JsonElement currentPlayer = allPlayers
-                        .EnumerateArray()
-                        .FirstOrDefault(playerElement => {
-                            // lulzsun: same issue from above applies here...
-                            if (playerElement.TryGetProperty("riotId", out JsonElement id)) {
-                                return id.GetString() == username;
-                            }
-                            return playerElement.GetProperty("summonerName").GetString() == username;
-                        });
-
-                    int currentKills = currentPlayer.GetProperty("scores").GetProperty("kills").GetInt32();
-                    if (currentKills != stats.Kills) {
-                        BookmarkService.AddBookmark(new Bookmark { type = Bookmark.BookmarkType.Kill });
-                        Console.WriteLine("Kills changed to: " + currentKills);
-                    }
-
-                    int currentDeaths = currentPlayer.GetProperty("scores").GetProperty("deaths").GetInt32();
-                    if (currentDeaths != stats.Deaths) {
-                        BookmarkService.AddBookmark(new Bookmark { type = Bookmark.BookmarkType.Death });
-                        Console.WriteLine("Deaths changed to: " + currentDeaths);
-                    }
-
-                    int currentAssists = currentPlayer.GetProperty("scores").GetProperty("assists").GetInt32();
-                    if (currentAssists != stats.Assists) {
-                        BookmarkService.AddBookmark(new Bookmark { type = Bookmark.BookmarkType.Assist });
-                        Console.WriteLine("Assists changed to: " + currentAssists);
-                    }
-
-                    stats.Kills = currentKills;
-                    stats.Deaths = currentDeaths;
-                    stats.Assists = currentAssists;
-                    stats.Champion = currentPlayer.GetProperty("rawChampionName").GetString().Replace("game_character_displayname_", "").Replace("FiddleSticks", "Fiddlesticks");
-                    stats.Win = root.GetProperty("events").GetProperty("Events")
-                        .EnumerateArray()
-                        .Where(eventElement => eventElement.GetProperty("EventName").GetString() == "GameEnd")
-                        .Select(eventElement => eventElement.GetProperty("Result").GetString() switch {
-                            "Win" => true,
-                            "Lose" => false,
-                            _ => (bool?)null
-                        })
-                        .FirstOrDefault();
-                }
-                catch (Exception ex) {
-                    if (ex.GetType() != typeof(HttpRequestException)) {
-                        Logger.WriteLine(ex.ToString());
-                        Logger.WriteLine("Provided json: " + Regex.Replace(result, @"\n|\r\n", ""));
-                        // just shutdown at this point, its probably broken
-                        await Shutdown();
-                    }
-                }
-            };
-            timer.Start();
-            Logger.WriteLine("Successfully started League Of Legends integration");
+            polling = Task.Run(Poll);
             return Task.CompletedTask;
         }
 
-        public override Task Shutdown() {
-            if (timer.Enabled) {
-                timer.Stop();
-                timer.Dispose();
-                Logger.WriteLine("Shutting down League Of Legends integration");
+        // one question at a time: the next one waits for the answer, so an event is never seen twice
+        async Task Poll() {
+            // the game signs its own certificate, and this address never leaves the computer
+            using var handler = new HttpClientHandler { ServerCertificateCustomValidationCallback = (_, _, _, _) => true, UseProxy = false };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(3) };
+            while (!stop.IsCancellationRequested) {
+                try {
+                    var askedAt = DateTime.Now;
+                    string answer = await client.GetStringAsync(Address, stop.Token);
+                    Process(answer, askedAt);
+                }
+                catch (HttpRequestException) { } // no match going on
+                catch (OperationCanceledException) { } // stopping, or no answer in time
+                catch (Exception e) {
+                    Logger.WriteLine($"League Of Legends integration: {e.Message}");
+                }
+                try {
+                    await Task.Delay(Interval, stop.Token);
+                }
+                catch (OperationCanceledException) { }
             }
-            else {
-                Logger.WriteLine("Already shutdown League Of Legends integration!");
+        }
+
+        void Process(string answer, DateTime observedAt) {
+            var reading = LeagueLiveGame.Read(answer);
+            if (reading == null) {
+                // normal while a match loads. The text has the names of the players, so only its size is written
+                if (!unreadableLogged) Logger.WriteLine($"League Of Legends: no stats of the player in the answer yet ({answer.Length} characters)");
+                unreadableLogged = true;
+                return;
             }
-            return Task.CompletedTask;
+            unreadableLogged = false;
+            latest = reading;
+
+            var observation = tracker.Observe(reading);
+            foreach (string anomaly in observation.Anomalies) Logger.WriteLine("League Of Legends anomaly: " + anomaly);
+            // a group of auto highlights does not take events of the next match
+            if (observation.NewMatch) HighlightService.SealOpenGroup();
+
+            foreach (var type in observation.Events.GroupBy(e => e.Type)) {
+                if (HighlightService.IsEnabledFor(HighlightGames.LeagueOfLegends, type.Key)) {
+                    foreach (var ev in type) {
+                        HighlightService.TryHandleEvent(HighlightGames.LeagueOfLegends, ev.Type, LeagueMatchTracker.EventId(observation.MatchSeq, ev.Type, ev.Counter), observedAt);
+                    }
+                }
+                else {
+                    BookmarkService.AddBookmark(new Bookmark { type = Enum.Parse<Bookmark.BookmarkType>(type.Key) }, observedAt);
+                }
+            }
+            if (observation.JustEnded) HighlightService.SealOpenGroup();
+        }
+
+        public override async Task Shutdown() {
+            Logger.WriteLine("Shutting down League Of Legends integration");
+            stop.Cancel();
+            await polling;
         }
 
         public void UpdateMetadataWithStats(string videoPath) {
+            var stats = latest;
+            if (stats == null) return; // no match in this recording: nothing to say of it
             Functions.UpdateMetadata(videoPath, metadata => {
-                metadata.kills = stats.Kills;
-                metadata.assists = stats.Assists;
-                metadata.deaths = stats.Deaths;
+                metadata.kills = stats.Stats.Kills;
+                metadata.assists = stats.Stats.Assists;
+                metadata.deaths = stats.Stats.Deaths;
                 metadata.champion = stats.Champion;
                 metadata.win = stats.Win;
             });
         }
-    }
-
-    public class PlayerStats {
-        public int Kills { get; set; }
-        public int Assists { get; set; }
-        public int Deaths { get; set; }
-        public string Champion { get; set; }
-        public bool? Win { get; set; }
     }
 }
