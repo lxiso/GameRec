@@ -7,9 +7,8 @@ namespace RePlays.Capture {
 
     // what a source is aimed at. Pid/Exe/Title/Class identify a game or a window; MonitorId a screen
     public sealed record CaptureTarget(CaptureSourceKind Kind, int Pid = 0, string Exe = null, string Title = null, string WindowClass = null, string MonitorId = null, string GameName = null) {
-        // the source settings string libobs wants for a window: title:class:exe
-        public string WindowString => $"{Escape(Title)}:{Escape(WindowClass)}:{Exe}";
-        private static string Escape(string s) => (s ?? "").Replace(":", "#3A");
+        // the source settings string libobs wants for a window: title:class:exe, the exe by its file name (Exe can be a path)
+        public string WindowString => ObsWindow.Encode(Title, WindowClass, System.IO.Path.GetFileName(Exe));
         public string Key => Kind == CaptureSourceKind.Monitor ? "monitor:" + MonitorId : $"{Kind}:{Pid}";
     }
 

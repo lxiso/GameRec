@@ -12,6 +12,22 @@ namespace RePlays.Tests {
             Assert.Equal(expected, ObsWindow.Encode(title, cls, exe));
         }
 
+        // how libobs takes the string apart (ms_build_window_strings): split at every ':', the first three parts, unescaped
+        private static string[] ReadByLibobs(string window) =>
+            window.Split(':').Take(3).Select(p => p.Replace("#3A", ":").Replace("#22", "#")).ToArray();
+
+        [Theory]
+        [InlineData("Counter-Strike: Source")]
+        [InlineData("NieR:Automata")]
+        [InlineData("A: B: C #1")]
+        [InlineData("Plain")]
+        public void LibobsReadsBackTheTitleTheClassAndTheExecutableOfTheGame(string title) {
+            Assert.Equal([title, "Valve001", "hl2.exe"], ReadByLibobs(ObsWindow.Encode(title, "Valve001", "hl2.exe")));
+            // the target of a source switch holds the path of the executable, and libobs compares its name
+            string path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "hl2.exe");
+            Assert.Equal([title, "Valve001", "hl2.exe"], ReadByLibobs(new CaptureTarget(CaptureSourceKind.Game, 1, path, title, "Valve001").WindowString));
+        }
+
         [Fact]
         public void EachExecutableIsListedOnceByNameWithoutTheApplicationItself() {
             var list = AudioApplicationList.From([

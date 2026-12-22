@@ -337,7 +337,7 @@ namespace RePlays.Recorders {
 
             windowHandle = session.WindowHandle;
 #if WINDOWS
-            var recordWindow = windowHandle == IntPtr.Zero ? "" : WindowService.GetWindowTitle(windowHandle) + ":" + WindowService.GetClassName(windowHandle) + ":" + Path.GetFileName(session.Exe);
+            var recordWindow = windowHandle == IntPtr.Zero ? "" : ObsWindow.Encode(WindowService.GetWindowTitle(windowHandle), WindowService.GetClassName(windowHandle), Path.GetFileName(session.Exe));
 #else
             var recordWindow = windowHandle + "\r\n" + WindowService.GetWindowTitle(windowHandle) + "\r\n" + WindowService.GetClassName(windowHandle);
 #endif
@@ -350,10 +350,7 @@ namespace RePlays.Recorders {
             audioEncoders.TryAdd("combined", obs_audio_encoder_create(audioEncoderId, "combined", IntPtr.Zero, 0, IntPtr.Zero));
             obs_encoder_set_audio(audioEncoders["combined"], obs_get_audio());
             trackMap = null;
-            if (ProfileService.HasExperimental("audioTrackPlan")) {
-                string gameWindow = windowHandle == IntPtr.Zero ? "" : ObsWindow.Encode(WindowService.GetWindowTitle(windowHandle), WindowService.GetClassName(windowHandle), Path.GetFileName(session.Exe));
-                SetupPlannedAudio(session.GameTitle, gameWindow, session.IsIdle);
-            }
+            if (ProfileService.HasExperimental("audioTrackPlan")) SetupPlannedAudio(session.GameTitle, recordWindow, session.IsIdle);
             else
 #if WINDOWS
             if (captureSettings.captureGameAudio && !session.IsIdle) CreateAudioApplicationSource(new AudioApplication(session.GameTitle, recordWindow));
