@@ -450,8 +450,9 @@ namespace RePlays.Recorders {
 
                 // Some users still have 'fragmented_mp4' as their format even if Replay Buffer is enabled. 
                 // Verify if the selected format is compatible with the replay buffer. 
-                // If not compatible, default to 'mp4' to ensure proper functionality.
-                obs_data_set_string(bufferOutputSettings, "extension", captureSettings.fileFormat.isReplayBufferCompatible ? captureSettings.fileFormat.format : "mp4");
+                // If not compatible, default to 'mp4' to ensure proper functionality. The settings of a new install said it
+                // was compatible, so the name of a format is never used as an extension: no clip could be saved with it
+                obs_data_set_string(bufferOutputSettings, "extension", captureSettings.fileFormat.isReplayBufferCompatible ? captureSettings.fileFormat.GetFileExtension() : "mp4");
                 obs_data_set_int(bufferOutputSettings, "max_time_sec", captureSettings.replayBufferDuration);
                 obs_data_set_int(bufferOutputSettings, "max_size_mb", captureSettings.replayBufferSize);
                 output = obs_output_create("replay_buffer", "replay_buffer_output", bufferOutputSettings, IntPtr.Zero);
@@ -819,12 +820,6 @@ namespace RePlays.Recorders {
             return true;
         }
 
-        private static string GetLastReplayPath(IntPtr ph) {
-            calldata_t pathcd = new();
-            if (!proc_handler_call(ph, "get_last_replay", pathcd)) return null;
-            return calldata_get_string(pathcd, "path", out string path) ? path : null;
-        }
-
         // saves the replay buffer and returns the file only once libobs reports a path different
         // from the previous save. The only place that saves it: the gate is held until the file is
         // confirmed, so the "saved" signal of one save can never complete another. It touches no
@@ -842,7 +837,7 @@ namespace RePlays.Recorders {
                 if (!ReplayBufferActive || output == IntPtr.Zero) return ReplaySaveResult.Fail("the recording stopped");
 
                 var ph = obs_output_get_proc_handler(output);
-                string previous = GetLastReplayPath(ph);
+                string previous = LastReplayPath.Read(ph);
                 requestedAt = DateTime.Now;
                 lastSaveRequest = requestedAt;
                 Logger.WriteLine("Trying to save replay buffer");
@@ -854,7 +849,7 @@ namespace RePlays.Recorders {
                 // not trusted since it can belong to an earlier save (see ReplaySaveConfirmer)
                 var watch = Stopwatch.StartNew();
                 string path = await ReplaySaveConfirmer.WaitForNewFileAsync(
-                    () => GetLastReplayPath(ph),
+                    () => LastReplayPath.Read(ph),
                     previous,
                     () => {
                         var signal = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -1193,6 +1188,8 @@ namespace RePlays.Recorders {
             // before the bookmarks are saved: an integration that reads the matches when it stops adds its own here
             var integration = await IntegrationService.StopAsync();
             try {
+                // a replay buffer has no file of the whole recording to write them next to
+                if (isReplayBuffer) integration = null;
                 if (integration is LeagueOfLegendsIntegration lol) lol.UpdateMetadataWithStats(session.VideoSavePath);
                 else if (integration is DeadlockIntegration deadlock) deadlock.UpdateMetadataWithStats(session.VideoSavePath);
             }
