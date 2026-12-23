@@ -753,11 +753,12 @@ namespace RePlays.Utils {
         }
 
         // the sidecar of a clip made by an export: where it came from (the file name only) and the game of its source
-        static void AnnotateEditedClip(string finalPath, string parentFileName, string game) {
+        static void AnnotateEditedClip(string finalPath, string parentFileName, string game, string title = null) {
             UpdateMetadata(finalPath, metadata => {
+                metadata.title = title;
                 metadata.parentFile = parentFileName;
                 metadata.source = ClipExporter.SourceKind;
-                metadata.game = GameNames.Sanitize(game);
+                if (game != null) metadata.game = GameNames.Sanitize(game);
             });
         }
 
@@ -768,8 +769,13 @@ namespace RePlays.Utils {
         // id (the library for a recording, the external resolver for a reference), the job is the one CreateClips uses and the
         // destination is the library's Exports folder (there is no picker of other destinations yet)
         public static ExportMessages GetExportMessages() {
+            GetExportCoordinator();
+            return exportMessages;
+        }
+
+        static ExportCoordinator GetExportCoordinator() {
             lock (listingLock) {
-                if (exportMessages != null) return exportMessages;
+                if (exportCoordinator != null) return exportCoordinator;
                 var facade = GetLibraryFacade();
                 // the index is read before the first message: the resolver only looks records up, and nothing else may have loaded it yet
                 facade.EnsureStoreLoaded();
@@ -780,7 +786,7 @@ namespace RePlays.Utils {
                         var clip = SettingsService.Settings.clipSettings;
                         return new ClipEncoderPreference(clip.reEncode, clip.renderCodec, clip.renderHardware, clip.renderQuality, clip.renderCustomFps);
                     },
-                    (finalPath, source) => AnnotateEditedClip(finalPath, source.FileName, source.Game),
+                    (finalPath, source) => AnnotateEditedClip(finalPath, source.FileName, source.Game, source.Title),
                     progress => exportMessages?.SendProgress(progress),
                     result => exportMessages?.SendResult(result),
                     log: line => Logger.WriteLine(line),
@@ -793,7 +799,7 @@ namespace RePlays.Utils {
                     () => RePlays.Classes.Utils.WebServer.MediaBaseUrl);
                 // a job in hand is told to stop when the application closes: its working folder is cleaned and nothing half made is published
                 AppDomain.CurrentDomain.ProcessExit += (_, _) => coordinator.CancelAll();
-                return exportMessages;
+                return coordinator;
             }
         }
 
@@ -854,7 +860,14 @@ namespace RePlays.Utils {
             lock (listingLock) {
                 return projectMessages ??= new MontageProjectMessages(GetProjectStore(),
                     (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
-                    line => Logger.WriteLine(line));
+                    line => Logger.WriteLine(line),
+                    (project, reply) => GetExportCoordinator().StartMontage(project, reply, _ => WebMessage.SendMessage(
+#if RELEASE && WINDOWS
+                        GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, true)
+#else
+                        GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy)
+#endif
+                    )));
             }
         }
 
@@ -881,6 +894,7 @@ namespace RePlays.Utils {
             return new ExportJobServices {
                 Destinations = new ExportDestinations(GetPlaysFolder(), () => [], () => GetLibraryFacade().Store.Roots),
                 Probe = new FfmpegExportProbe(tools),
+                SourceProbe = new FfmpegExportProbe(tools, measureVideoSpan: false),
                 Runner = new FfmpegProcessRunner(tools),
                 // the same policy as the library's own work: a re-encode does not start beside a recording
                 ReencodeBlocked = () => (SettingsService.Settings.storageSettings.library?.import?.pauseWhileRecording ?? true) && RecordingService.IsRecording,

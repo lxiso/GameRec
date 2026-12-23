@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
+using RePlays.Capture;
 using RePlays.Library;
 
 namespace RePlays.Editing {
@@ -70,11 +71,16 @@ namespace RePlays.Editing {
     // What the host hands to a job. SourcePath is the file of the media, resolved by the host from the media's id
     // (TryResolveMedia) and passed down as an absolute path: the client never sends it, and neither the destination nor any
     // temporary comes from the client: DestinationId is an id the host knows (null is the library)
-    public sealed record ExportJobInput(string SourcePath, ExportRequest Request, string DestinationId = null, string JobId = null);
+    //
+    // Montage: the excerpts of several videos, resolved the same way. Then there is no SourcePath, and of the request only the
+    // name and the encoder count
+    public sealed record ExportJobInput(string SourcePath, ExportRequest Request, string DestinationId = null, string JobId = null, MontageInput Montage = null);
 
     public sealed class ExportJobServices {
         public required ExportDestinations Destinations { get; init; }
         public required IExportProbe Probe { get; init; }
+        // reads the sources of a montage, which can be many and long: only their streams and length are needed. Null: Probe
+        public IExportProbe SourceProbe { get; init; }
         public required IProcessRunner Runner { get; init; }
         // jobs that share a gate run their re-encodes one at a time; the default is the gate of the process, so separate
         // services still queue together (inject another one only to isolate a test)
@@ -198,25 +204,53 @@ namespace RePlays.Editing {
 
         readonly List<string> leftoversOfAcquire = [];
 
-        async Task<Outcome> ExecuteAsync(CancellationToken cancel) {
-            cancel.ThrowIfCancellationRequested();
+        // what there is to do, once the sources were measured. Source: the media the destination must not be the folder of (null
+        // for a montage: it may use the clips of the folder it is published in, and publishing never replaces a file)
+        sealed record Work(string Source, bool Reencode, ExportExpectation Expected, string Name, string Extension, Func<string, ExportCommands> Build);
 
-            // 1. the source and the request, against what ffprobe measures
+        async Task<(Work Work, Outcome Refusal)> PrepareAsync(CancellationToken cancel) {
             string source = input.SourcePath;
             var inspector = services.Workspace.Inspector;
-            if (!TrustedSource(source, inspector, out string why)) return Fail(ExportFailure.InvalidSource, why);
+            if (!TrustedSource(source, inspector, out string why)) return (null, Fail(ExportFailure.InvalidSource, why));
 
             var sourceProbe = await services.Probe.ProbeAsync(source, cancel).ConfigureAwait(false);
             var validation = ExportRequestValidator.Validate(input.Request, sourceProbe, services.Limits);
-            if (!validation.Valid) return Fail(ExportFailure.InvalidRequest, validation.Reason);
+            if (!validation.Valid) return (null, Fail(ExportFailure.InvalidRequest, validation.Reason));
             var plan = validation.Plan;
             if (plan.Kind == ExportKind.Video) {
                 var packets = plan.VideoMode == VideoMode.Auto ? await services.Probe.ProbePacketsAsync(source, cancel).ConfigureAwait(false) : null;
                 plan = plan with { VideoMode = ExportModeResolver.Resolve(plan.VideoMode, plan.Plan.Segments, packets) };
             }
+            return (new Work(source, plan.VideoMode == VideoMode.Reencode, ExportExpectation.From(plan), plan.Name, plan.Extension,
+                output => ExportArgs.Build(plan, new ExportPaths(source, output, workspace.NewTempPath), services.WindowsPaths)), null);
+        }
+
+        async Task<(Work Work, Outcome Refusal)> PrepareMontageAsync(CancellationToken cancel) {
+            var montage = input.Montage;
+            var probes = new Dictionary<string, MediaProbe>(StringComparer.Ordinal);
+            foreach (string source in (montage.Clips ?? []).Select(c => c.Path).Distinct(StringComparer.Ordinal)) {
+                if (!TrustedSource(source, services.Workspace.Inspector, out string why)) return (null, Fail(ExportFailure.InvalidSource, why));
+                probes[source] = await (services.SourceProbe ?? services.Probe).ProbeAsync(source, cancel).ConfigureAwait(false);
+            }
+            var plan = MontagePlanner.Plan(montage.Clips, probes);
+            if (!plan.Valid) return (null, Fail(ExportFailure.InvalidRequest, plan.Reason));
+            var encoder = ExportRequestValidator.EncoderValid(input.Request.Encoder) ? input.Request.Encoder : null;
+            // the length is exact by construction, so the joins get no tolerance of their own
+            var expected = new ExportExpectation(ExportKind.Video, plan.TotalSec, 1, 1, [2]);
+            return (new Work(null, true, expected, ExportNames.Sanitize(input.Request.DesiredName), ".mp4",
+                output => MontageArgs.Build(plan.Pieces, montage.Height, encoder, output, workspace.NewTempPath, services.WindowsPaths)), null);
+        }
+
+        async Task<Outcome> ExecuteAsync(CancellationToken cancel) {
+            cancel.ThrowIfCancellationRequested();
+
+            // 1. the sources and the request, against what ffprobe measures
+            var inspector = services.Workspace.Inspector;
+            var (work, refusal) = input.Montage != null ? await PrepareMontageAsync(cancel).ConfigureAwait(false) : await PrepareAsync(cancel).ConfigureAwait(false);
+            if (refusal != null) return refusal;
 
             // 2. the destination, by policy: an id the host knows, never a path
-            var resolution = services.Destinations.Resolve(input.DestinationId, source);
+            var resolution = services.Destinations.Resolve(input.DestinationId, work.Source);
             if (!resolution.Ok) {
                 var failure = resolution.Failure == DestinationFailure.UnknownDestination ? ExportFailure.UnknownDestination : ExportFailure.DestinationRejected;
                 return Fail(failure, resolution.Detail, resolution.Failure);
@@ -224,7 +258,7 @@ namespace RePlays.Editing {
             var destination = resolution.Destination;
 
             // a re-encode waits its turn, still queued (and cancellable); a copy goes on
-            if (plan.VideoMode == VideoMode.Reencode) {
+            if (work.Reencode) {
                 if (Blocked()) return Fail(ExportFailure.EncoderInUse);
                 lease = await services.Gate.EnterAsync(cancel).ConfigureAwait(false);
                 if (Blocked()) return Fail(ExportFailure.EncoderInUse);
@@ -243,8 +277,8 @@ namespace RePlays.Editing {
             string output;
             ExportCommands commands;
             try {
-                output = workspace.NewTempPath("output" + plan.Extension);
-                commands = ExportArgs.Build(plan, new ExportPaths(source, output, workspace.NewTempPath), services.WindowsPaths);
+                output = workspace.NewTempPath("output" + work.Extension);
+                commands = work.Build(output);
             }
             catch (Exception e) when (e is ArgumentException or IOException) {
                 return Fail(ExportFailure.ArgumentsRejected, e.Message);
@@ -280,14 +314,14 @@ namespace RePlays.Editing {
             // 6. the output is measured before it is anything else
             Report(ExportState.Verifying, "verifying");
             var outputProbe = await services.Probe.ProbeAsync(output, cancel).ConfigureAwait(false);
-            var verdict = ExportVerifier.Verify(ExportExpectation.From(plan), outputProbe);
+            var verdict = ExportVerifier.Verify(work.Expected, outputProbe);
             if (!verdict.Accepted) return Fail(ExportFailure.VerificationRejected, verdict.Reason);
 
             // 7. the destination is looked at again by Publish, which then moves the file without replacing anything. Once
             //    moved it is published and nothing cancels it
             cancel.ThrowIfCancellationRequested();
             Report(ExportState.Publishing, "publishing");
-            var published = workspace.Publish(output, plan.Name + plan.Extension, cancel);
+            var published = workspace.Publish(output, work.Name + work.Extension, cancel);
             if (published.Ok) {
                 finalPath = published.FinalPath;
                 return new Outcome(ExportState.Done);

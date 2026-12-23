@@ -606,7 +606,8 @@ namespace RePlays.Utils {
                 case "ProjectGet":
                 case "ProjectCreate":
                 case "ProjectSave":
-                case "ProjectDelete": {
+                case "ProjectDelete":
+                case "ProjectExport": {
                         // the media of a project are ids; the projects are files of the settings folder
                         var projects = GetProjectMessages();
                         await Task.Run(() => projects.Handle(webMessage.message, webMessage.data));

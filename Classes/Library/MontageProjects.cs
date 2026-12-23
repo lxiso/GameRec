@@ -302,19 +302,27 @@ namespace RePlays.Library {
     //                       ProjectSave {requestId?, projectId, baseRevision, name, height?, clips}       -> ProjectSaved
     //                       ProjectDelete {requestId?, projectId}          -> ProjectDeleted {requestId?, projectId, ok, code?}
     //
+    //                       ProjectExport {requestId?, projectId, baseRevision}
+    //                         -> ExportStarted {requestId?, ok, jobId?, code?, missing?}, then the ExportProgress and ExportResult of
+    //                            the job, with the id of the project as mediaId. What is exported is the project the host holds,
+    //                            and only when it is the revision the user is looking at
+    //
     // Project and ProjectSaved are {requestId?, projectId, ok, code?, recovered, project?}; a clip is {mediaId, start, end} in
     // seconds. On a revision_conflict the project is the one the host holds. Nothing the interface sends names a file
     public sealed class MontageProjectMessages {
         public const int MaxDataLength = 128 * 1024;
-        public static readonly IReadOnlyList<string> Names = ["ProjectList", "ProjectGet", "ProjectCreate", "ProjectSave", "ProjectDelete"];
+        public static readonly IReadOnlyList<string> Names = ["ProjectList", "ProjectGet", "ProjectCreate", "ProjectSave", "ProjectDelete", "ProjectExport"];
 
         static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
 
         readonly MontageProjectStore store;
         readonly Action<string, string> send;
         readonly Action<string> log;
+        readonly Action<MontageProject, Action<ExportStartOutcome>> export;
 
-        public MontageProjectMessages(MontageProjectStore store, Action<string, string> send, Action<string> log = null) {
+        // export: starts the export of a project and answers once (ExportCoordinator.StartMontage)
+        public MontageProjectMessages(MontageProjectStore store, Action<string, string> send, Action<string> log = null, Action<MontageProject, Action<ExportStartOutcome>> export = null) {
+            this.export = export;
             this.store = store ?? throw new ArgumentNullException(nameof(store));
             this.send = send ?? throw new ArgumentNullException(nameof(send));
             this.log = log ?? (_ => { });
@@ -333,6 +341,14 @@ namespace RePlays.Library {
                     return new MontageOutcome(true, null);
                 });
                 Send("Projects", new { requestId, ok = listed.Ok, code = listed.Code, projects = rows ?? [] });
+                return;
+            }
+            if (message == "ProjectExport") {
+                var held = m == null ? new MontageOutcome(false, MontageCodes.InvalidRequest) : Run(message, () => store.Get(m.projectId));
+                string refused = !held.Ok ? held.Code : held.Project.Revision != m.baseRevision ? MontageCodes.RevisionConflict : export == null ? MontageCodes.Unexpected : null;
+                void Answer(ExportStartOutcome o) => Send("ExportStarted", new { requestId, ok = o.Ok, jobId = o.JobId, code = o.Code, missing = o.Missing });
+                if (refused != null) Answer(new ExportStartOutcome(false, null, refused));
+                else export(held.Project, Answer);
                 return;
             }
             var outcome = m == null ? new MontageOutcome(false, MontageCodes.InvalidRequest) : Run(message, () => message switch {
