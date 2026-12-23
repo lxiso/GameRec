@@ -8,13 +8,14 @@ import { isActive, startMontage, useExport } from '../helpers/libraryExport';
 import {
   HEIGHTS, MAX_CLIPS, MIN_CLIP_SEC, MontageClip, addClips, clock, duplicateClip, lengthOf, makeClip, moveClip, removeClip, splitClip, trimClip,
 } from '../helpers/montage';
-import { MAX_FADE_SEC, MAX_VOLUME, MontageTrack, previewIsPartial, setClip } from '../helpers/montage';
+import { MAX_FADE_SEC, MAX_TITLE_LENGTH, MAX_VOLUME, MontageTrack, TITLE_PLACES, previewIsPartial, setClip, setShape, titleIsOver } from '../helpers/montage';
 import {
   createProject, editProject, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
 } from '../helpers/montageSession';
 import { AudioStream, trackName, useMediaStreams } from '../helpers/libraryStreams';
 import { usePlayback } from '../helpers/montagePlayback';
 import { useMusicPlayback } from '../helpers/montageMusic';
+import { titleImage, useTitleCanvas } from '../helpers/montageTitle';
 
 const BUTTON =
   'border border-gray-500 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-gray-900 hover:text-white disabled:opacity-40 disabled:pointer-events-none dark:border-gray-400 dark:text-gray-300';
@@ -228,6 +229,8 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   );
   const preview = usePlayback(clips, addressOf);
   useMusicPlayback(music?.url ?? null, doc?.music?.volume ?? 1, preview);
+  const title = doc?.title ?? null;
+  const titleCanvas = useTitleCanvas(title, doc?.height ?? 1080, doc?.vertical ?? false);
   const selected = clips[preview.index];
   const durationOf = (clip: MontageClip) => media?.get(clip.mediaId)?.durationSec ?? 0;
   const missing = media ? clips.filter((c) => !there(c)).length : 0;
@@ -253,7 +256,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   }, [pendingShow]);
 
   const add = (item: LibraryItem) => {
-    const clip = makeClip(item.id, item.durationSec ?? 0);
+    const clip = makeClip(item.id, item.durationSec ?? 0, doc?.vertical);
     if (clip) edit((list) => addClips(list, [clip]));
   };
 
@@ -262,7 +265,8 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
     if (!wantExport || !project) return;
     if (project.save === 'saved') {
       setWantExport(false);
-      startMontage(id, project.revision);
+      const now = project.history!.present;
+      startMontage(id, project.revision, now.title && titleImage(now.title, now.height, now.vertical));
     } else if (project.save === 'failed' || project.save === 'conflict') setWantExport(false);
   }, [wantExport, project, id]);
 
@@ -324,6 +328,10 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           {t(`editorSave_${project.save}`)}
         </span>
         <div className='ml-auto flex items-center gap-2'>
+          <select aria-label={t('editorShape')} className={`${FIELD} dark:bg-gray-800`} disabled={locked} value={doc.vertical ? '9:16' : '16:9'} onChange={(e) => editProject(id, (d) => setShape(d, e.target.value === '9:16'))}>
+            <option value='16:9'>16:9</option>
+            <option value='9:16'>9:16</option>
+          </select>
           <select aria-label={t('editorHeight')} className={`${FIELD} dark:bg-gray-800`} disabled={locked} value={doc.height} onChange={(e) => editProject(id, () => ({ height: Number(e.target.value) }))}>
             {HEIGHTS.map((h) => (
               <option key={h} value={h}>{`${h}p`}</option>
@@ -370,10 +378,14 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
 
       <div className='flex flex-1 gap-3'>
         <div className='flex min-w-0 flex-1 flex-col gap-2'>
-          <div className='relative min-h-[14rem] flex-1 overflow-hidden rounded-md bg-black'>
+          <div className='relative flex min-h-[14rem] flex-1 items-center justify-center overflow-hidden rounded-md bg-gray-900' style={{ containerType: 'size' } as React.CSSProperties}>
+            {/* the frame of the video that comes out, as large as it fits */}
+            <div data-testid='frame' className='relative overflow-hidden bg-black' style={{ aspectRatio: doc.vertical ? '9 / 16' : '16 / 9', width: doc.vertical ? 'min(100cqw, 56.25cqh)' : 'min(100cqw, 177.78cqh)' }}>
             {preview.videos.map((ref, i) => (
-              <video key={i} ref={ref} data-testid={`preview-${i}`} preload='auto' playsInline className={`absolute inset-0 h-full w-full object-contain ${preview.slot === i && selected && there(selected) ? '' : 'invisible'}`} />
+              <video key={i} ref={ref} data-testid={`preview-${i}`} preload='auto' playsInline className={`absolute inset-0 h-full w-full bg-black ${preview.slot === i && selected && there(selected) ? '' : 'invisible'}`} />
             ))}
+            {title && <canvas ref={titleCanvas} data-testid='title' className={`pointer-events-none absolute inset-0 z-10 h-full w-full ${titleIsOver(title, preview.position) ? '' : 'invisible'}`} />}
+            </div>
             {(!selected || (media && !there(selected))) && (
               <div className='absolute inset-0 flex items-center justify-center text-sm text-gray-300'>{t(selected ? 'editorClipMissing' : 'editorNoClips')}</div>
             )}
@@ -416,6 +428,40 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
               <Slider label={t('editorFade')} value={selected.fade} max={MAX_FADE_SEC} step={0.1} text={`${selected.fade.toFixed(1)} s`} disabled={preview.index === clips.length - 1}
                 onChange={(fade) => edit((list) => setClip(list, selected.key, { fade }), `fade:${selected.key}`)} />
             )}
+            {selected && (
+              <div className='flex flex-col gap-1'>
+                <label className='flex items-center gap-3 text-sm'>
+                  <span className='w-40'>{t('editorFraming')}</span>
+                  <select aria-label={t('editorFraming')} className={`${FIELD} dark:bg-gray-800`} value={selected.crop === null ? 'whole' : 'fill'} onChange={(e) => edit((list) => setClip(list, selected.key, { crop: e.target.value === 'fill' ? 0.5 : null }))}>
+                    <option value='whole'>{t('editorFramingWhole')}</option>
+                    <option value='fill'>{t('editorFramingFill')}</option>
+                  </select>
+                </label>
+                {selected.crop !== null && (
+                  <Slider label={t('editorFramingPart')} value={selected.crop} max={1} step={0.01} text={percent(selected.crop)} onChange={(crop) => edit((list) => setClip(list, selected.key, { crop }), `crop:${selected.key}`)} />
+                )}
+              </div>
+            )}
+            <div className='flex flex-col gap-1'>
+              <div className='flex items-center gap-2'>
+                <input aria-label={t('editorTitle')} placeholder={t('editorTitle')} className={`${FIELD} w-64`} maxLength={MAX_TITLE_LENGTH} value={title?.text ?? ''}
+                  onChange={(e) => {
+                    const text = e.target.value;
+                    editProject(id, (d) => ({ title: text.trim() ? { place: 'bottom', seconds: 4, ...d.title, text } : null }), 'title');
+                  }} />
+                {title && (
+                  <select aria-label={t('editorTitlePlace')} className={`${FIELD} dark:bg-gray-800`} value={title.place} onChange={(e) => editProject(id, (d) => ({ title: d.title && { ...d.title, place: e.target.value as typeof title.place } }))}>
+                    {TITLE_PLACES.map((place) => (
+                      <option key={place} value={place}>{t(`editorTitle_${place}`)}</option>
+                    ))}
+                  </select>
+                )}
+              </div>
+              {title && (
+                <Slider label={t('editorTitleFor')} value={title.seconds} max={15} step={0.5} text={title.seconds === 0 ? t('editorTitleAll') : `${title.seconds.toFixed(1)} s`}
+                  onChange={(seconds) => editProject(id, (d) => ({ title: d.title && { ...d.title, seconds } }), 'titleFor')} />
+              )}
+            </div>
             {doc.music ? (
               <div className='flex items-center gap-3'>
                 <Slider label={music?.name || t('editorMusic')} value={doc.music.volume} max={MAX_VOLUME} step={0.05} text={percent(doc.music.volume)} onChange={(volume) => editProject(id, (d) => ({ music: d.music && { ...d.music, volume } }), 'music')} />

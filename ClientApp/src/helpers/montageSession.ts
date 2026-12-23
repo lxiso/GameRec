@@ -92,7 +92,9 @@ const patch = (id: string, change: Partial<Session>) => {
 const toDoc = (project: any): MontageDoc => ({
   name: String(project.name ?? ''),
   height: Number(project.height) || 1080,
-  clips: (project.clips ?? []).map((c: any) => ({ key: newKey(), mediaId: String(c.mediaId), start: Number(c.start), end: Number(c.end), tracks: c.tracks ?? null, fade: Number(c.fade) || 0 })),
+  clips: (project.clips ?? []).map((c: any) => ({ key: newKey(), mediaId: String(c.mediaId), start: Number(c.start), end: Number(c.end), tracks: c.tracks ?? null, fade: Number(c.fade) || 0, crop: c.crop ?? null })),
+  vertical: project.vertical === true,
+  title: project.title ?? null,
   music: project.music ?? null,
 });
 

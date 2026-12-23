@@ -11,6 +11,15 @@ export interface MontageClip {
   tracks: MontageTrack[] | null;
   // how long it dissolves into the next excerpt, in seconds; 0 is a plain cut
   fade: number;
+  // null: the whole picture, with bars. Else it fills the frame, and this is the part that stays, from 0 (left, top) to 1
+  crop: number | null;
+}
+
+// over the video from its beginning, for so many seconds (0: all of it)
+export interface MontageTitle {
+  text: string;
+  place: 'top' | 'middle' | 'bottom';
+  seconds: number;
 }
 
 export interface MontageTrack {
@@ -25,7 +34,11 @@ export interface MontageMusic {
 
 export interface MontageDoc {
   name: string;
+  // the shorter side of the video that comes out
   height: number;
+  // 9:16 in place of 16:9
+  vertical: boolean;
+  title: MontageTitle | null;
   clips: MontageClip[];
   music: MontageMusic | null;
 }
@@ -36,6 +49,13 @@ export const MAX_VOLUME = 2;
 export const MAX_FADE_SEC = 2;
 export const MAX_HISTORY = 100;
 export const HEIGHTS = [720, 1080, 1440, 2160];
+export const MAX_TITLE_LENGTH = 120;
+export const TITLE_PLACES: MontageTitle['place'][] = ['top', 'middle', 'bottom'];
+
+export const frameOf = (height: number, vertical: boolean) => {
+  const longer = (height * 16) / 9;
+  return vertical ? { width: height, height: longer } : { width: longer, height };
+};
 
 let keys = 0;
 export const newKey = () => `c${++keys}`;
@@ -72,8 +92,8 @@ export function locate(clips: MontageClip[], time: number): { index: number; at:
   return { index: clips.length - 1, at: clips[clips.length - 1].end };
 }
 
-export const makeClip = (mediaId: string, durationSec: number): MontageClip | null =>
-  mediaId && isFinite(durationSec) && durationSec >= MIN_CLIP_SEC ? { key: newKey(), mediaId, start: 0, end: Math.floor(durationSec * 1000) / 1000, tracks: null, fade: 0 } : null;
+export const makeClip = (mediaId: string, durationSec: number, vertical = false): MontageClip | null =>
+  mediaId && isFinite(durationSec) && durationSec >= MIN_CLIP_SEC ? { key: newKey(), mediaId, start: 0, end: Math.floor(durationSec * 1000) / 1000, tracks: null, fade: 0, crop: vertical ? 0.5 : null } : null;
 
 export const addClips = (clips: MontageClip[], added: MontageClip[], at = clips.length): MontageClip[] =>
   [...clips.slice(0, at), ...added, ...clips.slice(at)].slice(0, MAX_CLIPS);
@@ -116,8 +136,14 @@ export function splitClip(clips: MontageClip[], key: string, at: number): Montag
   return [...clips.slice(0, index), { ...clip, end: cut, fade: 0 }, { ...clip, key: newKey(), start: cut }, ...clips.slice(index + 1)];
 }
 
-export const setClip = (clips: MontageClip[], key: string, change: Partial<Pick<MontageClip, 'tracks' | 'fade'>>) =>
+export const setClip = (clips: MontageClip[], key: string, change: Partial<Pick<MontageClip, 'tracks' | 'fade' | 'crop'>>) =>
   clips.map((c) => (c.key === key ? { ...c, ...change } : c));
+
+// a wide picture in a vertical video would be a strip between two bars: it fills the frame, until the user says otherwise
+export const setShape = (doc: MontageDoc, vertical: boolean): Partial<MontageDoc> =>
+  vertical === doc.vertical ? {} : { vertical, clips: doc.clips.map((c) => ({ ...c, crop: vertical ? c.crop ?? 0.5 : null })) };
+
+export const titleIsOver = (title: MontageTitle | null, position: number) => !!title && (title.seconds === 0 || position < title.seconds);
 
 // the volume the preview gives the sound of an excerpt. The page can only play the first stream of a video, and no louder than it
 // is: anything else is heard in the exported file
@@ -163,13 +189,16 @@ export const sameDoc = (a: MontageDoc, b: MontageDoc) =>
 export const plain = (doc: MontageDoc) => ({
   name: doc.name,
   height: doc.height,
+  vertical: doc.vertical,
+  title: doc.title && { text: doc.title.text, place: doc.title.place, seconds: doc.title.seconds },
   music: doc.music && { id: doc.music.id, volume: doc.music.volume },
   clips: doc.clips.map(plainClip),
 });
-export const plainClip = ({ mediaId, start, end, tracks, fade }: MontageClip) => ({
+export const plainClip = ({ mediaId, start, end, tracks, fade, crop }: MontageClip) => ({
   mediaId, start, end,
   ...(tracks && { tracks: tracks.map(({ index, volume }) => ({ index, volume })) }),
   ...(fade > 0 && { fade }),
+  ...(crop !== null && { crop }),
 });
 
 export function clock(seconds: number, tenths = false): string {

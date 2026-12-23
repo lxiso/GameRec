@@ -347,8 +347,9 @@ function fresh(mediaId: string, kind: ExportKind, format: AudioFormat | null, tr
 
 // A project of the editor as one video. The host exports the project it keeps, when it is still at this revision; the events of the
 // job name the project where those of a cut name the media, so the rest is the same
-export function startMontage(projectId: string, revision: number): boolean {
-  return launch(projectId, 'video', false, null, null, (requestId) => postMessage('ProjectExport', { requestId, projectId, baseRevision: revision }));
+// titleImage: the title of the project, drawn (montageTitle.ts)
+export function startMontage(projectId: string, revision: number, titleImage: string | null = null): boolean {
+  return launch(projectId, 'video', false, null, null, (requestId) => postMessage('ProjectExport', { requestId, projectId, baseRevision: revision, ...(titleImage && { titleImage }) }));
 }
 
 function begin(mediaId: string | undefined, kind: ExportKind, segments: ExportSegment[], invalid: boolean, request: object, format: AudioFormat | null, track: number | null): boolean {

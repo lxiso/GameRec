@@ -249,6 +249,42 @@ describe('the editor', () => {
     expect(screen.getByRole('slider', { name: 'editorSound' })).toBeTruthy();
   });
 
+  it('makes a vertical video, with the part of each excerpt that stays, seen as it is chosen', () => {
+    open();
+    expect(video(0).style.objectFit).toBe('contain');
+    fireEvent.change(screen.getByLabelText('editorShape'), { target: { value: '9:16' } });
+    expect([video(0).style.objectFit, video(0).style.objectPosition, screen.getByTestId('frame').style.aspectRatio]).toEqual(['cover', '50% 50%', '9 / 16']);
+    slide('editorFramingPart', '0.2');
+    expect(video(0).style.objectPosition).toBe('20% 20%');
+    wait();
+    expect(last('ProjectSave')).toMatchObject({ vertical: true, title: null });
+    expect(last('ProjectSave').clips.map((c: any) => c.crop)).toEqual([0.2, 0.5, 0.5]);
+    fireEvent.change(screen.getByLabelText('editorFraming'), { target: { value: 'whole' } });
+    expect(video(0).style.objectFit).toBe('contain');
+    expect(screen.queryByRole('slider', { name: 'editorFramingPart' })).toBeNull();
+  });
+
+  it('writes a title over the beginning, and exports it as the picture that is shown', () => {
+    const texts: string[] = [];
+    vi.spyOn(window.HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ measureText: (s: string) => ({ width: s.length * 10 }), strokeText: () => undefined, fillText: (s: string) => texts.push(s) } as any);
+    vi.spyOn(window.HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,UE5H');
+    open();
+    expect(screen.queryByTestId('title')).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', { name: 'editorTitle' }), { target: { value: 'Best of' } });
+    fireEvent.change(screen.getByLabelText('editorTitlePlace'), { target: { value: 'top' } });
+    slide('editorTitleFor', '3');
+    const canvas = screen.getByTestId('title') as HTMLCanvasElement;
+    expect([canvas.width, canvas.height, canvas.className.includes('invisible'), texts[0]]).toEqual([1920, 1080, false, 'Best of']);
+    slide('editorPosition', '3');
+    expect(canvas.className).toContain('invisible');
+    fireEvent.click(button('editorExport'));
+    expect(last('ProjectSave').title).toEqual({ text: 'Best of', place: 'top', seconds: 3 });
+    saved(5);
+    expect(last('ProjectExport')).toMatchObject({ projectId: 'p1', baseRevision: 5, titleImage: 'UE5H' });
+    fireEvent.change(screen.getByRole('textbox', { name: 'editorTitle' }), { target: { value: ' ' } });
+    expect(screen.queryByTestId('title')).toBeNull();
+  });
+
   it('takes a music, plays it with the preview, and refuses to export when its file is gone', () => {
     const made: HTMLAudioElement[] = [];
     const Real = window.Audio;

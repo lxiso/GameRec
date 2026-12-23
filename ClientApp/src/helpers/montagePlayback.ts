@@ -9,6 +9,10 @@ const END_SLACK_SEC = 0.02;
 
 type Slot = 0 | 1;
 
+// the picture in the frame, by the same rule as the exported file (MontageArgs.Picture)
+const frame = (el: HTMLVideoElement, clip: MontageClip) =>
+  Object.assign(el.style, { objectFit: clip.crop === null ? 'contain' : 'cover', objectPosition: `${(clip.crop ?? 0.5) * 100}% ${(clip.crop ?? 0.5) * 100}%` });
+
 export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip) => string | null) {
   const videos = [useRef<HTMLVideoElement>(null), useRef<HTMLVideoElement>(null)];
   const [slot, setSlot] = useState<Slot>(0);
@@ -26,6 +30,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     const el = element(which);
     const address = clip ? live.current.addressOf(clip) : null;
     if (!el || !clip || !address) return false;
+    frame(el, clip);
     if (el.dataset.address !== address) {
       el.dataset.address = address;
       el.src = address;
@@ -45,7 +50,10 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     videos.forEach((v) => v.current && Object.assign(v.current.style, { visibility: '', opacity: '', zIndex: '' }));
     const clip = clips.find((c) => c.key === cursor?.key);
     const el = element(slot);
-    if (clip && el) el.volume = previewVolume(clip);
+    if (clip && el) {
+      el.volume = previewVolume(clip);
+      frame(el, clip);
+    }
   };
 
   const playable = (from: number) => {
@@ -167,11 +175,11 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
 
   useEffect(() => {
     if (!playing) return;
-    let frame = requestAnimationFrame(function tick() {
+    let request = requestAnimationFrame(function tick() {
       step();
-      if (live.current.playing) frame = requestAnimationFrame(tick);
+      if (live.current.playing) request = requestAnimationFrame(tick);
     });
-    return () => cancelAnimationFrame(frame);
+    return () => cancelAnimationFrame(request);
   }, [playing, step]);
 
   // no frame is drawn while the window is hidden, so nothing would stop an excerpt at its end
