@@ -297,8 +297,8 @@
     "editorSeparate": "Cada faixa",
     "editorShape": "Formato",
     "editorFraming": "Enquadramento",
-    "editorFramingWhole": "Imagem inteira",
-    "editorFramingFill": "Preencher o quadro",
+    "editorFramingWhole": "Inteiro",
+    "editorFramingFill": "Preencher",
     "editorFramingPart": "Parte que fica",
     "editorTitle": "Título",
     "editorTitlePlace": "Posição do título",
@@ -914,6 +914,17 @@
     "playerExport": "Exportar clipe",
     "playerOpenEditor": "Abrir no editor",
     "playerAudio": "Áudio do clipe",
-    "playerExtractOptions": "Opções para extrair o áudio"
+    "playerExtractOptions": "Opções para extrair o áudio",
+    "editorLibrary": "Seus vídeos",
+    "editorAddNamed": "Adicionar {{name}}",
+    "editorClipOf": "Trecho {{n}}, {{name}}",
+    "editorFromTo": "{{start}} a {{end}} do vídeo",
+    "editorFadeNone": "Nenhuma",
+    "editorFadeSoft": "Suave",
+    "editorFadeFor": "Duração da transição",
+    "editorWhole": "Vídeo final",
+    "editorVolume": "Volume da prévia",
+    "editorTimeline": "Linha do tempo da montagem",
+    "editorTrackVideo": "Vídeo"
   }
 }

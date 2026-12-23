@@ -27,6 +27,21 @@ const PATHS = {
   listen: (
     <path d='M5 15v-2a7 7 0 0 1 14 0v2M5 15h3v5H6a1 1 0 0 1-1-1zM19 15h-3v5h2a1 1 0 0 0 1-1z' />
   ),
+  copy: (
+    <>
+      <rect x='8' y='8' width='12' height='12' rx='2' />
+      <path d='M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3' />
+    </>
+  ),
+  title: <path d='M5 8V5h14v3M12 5v14M9 19h6' />,
+  music: (
+    <>
+      <circle cx='6.5' cy='18' r='2.5' />
+      <circle cx='16.5' cy='16' r='2.5' />
+      <path d='M9 18V6l10-2v12' />
+    </>
+  ),
+  close: <path d='M6 6l12 12M18 6L6 18' />,
   stop: <rect x='7' y='7' width='10' height='10' rx='1.5' fill='currentColor' />,
   download: <path d='M12 4v11M8 11l4 4 4-4M4 19h16' />,
   upload: <path d='M12 15V4M8 8l4-4 4 4M4 19h16' />,

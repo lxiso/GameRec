@@ -146,6 +146,23 @@ code {
   font-family: source-code-pro, Menlo, Monaco, Consolas, 'Courier New', monospace;
 }
 
+/* an unseen slider over a timeline: a thumb without width puts the value exactly under the mouse */
+.scrub {
+  opacity: 0;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 1px;
+  height: 100%;
+}
+
+/* what the user can take to another place, against the rule above for everything else */
+[draggable='true'] {
+  -webkit-user-drag: element;
+}
+
 .dropdown:focus-within .dropdown-menu {
   opacity: 1;
   transform: translate(0) scale(1);

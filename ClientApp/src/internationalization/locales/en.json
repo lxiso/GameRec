@@ -315,8 +315,8 @@
     "editorSeparate": "Each track",
     "editorShape": "Format",
     "editorFraming": "Framing",
-    "editorFramingWhole": "Whole picture",
-    "editorFramingFill": "Fill the frame",
+    "editorFramingWhole": "Whole",
+    "editorFramingFill": "Fill",
     "editorFramingPart": "Part that stays",
     "editorTitle": "Title",
     "editorTitlePlace": "Place of the title",
@@ -927,6 +927,17 @@
     "playerExport": "Export clip",
     "playerOpenEditor": "Open in the editor",
     "playerAudio": "Clip audio",
-    "playerExtractOptions": "Audio extraction options"
+    "playerExtractOptions": "Audio extraction options",
+    "editorLibrary": "Your videos",
+    "editorAddNamed": "Add {{name}}",
+    "editorClipOf": "Clip {{n}}, {{name}}",
+    "editorFromTo": "{{start}} to {{end}} of the video",
+    "editorFadeNone": "None",
+    "editorFadeSoft": "Smooth",
+    "editorFadeFor": "Length of the dissolve",
+    "editorWhole": "Final video",
+    "editorVolume": "Preview volume",
+    "editorTimeline": "Timeline of the montage",
+    "editorTrackVideo": "Video"
   }
 }

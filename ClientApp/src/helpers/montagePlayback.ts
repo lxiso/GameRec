@@ -13,15 +13,15 @@ type Slot = 0 | 1;
 const frame = (el: HTMLVideoElement, clip: MontageClip) =>
   Object.assign(el.style, { objectFit: clip.crop === null ? 'contain' : 'cover', objectPosition: `${(clip.crop ?? 0.5) * 100}% ${(clip.crop ?? 0.5) * 100}%` });
 
-export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip) => string | null) {
+export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip) => string | null, master = 1) {
   const videos = [useRef<HTMLVideoElement>(null), useRef<HTMLVideoElement>(null)];
   const [slot, setSlot] = useState<Slot>(0);
   const [playing, setPlaying] = useState(false);
   // where the preview is: an excerpt, and a moment of its video
   const [cursor, setCursor] = useState<{ key: string; at: number } | null>(null);
-  // dissolving: the next excerpt already plays, over this one
-  const live = useRef({ clips, addressOf, slot, cursor, playing, dissolving: false });
-  live.current = { ...live.current, clips, addressOf };
+  // master: how loud the whole preview is, which changes nothing in the project. dissolving: the next excerpt already plays, over this one
+  const live = useRef({ clips, addressOf, slot, cursor, playing, master, dissolving: false });
+  live.current = { ...live.current, clips, addressOf, master };
 
   const element = (which: Slot) => videos[which].current;
 
@@ -51,7 +51,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     const clip = clips.find((c) => c.key === cursor?.key);
     const el = element(slot);
     if (clip && el) {
-      el.volume = previewVolume(clip);
+      el.volume = previewVolume(clip) * live.current.master;
       frame(el, clip);
     }
   };
@@ -148,8 +148,8 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
       }
       const part = Math.min(1, into / overlap);
       over.style.opacity = String(part);
-      el.volume = previewVolume(clip) * Math.cos((part * Math.PI) / 2);
-      over.volume = previewVolume(next) * Math.sin((part * Math.PI) / 2);
+      el.volume = previewVolume(clip) * live.current.master * Math.cos((part * Math.PI) / 2);
+      over.volume = previewVolume(next) * live.current.master * Math.sin((part * Math.PI) / 2);
       return;
     }
     const next = playable(index + 1);
@@ -207,7 +207,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
   useEffect(() => {
     if (!live.current.dissolving) settle();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [clips]);
+  }, [clips, master]);
 
   const index = clips.findIndex((c) => c.key === cursor?.key);
   const position = index < 0 ? 0 : startOf(clips, index) + Math.min(lengthOf(clips[index]), Math.max(0, cursor!.at - clips[index].start));
