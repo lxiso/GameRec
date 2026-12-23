@@ -176,6 +176,23 @@ namespace RePlays.Services {
                 }
             }
 
+            // the gate of its own keeps the end of a recording from waiting for a long export
+            private static readonly Lazy<ClipCutter> autoClipCutter = new(() => {
+                string folder = GetFFmpegFolder();
+                var tools = new FfmpegTools(Path.Join(folder, "ffmpeg"), Path.Join(folder, "ffprobe")) { LowPriority = true };
+                return new ClipCutter(tools, m => Logger.WriteLine("[highlights] " + m), new RePlays.Editing.ReencodeGate());
+            });
+
+            public async Task<double?> TrimClipAsync(string path, TrimPlan cut) {
+                // the cut is made beside the file and takes its place only after it was measured
+                var result = await autoClipCutter.Value.CutAsync(path, path, cut);
+                if (!result.Success) {
+                    Logger.WriteLine($"[highlights] {Path.GetFileName(path)} could not be cut: {result.Error}");
+                    return null;
+                }
+                return result.Probe?.FormatDuration ?? cut.Length;
+            }
+
             public void PublishClip(string path, IReadOnlyList<ClipMarker> markers, AutoClipInfo info) {
                 // a replay saved to the staging folder (the clip shortcuts are on) becomes a session of the
                 // game that is on, where the library lists it and the markers are written next to it
@@ -183,7 +200,11 @@ namespace RePlays.Services {
                 UpdateMetadata(path, metadata => {
                     metadata.bookmarks.AddRange(markers.Select(ToBookmark));
                     // only clips with auto highlights carry it
-                    if (info != null) metadata.autoClip = info;
+                    if (info != null) {
+                        metadata.autoClip = info;
+                        // the library may have listed the file, and measured it, before it was cut
+                        metadata.duration = info.actualLength;
+                    }
                     metadata.parentFile = RunningSessionFile();
                     FillCaptureInfo(metadata);
                 });

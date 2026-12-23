@@ -1,4 +1,5 @@
-﻿using System;
+﻿using RePlays.Capture;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -66,6 +67,9 @@ namespace RePlays.Highlights {
         // waits (for a limited time) for the file to exist and stop growing, then measures it
         Task<ClipFileInfo> InspectClipAsync(string path);
         void DeleteClipFile(string path);
+        // leaves only that part in the file and returns its new length, or null when it could not be cut (the file is
+        // then as it was)
+        Task<double?> TrimClipAsync(string path, TrimPlan cut) => Task.FromResult<double?>(null);
         // writes the markers (and the auto clip info, when the clip has auto events) into the
         // metadata and refreshes the library
         void PublishClip(string path, IReadOnlyList<ClipMarker> markers, AutoClipInfo info);
@@ -91,6 +95,9 @@ namespace RePlays.Highlights {
         private readonly List<ManualRequest> manualPending = new();
         // markers of a save that failed, kept for the next one while the buffer still holds them
         private readonly List<HighlightEvent> carry = new();
+        // clips that are saved and still being cut. That runs outside the queue: the next save has a deadline to meet,
+        // and would lose the start of its clip if it waited for this
+        private readonly List<Task> cutting = new();
         // set when the recording is ending, until the next one starts
         private bool closed;
         private int legacyCounter;
@@ -100,7 +107,7 @@ namespace RePlays.Highlights {
         }
 
         public bool HasPending {
-            get { lock (sync) return scheduler.HasPending || manualPending.Count > 0 || clipPending.Count > 0; }
+            get { lock (sync) return scheduler.HasPending || manualPending.Count > 0 || clipPending.Count > 0 || cutting.Count > 0; }
         }
 
         public bool IsEnabledFor(string game, string type) {
@@ -159,6 +166,13 @@ namespace RePlays.Highlights {
             finally {
                 queue.Release();
             }
+            await FinishCutsAsync();
+        }
+
+        private async Task FinishCutsAsync() {
+            Task[] running;
+            lock (sync) running = cutting.ToArray();
+            await Task.WhenAll(running);
         }
 
         // saves what is waiting now, together with every hotkey press registered so far.
@@ -166,6 +180,13 @@ namespace RePlays.Highlights {
         // then on no event and no press is taken until ResetSession, since it could not be saved
         // anymore. Waits for a save that is running. Returns whether a clip was saved
         public async Task<bool> FlushAsync(FlushReason reason, bool closeIntake = false) {
+            bool saved = await FlushGroupsAsync(reason, closeIntake);
+            // the caller ends the recording after this, and a clip is published with what the recording is
+            await FinishCutsAsync();
+            return saved;
+        }
+
+        private async Task<bool> FlushGroupsAsync(FlushReason reason, bool closeIntake) {
             await queue.WaitAsync();
             try {
                 IReadOnlyList<EventGroup> groups;
@@ -417,6 +438,42 @@ namespace RePlays.Highlights {
                 return SaveOutcome.Failed;
             }
 
+            if (plan.Dropped.Count > 0) {
+                host.Log("Events not inside the saved clip: " + string.Join(", ", plan.Dropped.Select(e => e.EventId)));
+            }
+
+            var cut = ClipPlanner.Cut(plan, group.Events, group.Window, settings.minClipSec);
+            if (cut == null) {
+                Publish(save.Path, plan, group, manualOnly);
+            }
+            else {
+                var task = CutAndPublishAsync(save.Path, plan, cut, group);
+                lock (sync) cutting.Add(task);
+                _ = task.ContinueWith(t => { lock (sync) cutting.Remove(t); }, TaskContinuationOptions.ExecuteSynchronously);
+            }
+            return new SaveOutcome(true, missingManual);
+        }
+
+        // never throws: a clip that cannot be cut is published as it was saved, longer than asked for but not lost
+        private async Task CutAndPublishAsync(string path, ClipPlan plan, TrimPlan cut, EventGroup group) {
+            try {
+                double? length = null;
+                try {
+                    length = await host.TrimClipAsync(path, cut);
+                }
+                catch (Exception e) {
+                    host.Log("Auto clip could not be cut: " + e);
+                }
+                if (length == null) host.Log($"Auto clip kept with all of its {plan.Length:0.#}s, it could not be cut to {cut.Length:0.#}s");
+                Publish(path, length == null ? plan : ClipPlanner.AfterCut(plan, cut, length.Value), group, false);
+            }
+            catch (Exception e) {
+                host.Log("Auto clip failed: " + e);
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Auto clip failed, details were written to the logs"));
+            }
+        }
+
+        private void Publish(string path, ClipPlan plan, EventGroup group, bool manualOnly) {
             int droppedAuto = plan.Dropped.Count(e => e.IsAuto);
             AutoClipInfo info = null;
             if (!manualOnly) {
@@ -429,12 +486,9 @@ namespace RePlays.Highlights {
                     droppedEvents = droppedAuto > 0 ? droppedAuto : null,
                 };
             }
-            if (plan.Dropped.Count > 0) {
-                host.Log("Events not inside the saved clip: " + string.Join(", ", plan.Dropped.Select(e => e.EventId)));
-            }
-            host.PublishClip(save.Path, plan.Markers, info);
+            host.PublishClip(path, plan.Markers, info);
 
-            if (manualOnly) return new SaveOutcome(true, missingManual);
+            if (manualOnly) return;
 
             int autoMarkers = plan.Markers.Count(m => m.Source == "auto");
             string events = autoMarkers == 1 ? "1 event" : autoMarkers + " events";
@@ -446,7 +500,6 @@ namespace RePlays.Highlights {
             else {
                 host.Notify(new HighlightNotice(HighlightNoticeKind.ClipSaved, $"Auto clip saved with {events}"));
             }
-            return new SaveOutcome(true, missingManual);
         }
     }
 

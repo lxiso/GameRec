@@ -1,3 +1,4 @@
+using RePlays.Capture;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -151,6 +152,39 @@ namespace RePlays.Highlights {
             bool shortAfter = length - auto[^1].Time < w.After - ToleranceSec;
             string shortenedReason = shortBefore ? "buffer_short" : shortAfter ? ReasonName(reason) : null;
             return new ClipPlan(true, null, clipStart, length, markers, dropped, shortBefore || shortAfter, shortenedReason);
+        }
+
+        // a cut that takes less than this out of the file is not worth making
+        public const double MinTrimSec = 0.5;
+
+        // the part of the saved file that was asked for: from Before seconds before the first event to After seconds
+        // after the last one. The save holds the whole buffer and is made late on purpose (another event could still
+        // have joined), so without this cut a clip has the length of the buffer. null when the file is the clip: it is
+        // already that long, or the hotkey is in it, which asks for everything the buffer holds
+        public static TrimPlan Cut(ClipPlan plan, IEnumerable<HighlightEvent> events, ClipWindow w, double minClipSec) {
+            if (!plan.Valid) return null;
+            var inside = events.Except(plan.Dropped).ToList();
+            if (inside.Count == 0 || inside.Any(e => !e.IsAuto)) return null;
+
+            double start = Math.Max(0, inside.Min(e => e.R) - plan.ClipStart - w.Before);
+            double end = Math.Min(plan.Length, inside.Max(e => e.R) - plan.ClipStart + w.After);
+            if (end - start < minClipSec) {
+                start = Math.Max(0, end - minClipSec);
+                end = Math.Min(plan.Length, start + minClipSec);
+            }
+            double length = end - start;
+            if (plan.Length - length < MinTrimSec) return null;
+            return new TrimPlan(true, null, false, start, length, plan.Shortened, plan.ShortenedReason, w.Before + w.After);
+        }
+
+        // the plan of the file that is left after the cut, with the markers counted from its new start
+        public static ClipPlan AfterCut(ClipPlan plan, TrimPlan cut, double length) {
+            const double Rounding = 0.001;
+            var markers = plan.Markers
+                .Where(m => m.Time >= cut.Start - Rounding && m.Time <= cut.Start + cut.Length + Rounding)
+                .Select(m => m with { Time = Math.Clamp(m.Time - cut.Start, 0, length) })
+                .ToList();
+            return plan with { ClipStart = plan.ClipStart + cut.Start, Length = length, Markers = markers };
         }
 
         private static ClipMarker Marker(HighlightEvent ev, double time) {

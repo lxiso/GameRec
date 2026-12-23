@@ -17,6 +17,9 @@ namespace RePlays.Capture {
         public string Ffmpeg { get; }
         public string Ffprobe { get; }
 
+        // for work done beside a game that is running: the game goes first
+        public bool LowPriority { get; init; }
+
         public FfmpegTools(string ffmpeg, string ffprobe) {
             Ffmpeg = ffmpeg;
             Ffprobe = ffprobe;
@@ -33,6 +36,10 @@ namespace RePlays.Capture {
             foreach (var a in args) info.ArgumentList.Add(a);
             using var process = new Process { StartInfo = info };
             process.Start();
+            if (LowPriority) {
+                // it can be over by now, or the system can refuse it: it then runs as any other
+                try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch { }
+            }
             var stdout = process.StandardOutput.ReadToEndAsync();
             var stderr = process.StandardError.ReadToEndAsync();
             using var cts = new CancellationTokenSource(timeout);
