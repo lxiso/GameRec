@@ -91,29 +91,35 @@ namespace RePlays.Editing {
             return new ExportCommands(true, null, steps, list, ConcatList(pieces, windowsPaths), plan.Plan.TotalSec * 2);
         }
 
-        // 3. one segment, re-encoded. -ss after -i decodes up to the start, so the cut lands on the frame asked for
+        // 3. one segment, re-encoded. -ss before -i goes to the keyframe before the start and decodes from there,
+        //    so the cut lands on the frame asked for without going through everything that comes before it
         private static ExportCommands ReencodeOne(ExportPlan plan, ExportPaths paths) {
             var seg = plan.Plan.Segments[0];
             var args = Head();
-            args.AddRange(["-i", paths.Source, "-ss", N(seg.StartSec), "-t", N(seg.Length)]);
+            args.AddRange(["-ss", N(seg.StartSec), "-i", paths.Source, "-t", N(seg.Length)]);
             args.AddRange(VideoMaps(plan));
             args.AddRange(EncodeArgs(plan));
             args.Add(paths.Output);
             return new ExportCommands(true, null, [new ExportStep("encode", args, paths.Output, seg.Length)], null, null, seg.Length);
         }
 
-        // 4. several segments, re-encoded in one run: trim/atrim cut each segment out of the decoded streams and concat
-        //    joins them, so the audio stays on the same clock as the video
+        // each segment is an input of its own, open only on its part of the source: the rest of the recording is not read
+        private static void SegmentInputs(List<string> args, string source, IReadOnlyList<EditSegment> segs) {
+            foreach (var s in segs) args.AddRange(["-ss", N(s.StartSec), "-t", N(s.Length), "-i", source]);
+        }
+
+        // 4. several segments, re-encoded in one run: concat joins the inputs, so the audio stays on the same clock as the
+        //    video
         private static ExportCommands ReencodeMany(ExportPlan plan, ExportPaths paths) {
             var segs = plan.Plan.Segments;
             var tracks = plan.AudioTracks ?? [];
             var graph = new StringBuilder();
             var joined = new StringBuilder();
             for (int i = 0; i < segs.Count; i++) {
-                graph.Append($"[0:v:0]trim=start={N(segs[i].StartSec)}:end={N(segs[i].EndSec)},setpts=PTS-STARTPTS[v{i}];");
+                graph.Append($"[{i}:v:0]setpts=PTS-STARTPTS[v{i}];");
                 joined.Append($"[v{i}]");
                 for (int j = 0; j < tracks.Count; j++) {
-                    graph.Append($"[0:a:{tracks[j]}]atrim=start={N(segs[i].StartSec)}:end={N(segs[i].EndSec)},asetpts=PTS-STARTPTS[a{j}_{i}];");
+                    graph.Append($"[{i}:a:{tracks[j]}]asetpts=PTS-STARTPTS[a{j}_{i}];");
                     joined.Append($"[a{j}_{i}]");
                 }
             }
@@ -121,7 +127,8 @@ namespace RePlays.Editing {
             for (int j = 0; j < tracks.Count; j++) graph.Append($"[aout{j}]");
 
             var args = Head();
-            args.AddRange(["-i", paths.Source, "-filter_complex", graph.ToString(), "-map", "[vout]"]);
+            SegmentInputs(args, paths.Source, segs);
+            args.AddRange(["-filter_complex", graph.ToString(), "-map", "[vout]"]);
             for (int j = 0; j < tracks.Count; j++) args.AddRange(["-map", $"[aout{j}]"]);
             args.AddRange(EncodeArgs(plan));
             args.Add(paths.Output);
@@ -145,11 +152,12 @@ namespace RePlays.Editing {
             else {
                 var graph = new StringBuilder();
                 for (int i = 0; i < segs.Count; i++) {
-                    graph.Append($"[0:a:{track}]atrim=start={N(segs[i].StartSec)}:end={N(segs[i].EndSec)},asetpts=PTS-STARTPTS[a{i}];");
+                    graph.Append($"[{i}:a:{track}]asetpts=PTS-STARTPTS[a{i}];");
                 }
                 for (int i = 0; i < segs.Count; i++) graph.Append($"[a{i}]");
                 graph.Append($"concat=n={segs.Count}:v=0:a=1[aout]");
-                args.AddRange(["-i", paths.Source, "-filter_complex", graph.ToString(), "-map", "[aout]", "-vn"]);
+                SegmentInputs(args, paths.Source, segs);
+                args.AddRange(["-filter_complex", graph.ToString(), "-map", "[aout]", "-vn"]);
             }
             args.AddRange(copy ? ["-c:a", "copy"] : AudioCodec(plan.Format));
             args.Add(paths.Output);

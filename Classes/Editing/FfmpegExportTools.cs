@@ -84,8 +84,12 @@ namespace RePlays.Editing {
         public async Task<IReadOnlyList<PacketInfo>> ProbePacketsAsync(string path, CancellationToken cancel) =>
             ExportArgs.SafePath(path) ? await PacketsAsync(path, cancel).ConfigureAwait(false) : [];
 
-        async Task<IReadOnlyList<PacketInfo>> PacketsAsync(string path, CancellationToken cancel) {
-            var run = await BoundedProcess.RunAsync(ffprobe, TrimCommands.ProbePackets(path), packetsLimits, null, MaxPacketsChars, started, cancel).ConfigureAwait(false);
+        public async Task<IReadOnlyList<PacketInfo>> ProbeKeyframesAsync(string path, IReadOnlyList<double> startsSec, CancellationToken cancel) =>
+            ExportArgs.SafePath(path) && startsSec is { Count: > 0 } ? await PacketsAsync(path, cancel, startsSec).ConfigureAwait(false) : [];
+
+        async Task<IReadOnlyList<PacketInfo>> PacketsAsync(string path, CancellationToken cancel, IReadOnlyList<double> around = null) {
+            var args = around == null ? TrimCommands.ProbePackets(path) : TrimCommands.ProbeKeyframes(path, around);
+            var run = await BoundedProcess.RunAsync(ffprobe, args, packetsLimits, null, MaxPacketsChars, started, cancel).ConfigureAwait(false);
             if (run.StartError != null || run.TimedOut || run.Overflow || run.ExitCode != 0) return [];
             return FfmpegTools.ParsePackets(run.StdOut);
         }

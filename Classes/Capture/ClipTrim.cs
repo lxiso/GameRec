@@ -149,5 +149,12 @@ namespace RePlays.Capture {
             "-v", "error", "-select_streams", "v:0", "-print_format", "json",
             "-show_entries", "packet=pts_time,duration_time,flags", path,
         ];
+
+        // each interval begins on the last keyframe at or before its moment, which is where ffprobe seeks to, and ends right after it
+        public static List<string> ProbeKeyframes(string path, IEnumerable<double> starts) => [
+            "-v", "error", "-select_streams", "v:0", "-print_format", "json",
+            "-read_intervals", string.Join(",", starts.Select(s => N(s) + "%+0.05")),
+            "-show_entries", "packet=pts_time,duration_time,flags", path,
+        ];
     }
 }

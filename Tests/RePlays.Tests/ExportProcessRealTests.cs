@@ -230,6 +230,23 @@ namespace RePlays.Tests {
             Assert.Contains(packets, p => p.Key);
         }
 
+        // a recording is gigabytes: what a copy depends on is read around each cut, and says the same as reading all of it
+        [Fact]
+        public async Task The_keyframes_of_the_cuts_are_the_ones_a_reading_of_the_whole_file_finds() {
+            if (tools == null) return;
+            string source = await TestFfmpeg.MakeSourceAsync(tools, dir, "keys.mp4", 20, 30);
+            var probe = new FfmpegExportProbe(tools);
+            var all = await probe.ProbePacketsAsync(source, CancellationToken.None);
+            double[] starts = [0, 0.4, 5, 7.1, 13.95, 19.5];
+            var some = await probe.ProbeKeyframesAsync(source, starts, CancellationToken.None);
+            Assert.InRange(some.Count, 1, all.Count / 5);
+            foreach (double start in starts) {
+                Assert.Equal(KeyframeAnalyzer.CopyLeadSeconds(all, start), KeyframeAnalyzer.CopyLeadSeconds(some, start), 3);
+            }
+            Assert.Empty(await probe.ProbeKeyframesAsync(source, [], CancellationToken.None));
+            Assert.Empty(await probe.ProbeKeyframesAsync("keys.mp4", starts, CancellationToken.None));
+        }
+
         [Fact]
         public async Task A_missing_media_is_a_failed_probe_with_the_reason() {
             if (tools == null) return;
@@ -376,6 +393,42 @@ namespace RePlays.Tests {
                 Assert.Equal(reports.OrderBy(r => r.Fraction).Select(r => r.Fraction), reports.Select(r => r.Fraction));
             }
             AssertAllGone();
+        }
+
+        // notes the files that are read from end to end
+        sealed class NotingProbe(FfmpegExportProbe inner) : IExportProbe {
+            public System.Collections.Concurrent.ConcurrentBag<string> Whole { get; } = [];
+
+            public Task<MediaProbe> ProbeAsync(string path, CancellationToken cancel) {
+                Whole.Add(path);
+                return inner.ProbeAsync(path, cancel);
+            }
+
+            public Task<IReadOnlyList<PacketInfo>> ProbePacketsAsync(string path, CancellationToken cancel) {
+                Whole.Add(path);
+                return inner.ProbePacketsAsync(path, cancel);
+            }
+
+            public Task<IReadOnlyList<PacketInfo>> ProbeKeyframesAsync(string path, IReadOnlyList<double> startsSec, CancellationToken cancel) => inner.ProbeKeyframesAsync(path, startsSec, cancel);
+        }
+
+        [Fact]
+        public async Task The_source_of_an_export_is_never_read_from_end_to_end() {
+            if (tools == null) return;
+            string source = await ExternalSourceAsync();
+            var probe = new NotingProbe(new FfmpegExportProbe(tools));
+            var services = new ExportJobServices {
+                Destinations = env.Policy(),
+                Probe = probe,
+                SourceProbe = new FfmpegExportProbe(tools, measureVideoSpan: false),
+                Runner = new FfmpegProcessRunner(tools),
+                Gate = new ReencodeGate(),
+            };
+            var result = await new ExportJob(new ExportJobInput(source, Video(VideoMode.Auto, "auto", null, (2.5, 6), (12, 15)), null), services, _ => { }).RunAsync().WaitAsync(Waits.Long);
+
+            Assert.True(result.Ok, result.Code + " " + result.Detail);
+            Assert.DoesNotContain(source, probe.Whole);
+            Assert.InRange((await ProbeAsync(result.FinalPath)).FormatDuration, 6.3, 6.8);
         }
 
         [Theory]

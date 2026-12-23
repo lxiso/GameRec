@@ -96,13 +96,12 @@ namespace RePlays.Tests {
         }
 
         [Fact]
-        public void ReencodingOneSegmentDecodesUpToTheStartAndUsesTheSourcePixelFormat() {
+        public void ReencodingOneSegmentSeeksToTheStartAndUsesTheSourcePixelFormat() {
             var c = ExportArgs.Build(Plan(VideoMode.Reencode, ExportTestData.Cuts((12, 20))), Paths());
             var a = Only(c);
             AssertNeverReplaces(c);
-            // -ss after -i: output seeking
-            Assert.True(a.ToList().IndexOf("-i") < a.ToList().IndexOf("-ss"));
-            Assert.Equal(["-ss", "12", "-t", "8"], a.SkipWhile(x => x != "-ss").Take(4));
+            // -ss before -i: what comes before the cut is not decoded
+            Assert.Equal(["-ss", "12", "-i", Source, "-t", "8"], a.SkipWhile(x => x != "-ss").Take(6));
             Assert.Equal(["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"], a.SkipWhile(x => x != "-c:v").Take(8));
             Assert.Equal(["-c:a", "aac", "-b:a", "192k"], a.SkipWhile(x => x != "-c:a").Take(4));
             Assert.Equal(["-movflags", "+faststart", Output], a.TakeLast(3));
@@ -122,9 +121,11 @@ namespace RePlays.Tests {
             AssertNeverReplaces(c);
             string graph = a[a.ToList().IndexOf("-filter_complex") + 1];
             Assert.Equal(
-                "[0:v:0]trim=start=10:end=20,setpts=PTS-STARTPTS[v0];[0:a:1]atrim=start=10:end=20,asetpts=PTS-STARTPTS[a0_0];" +
-                "[0:v:0]trim=start=30:end=35.25,setpts=PTS-STARTPTS[v1];[0:a:1]atrim=start=30:end=35.25,asetpts=PTS-STARTPTS[a0_1];" +
+                "[0:v:0]setpts=PTS-STARTPTS[v0];[0:a:1]asetpts=PTS-STARTPTS[a0_0];" +
+                "[1:v:0]setpts=PTS-STARTPTS[v1];[1:a:1]asetpts=PTS-STARTPTS[a0_1];" +
                 "[v0][a0_0][v1][a0_1]concat=n=2:v=1:a=1[vout][aout0]", graph);
+            // each segment is an input that is open only on its own part of the recording
+            Assert.Equal(["-ss", "10", "-t", "10", "-i", Source, "-ss", "30", "-t", "5.25", "-i", Source], a.SkipWhile(x => x != "-ss").Take(12));
             Assert.Equal(["-map", "[vout]", "-map", "[aout0]"], a.SkipWhile(x => x != "-map").Take(4));
             // the file names are not in the graph, so no quoting of them can matter there
             Assert.DoesNotContain("source", graph);
@@ -135,7 +136,7 @@ namespace RePlays.Tests {
         public void ReencodingSeveralSegmentsWithoutAudioHasNoAudioInTheGraph() {
             var a = Only(ExportArgs.Build(Plan(VideoMode.Reencode, ExportTestData.Cuts((0, 5), (10, 15)), []), Paths()));
             string graph = a[a.ToList().IndexOf("-filter_complex") + 1];
-            Assert.Equal("[0:v:0]trim=start=0:end=5,setpts=PTS-STARTPTS[v0];[0:v:0]trim=start=10:end=15,setpts=PTS-STARTPTS[v1];[v0][v1]concat=n=2:v=1:a=0[vout]", graph);
+            Assert.Equal("[0:v:0]setpts=PTS-STARTPTS[v0];[1:v:0]setpts=PTS-STARTPTS[v1];[v0][v1]concat=n=2:v=1:a=0[vout]", graph);
             Assert.DoesNotContain("-c:a", a);
         }
 
@@ -162,7 +163,7 @@ namespace RePlays.Tests {
         public void SeveralSegmentsOfATrackAreJoinedInAFilterAndEncoded() {
             var c = ExportArgs.Build(Plan(VideoMode.Auto, ExportTestData.Cuts((0, 5), (10, 12)), [0], kind: ExportKind.AudioTracks), Paths(output: Path.Combine(Dir, "t.m4a")));
             var a = Only(c);
-            Assert.Equal("[0:a:0]atrim=start=0:end=5,asetpts=PTS-STARTPTS[a0];[0:a:0]atrim=start=10:end=12,asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1[aout]", a[a.ToList().IndexOf("-filter_complex") + 1]);
+            Assert.Equal("[0:a:0]asetpts=PTS-STARTPTS[a0];[1:a:0]asetpts=PTS-STARTPTS[a1];[a0][a1]concat=n=2:v=0:a=1[aout]", a[a.ToList().IndexOf("-filter_complex") + 1]);
             Assert.Equal(["-map", "[aout]", "-vn", "-c:a", "aac"], a.SkipWhile(x => x != "-map").Take(5));
             Assert.DoesNotContain("copy", a);
             Assert.Equal(7, c.ExpectedSec);
