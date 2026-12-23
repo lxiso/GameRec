@@ -213,12 +213,12 @@ namespace RePlays.Editing {
             var inspector = services.Workspace.Inspector;
             if (!TrustedSource(source, inspector, out string why)) return (null, Fail(ExportFailure.InvalidSource, why));
 
-            var sourceProbe = await services.Probe.ProbeAsync(source, cancel).ConfigureAwait(false);
+            var sourceProbe = await (services.SourceProbe ?? services.Probe).ProbeAsync(source, cancel).ConfigureAwait(false);
             var validation = ExportRequestValidator.Validate(input.Request, sourceProbe, services.Limits);
             if (!validation.Valid) return (null, Fail(ExportFailure.InvalidRequest, validation.Reason));
             var plan = validation.Plan;
             if (plan.Kind == ExportKind.Video) {
-                var packets = plan.VideoMode == VideoMode.Auto ? await services.Probe.ProbePacketsAsync(source, cancel).ConfigureAwait(false) : null;
+                var packets = plan.VideoMode == VideoMode.Auto ? await services.Probe.ProbeKeyframesAsync(source, plan.Plan.Segments.Select(s => s.StartSec).ToList(), cancel).ConfigureAwait(false) : null;
                 plan = plan with { VideoMode = ExportModeResolver.Resolve(plan.VideoMode, plan.Plan.Segments, packets) };
             }
             return (new Work(source, plan.VideoMode == VideoMode.Reencode, ExportExpectation.From(plan), plan.Name, plan.Extension,

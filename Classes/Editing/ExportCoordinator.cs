@@ -428,7 +428,9 @@ namespace RePlays.Editing {
 
             await probes.WaitAsync(cancel).ConfigureAwait(false);
             try {
-                var probe = await services().Probe.ProbeAsync(source.Path, cancel).ConfigureAwait(false);
+                // only the list of the streams: measuring the picture reads the whole recording, and the page does not wait that long
+                var with = services();
+                var probe = await (with.SourceProbe ?? with.Probe).ProbeAsync(source.Path, cancel).ConfigureAwait(false);
                 if (probe == null || !probe.Ok) {
                     log($"MediaStreams: unreadable: {probe?.Error}");
                     return new MediaStreamsResult(false, ExportStartCodes.UnreadableSource, source.Id, 0, false, []);

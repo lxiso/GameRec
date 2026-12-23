@@ -21,8 +21,11 @@ namespace RePlays.Editing {
     // what the job reads of the media with ffprobe: the source before the plan is accepted, the output before it is published
     public interface IExportProbe {
         Task<MediaProbe> ProbeAsync(string path, CancellationToken cancel);
-        // only asked for when the mode is Auto
+        // every packet of the picture. It reads the whole file
         Task<IReadOnlyList<PacketInfo>> ProbePacketsAsync(string path, CancellationToken cancel);
+        // the keyframe each of these moments is reached from, which is all a copy depends on: only that part of the file is read.
+        // Only asked for when the mode is Auto
+        Task<IReadOnlyList<PacketInfo>> ProbeKeyframesAsync(string path, IReadOnlyList<double> startsSec, CancellationToken cancel) => ProbePacketsAsync(path, cancel);
     }
 
     // one re-encode at a time, for every job that shares the gate (a copy does not take it). Waiting is cancellable
