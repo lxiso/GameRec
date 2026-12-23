@@ -602,6 +602,16 @@ namespace RePlays.Utils {
                         await Task.Run(() => drafts.Handle(webMessage.message, webMessage.data));
                     }
                     break;
+                case "ProjectList":
+                case "ProjectGet":
+                case "ProjectCreate":
+                case "ProjectSave":
+                case "ProjectDelete": {
+                        // the media of a project are ids; the projects are files of the settings folder
+                        var projects = GetProjectMessages();
+                        await Task.Run(() => projects.Handle(webMessage.message, webMessage.data));
+                    }
+                    break;
                 case "UploadVideo": {
                         UploadVideo data = JsonSerializer.Deserialize<UploadVideo>(webMessage.data);
                         if (!TryResolveMedia(data.file, "UploadVideo", out var media)) break;

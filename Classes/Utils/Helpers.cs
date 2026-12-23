@@ -383,7 +383,8 @@ namespace RePlays.Utils {
                 return libraryService ??= new LibraryService(GetLibraryFacade(), GetListingServices()) {
                     // read when the cleanup runs: the user changes these while the application is open
                     PolicyProvider = () => RetentionPolicyFactory.From(SettingsService.Settings.storageSettings.autoManageSpace, SettingsService.Settings.storageSettings.manageSpaceLimit, SettingsService.Settings.storageSettings.manageTimeLimit, SettingsService.Settings.storageSettings.library),
-                    References = new NoReferences(),
+                    // the videos a project of the editor uses are left out of the cleanup
+                    References = GetProjectStore(),
                     Import = new ImportService(GetLibraryFacade().Store, new ImportServices {
                         Probe = new FfprobeImportProbe(new ProcessToolRunner(), () => Path.Join(GetFFmpegFolder(), "ffprobe")),
                         LibraryFolder = GetPlaysFolder,
@@ -840,6 +841,22 @@ namespace RePlays.Utils {
         }
 
         static EditDraftMessages editDraftMessages;
+
+        static MontageProjectStore projectStore;
+        static MontageProjectMessages projectMessages;
+
+        // the projects of the editor, kept with the settings
+        static MontageProjectStore GetProjectStore() {
+            lock (listingLock) return projectStore ??= new MontageProjectStore(() => Path.Combine(GetCfgFolder(), "projects"), log: line => Logger.WriteLine(line));
+        }
+
+        public static MontageProjectMessages GetProjectMessages() {
+            lock (listingLock) {
+                return projectMessages ??= new MontageProjectMessages(GetProjectStore(),
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    line => Logger.WriteLine(line));
+            }
+        }
 
         // what EditDraftGet and EditDraftSave run: the media is found by its id like the exports do (the index is loaded first),
         // and the draft lives in the .metadata of the recording
