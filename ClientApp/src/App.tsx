@@ -358,6 +358,7 @@ function App() {
                       probe={probe}
                       revision={libraryRevision}
                       notify={notify}
+                      cleanup={userSettings.storageSettings?.autoManageSpace}
                       videoType={'Sessions'}
                       gameList={gameList}
                       game={game}
@@ -375,6 +376,7 @@ function App() {
                       probe={probe}
                       revision={libraryRevision}
                       notify={notify}
+                      cleanup={userSettings.storageSettings?.autoManageSpace}
                       videoType={'Clips'}
                       gameList={gameList}
                       game={game}
@@ -392,6 +394,7 @@ function App() {
                       probe={probe}
                       revision={libraryRevision}
                       notify={notify}
+                      cleanup={userSettings.storageSettings?.autoManageSpace}
                       videoType={'Screenshots'}
                       gameList={gameList}
                       game={game}

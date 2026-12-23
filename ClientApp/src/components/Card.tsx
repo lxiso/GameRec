@@ -4,9 +4,12 @@ import { Link } from 'react-router-dom';
 import { formatBytes } from '../helpers/utils';
 import { postMessage } from '../helpers/messenger';
 import { gameLabel } from '../helpers/libraryImport';
+import { momentsOf, tallyOf } from '../helpers/moments';
+import MatchLine from './MatchLine';
+import { CardCheckbox, CardPicture, CardTag } from './CardParts';
 import UploadModal from './UploadModal';
 import { ModalContext } from '../Contexts';
-import {CompressModal} from './CompressModal';
+import { CompressModal } from './CompressModal';
 import { useLatestLeagueVersion } from '../integrations/league';
 import { useDeadlockHeroIcon } from '../integrations/deadlock';
 
@@ -43,6 +46,9 @@ interface Props {
   clipInfo?: ClipInfo;
   checked?: boolean;
   favorite?: boolean;
+  bookmarks?: { type: unknown; time: number }[];
+  // the list is under the days: the hour is enough
+  byDay?: boolean;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
@@ -72,9 +78,11 @@ export const Card: React.FC<Props> = ({
   clipInfo,
   checked,
   favorite,
+  bookmarks,
+  byDay = false,
   onChange,
 }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   const latestLeagueVersion = useLatestLeagueVersion(game);
   const deadlockHeroIcon = useDeadlockHeroIcon(game, champion);
@@ -82,9 +90,36 @@ export const Card: React.FC<Props> = ({
   const modalCtx = useContext(ModalContext);
   const unavailable = state !== undefined;
   const canLocate = state === 'missing' && external === true && onLocate !== undefined;
-  // loose equality: win is null in metadata without a result, undefined when absent
-  const resultText = win == null ? null : (win ? 'Win' : 'Loss');
-  const resultColor = win == null ? null : `text-${win ? 'green' : 'red'}-500`;
+  const isMatch = videoType === 'Sessions';
+  const moments = momentsOf(bookmarks, duration);
+  const tally = tallyOf({ kills, deaths }, moments);
+  const heroIcon =
+    game === 'League of Legends' && champion && champion !== 'TFTChampion'
+      ? `https://ddragon.leagueoflegends.com/cdn/${latestLeagueVersion}/img/champion/${champion}.png`
+      : game === 'Deadlock' && champion
+        ? deadlockHeroIcon
+        : null;
+  const recorded = new Date(date);
+  const hour = recorded.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
+  // a name the application made from the date says nothing the card does not say already
+  const clipName = /^\d{4}_\d\d_\d\d_/.test(video) ? '' : video.replace(/\.[^.]+$/, '');
+  const summary = isMatch
+    ? [
+        ...(tally.kills || tally.deaths || kills != null
+          ? [t('cardKills', { count: tally.kills }), t('cardDeaths', { count: tally.deaths })]
+          : []),
+      ].join(', ') || (tally.marks ? t('cardMarks', { count: tally.marks }) : '')
+    : '';
+  // what does not fit in the card
+  const details = [
+    summary,
+    ...(assists ? [t('cardAssists', { count: assists })] : []),
+    ...(tally.marks && (tally.kills || tally.deaths || kills != null)
+      ? [t('cardMarks', { count: tally.marks })]
+      : []),
+  ]
+    .filter(Boolean)
+    .join(', ');
 
   function handleUpload() {
     console.log(`${game} ${video} ${videoType} to upload`);
@@ -115,108 +150,80 @@ export const Card: React.FC<Props> = ({
   return (
     <div
       className={
-        'relative w-full block h-full group rounded-lg border ' +
-        (checked ? 'border-2 border-accent' : 'border border-line')
+        'group relative h-full rounded-[10px] bg-panel ' +
+        (checked ? 'ring-2 ring-accent' : 'ring-1 ring-line/60')
       }
     >
-      {favorite && (
-        <span aria-label='favorite' title='favorite' className='absolute z-50 left-9 top-1 text-gold text-xl leading-none'>
-          ★
-        </span>
-      )}
-      <div className='absolute z-50 w-full flex justify-between'>
-        <div className={'m-2 group-hover:opacity-100 ' + (checked ? 'opacity-100' : 'opacity-0')}>
-          <input
-            tabIndex={-1}
-            type='checkbox'
-            className='h-4 w-4'
-            checked={checked === undefined || checked === false ? false : true}
-            onChange={(e) => {
-              onChange(e);
-            }}
-          />
-        </div>
-        <div className='m-1 mr-2 dropdown' style={{ zIndex: 50 }}>
-          <button tabIndex={-1} type='button' className='opacity-0 group-hover:opacity-100'>
-            <svg
-              xmlns='http://www.w3.org/2000/svg'
-              width='16'
-              height='16'
-              fill='currentColor'
-              className='h-6 w-6 text-white'
-              viewBox='0 0 16 16'
-            >
-              <path d='M3 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z' />
-            </svg>
-          </button>
-          <div className='opacity-0 invisible dropdown-menu transition-all duration-300 transform origin-top-right -translate-y-2 scale-95'>
-            <div
-              className='absolute right-0 w-auto mt-2 origin-top-right menu'
-              role='menu'
-            >
-              {/* compressing writes a file next to the video: not for a file that stays where the user keeps it */}
-              {!external && !unavailable && (
+      <CardCheckbox label={video} checked={checked === true} onChange={onChange} />
+      <div className='absolute right-2 top-2 z-40 dropdown'>
+        <button
+          type='button'
+          aria-label={t('cardMenu')}
+          title={t('cardMenu')}
+          className='flex h-8 w-8 items-center justify-center rounded-md bg-[#121315]/80 text-white opacity-0 focus-visible:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100'
+        >
+          <svg aria-hidden width='16' height='16' fill='currentColor' viewBox='0 0 16 16'>
+            <path d='M3 9.5a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm5 0a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z' />
+          </svg>
+        </button>
+        <div className='opacity-0 invisible dropdown-menu transition-all duration-300 transform origin-top-right -translate-y-2 scale-95'>
+          <div className='absolute right-0 w-auto mt-2 origin-top-right menu' role='menu'>
+            {/* compressing writes a file next to the video: not for a file that stays where the user keeps it */}
+            {!external && !unavailable && (
+              <div
+                className='menu-item'
+                onClick={() => {
+                  handleCompress();
+                }}
+              >
+                {t('componentsCardItem01')}
+              </div>
+            )}
+            {/* there is no file to show while it is not there */}
+            {!unavailable && (
+              <div
+                className='menu-item'
+                onClick={() => {
+                  // by identity when the library knows the video: where a reference is, the interface does not say
+                  if (id) postMessage('LibraryShowInFolder', { id });
+                  else postMessage('ShowInFolder', { filePath: `${game}/${video}` });
+                }}
+              >
+                {t('componentsCardItem02')}
+              </div>
+            )}
+            {canLocate && (
+              <div className='menu-item' onClick={() => !locating && onLocate?.()}>
+                {t('libraryRelinkAction')}
+              </div>
+            )}
+            {external ? (
+              // the file is not deleted from here, only the library forgets it
+              <div className='menu-item' onClick={() => onRemoveReference?.()}>
+                {t('libraryRemoveFromLibrary')}
+              </div>
+            ) : (
+              !unavailable && (
                 <div
                   className='menu-item'
                   onClick={() => {
-                    handleCompress();
+                    postMessage('Delete', { filePaths: [`${game}/${video}`] });
                   }}
                 >
-                  {t('componentsCardItem01')}
+                  {t('componentsCardItem03')}
                 </div>
-              )}
-              {/* there is no file to show while it is not there */}
-              {!unavailable && (
-                <div
-                  className='menu-item'
-                  onClick={() => {
-                    // by identity when the library knows the video: where a reference is, the interface does not say
-                    if (id) postMessage('LibraryShowInFolder', { id });
-                    else postMessage('ShowInFolder', { filePath: `${game}/${video}` });
-                  }}
-                >
-                  {t('componentsCardItem02')}
-                </div>
-              )}
-              {canLocate && (
-                <div
-                  className='menu-item'
-                  onClick={() => !locating && onLocate?.()}
-                >
-                  {t('libraryRelinkAction')}
-                </div>
-              )}
-              {external ? (
-                // the file is not deleted from here, only the library forgets it
-                <div
-                  className='menu-item'
-                  onClick={() => onRemoveReference?.()}
-                >
-                  {t('libraryRemoveFromLibrary')}
-                </div>
-              ) : (
-                !unavailable && (
-                  <div
-                    className='menu-item'
-                    onClick={() => {
-                      postMessage('Delete', { filePaths: [`${game}/${video}`] });
-                    }}
-                  >
-                    {t('componentsCardItem03')}
-                  </div>
-                )
-              )}
-              {videoType === 'Clips' && !external && !unavailable && (
-                <div
-                  className='menu-item'
-                  onClick={() => {
-                    handleUpload();
-                  }}
-                >
-                  {t('componentsCardItem04')}
-                </div>
-              )}
-            </div>
+              )
+            )}
+            {videoType === 'Clips' && !external && !unavailable && (
+              <div
+                className='menu-item'
+                onClick={() => {
+                  handleUpload();
+                }}
+              >
+                {t('componentsCardItem04')}
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -234,7 +241,7 @@ export const Card: React.FC<Props> = ({
         </div>
       )}
       <Link
-        className={'rounded-lg' + (unavailable ? ' opacity-60' : '')}
+        className={'block rounded-[10px]' + (unavailable ? ' opacity-60' : '')}
         aria-disabled={unavailable ? true : undefined}
         data-state={state}
         to={{
@@ -248,116 +255,103 @@ export const Card: React.FC<Props> = ({
           else console.log(folder);
         }}
       >
-        <div className='relative text-white w-full rounded-t-lg object-cover overflow-hidden items-center'>
-          <span
-            className='absolute z-40 bottom-1 right-1 py-0.5 px-2 rounded-full text-xs font-normal'
-            style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
-          >
-            {duration > 3600
-              ? new Date(duration * 1000).toISOString().substr(11, 8).replace(/^0+/, '')
-              : new Date(duration * 1000).toISOString().substring(14, 19)}
-          </span>
-          {autoClip && (
-            <span
-              className={`absolute z-40 bottom-1 left-1 py-0.5 px-2 rounded-full text-xs font-normal ${autoClip.shortened ? 'text-gold' : ''}`}
-              style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
-              title={
-                autoClip.shortened
-                  ? t('componentsCardItem06', { requested: autoClip.requestedBefore + autoClip.requestedAfter, actual: Math.round(autoClip.actualLength) })
-                  : undefined
-              }
-            >
-              {autoClip.shortened ? t('componentsCardItem07') : t('componentsCardItem05')}
-            </span>
-          )}
-          {clipInfo && (clipInfo.shortened || clipInfo.trimFailed) && (
-            <span
-              className='absolute z-40 bottom-8 left-1 py-0.5 px-2 rounded-full text-xs font-normal text-gold'
-              style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
-              title={
-                clipInfo.trimFailed
-                  ? t('stage2CardTrimFailedHint')
-                  : t('stage2CardShortHint', { requested: Math.round(clipInfo.requestedSeconds), actual: Math.round(clipInfo.actualSeconds) })
-              }
-            >
-              {clipInfo.trimFailed ? t('stage2CardTrimFailed') : t('stage2CardShort')}
-            </span>
-          )}
-          {game === 'League of Legends' &&
-            videoType === 'Sessions' &&
-            champion &&
-            champion !== 'TFTChampion' && (
-              <span className='absolute z-40 bottom-1 left-1 text-xs font-normal flex items-center'>
-                  <img
-                    className='border border-black -mr-4 z-40 rounded-full'
-                    src={`https://ddragon.leagueoflegends.com/cdn/${latestLeagueVersion}/img/champion/${champion}.png`}
-                    style={{ width: '20px' }}
-                    alt={champion}
-                  />
-                <p
-                  className='py-0.5 pl-5 rounded-full p-2'
-                  style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
-                >
-                  {`${kills}/${deaths}/${assists}`}
-                  {resultText && ' - '}
-                  {resultText && <span className={`font-bold ${resultColor}`}>{resultText}</span>}
-                </p>
-              </span>
-            )}
-          {game === 'Deadlock' && videoType === 'Sessions' && champion && (
-            <span className='absolute z-40 bottom-1 left-1 text-xs font-normal flex items-center'>
-              {deadlockHeroIcon && (
-                <img
-                  className='border border-black -mr-4 z-40 rounded-full'
-                  src={deadlockHeroIcon}
-                  style={{ width: '20px' }}
-                  alt={champion}
-                />
-              )}
-              <p
-                className={'py-0.5 rounded-full p-2' + (deadlockHeroIcon ? ' pl-5' : '')}
-                style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
+        <CardPicture
+          src={
+            thumbUrl ??
+            (thumb ? `${folder}/${encodeURIComponent(game)}/.thumbs/${thumb}` : undefined)
+          }
+          favorite={favorite}
+        >
+          <span className='absolute bottom-2 left-2 right-16 flex flex-wrap gap-1'>
+            {autoClip && (
+              <CardTag
+                warn={autoClip.shortened}
+                title={
+                  autoClip.shortened
+                    ? t('componentsCardItem06', {
+                        requested: autoClip.requestedBefore + autoClip.requestedAfter,
+                        actual: Math.round(autoClip.actualLength),
+                      })
+                    : undefined
+                }
               >
-                {`${kills}/${deaths}/${assists}`}
-                {resultText && ' - '}
-                {resultText && <span className={`font-bold ${resultColor}`}>{resultText}</span>}
-              </p>
-            </span>
-          )}
-          <div className='absolute z-30 w-full h-full bg-black opacity-0 group-hover:opacity-50' />
-          {thumbUrl ? (
-            <img className='absolute z-20 w-full' alt='' src={thumbUrl} />
-          ) : (
-            thumb && <img className='absolute z-20 w-full' alt='' src={`${folder}/${encodeURIComponent(game)}/.thumbs/${thumb}`} />
-          )}
-          <img className='relative z-10 w-full' alt='' src={'video_thumbnail_placeholder.png'} />
-        </div>
-        <div className='bg-panel text-ink w-full rounded-b-lg p-4 text-xs font-medium'>
-          {gameLabel(t, game)}
-          {state && (
+                {autoClip.shortened ? t('componentsCardItem07') : t('componentsCardItem05')}
+              </CardTag>
+            )}
+            {clipInfo && (clipInfo.shortened || clipInfo.trimFailed) && (
+              <CardTag
+                warn
+                title={
+                  clipInfo.trimFailed
+                    ? t('stage2CardTrimFailedHint')
+                    : t('stage2CardShortHint', {
+                        requested: Math.round(clipInfo.requestedSeconds),
+                        actual: Math.round(clipInfo.actualSeconds),
+                      })
+                }
+              >
+                {clipInfo.trimFailed ? t('stage2CardTrimFailed') : t('stage2CardShort')}
+              </CardTag>
+            )}
+          </span>
+          <span className='absolute bottom-2 right-2'>
+            <CardTag>
+              {duration >= 3600
+                ? new Date(duration * 1000).toISOString().substring(11, 19).replace(/^0/, '')
+                : new Date(duration * 1000).toISOString().substring(14, 19)}
+            </CardTag>
+          </span>
+        </CardPicture>
+        <div className='px-3.5 pb-3 pt-2 text-[13px] leading-5 text-ink'>
+          {isMatch && <MatchLine moments={moments} />}
+          <div className='flex items-center gap-2 pt-1 text-[15px]'>
+            {isMatch && heroIcon && (
+              <img
+                className='h-5 w-5 flex-none rounded-full'
+                src={heroIcon}
+                alt={champion}
+                title={champion}
+              />
+            )}
+            <span className='min-w-0 flex-auto truncate font-semibold'>{gameLabel(t, game)}</span>
             <span
-              className='ml-2 py-0.5 px-2 rounded-full border border-warn text-warn font-normal'
-              title={t(`libraryState_${state}_hint`)}
+              className='flex-none text-sm text-muted'
+              title={`${recorded.toLocaleDateString(i18n.language)} ${hour}`}
             >
-              {t(`libraryState_${state}`)}
+              {byDay ? hour : recorded.toLocaleDateString(i18n.language)}
             </span>
-          )}
-          {imported && (
-            <span
-              className='ml-2 py-0.5 px-2 rounded-full border border-line font-normal'
-              title={external ? t('libraryLinkedHint') : undefined}
-            >
-              {external ? t('libraryLinked') : t('libraryImported')}
+          </div>
+          <div className='flex justify-between gap-3 text-muted'>
+            <span className='min-w-0 truncate' title={isMatch ? details : undefined}>
+              {/* loose equality: win is null in metadata without a result, undefined when absent */}
+              {isMatch && win != null && (
+                <span className='text-ink'>{t(win ? 'cardWin' : 'cardLoss')}</span>
+              )}
+              {isMatch && win != null && summary && ', '}
+              {isMatch ? summary || (win == null && t('cardNoMoments')) : clipName}
             </span>
+            <span className='flex-none'>{formatBytes(size)}</span>
+          </div>
+          {(state || imported) && (
+            <div className='flex flex-wrap gap-1.5 pt-1.5 text-xs leading-4'>
+              {state && (
+                <span
+                  className='rounded-full border border-warn px-2 py-0.5 text-warn'
+                  title={t(`libraryState_${state}_hint`)}
+                >
+                  {t(`libraryState_${state}`)}
+                </span>
+              )}
+              {imported && (
+                <span
+                  className='rounded-full border border-line px-2 py-0.5'
+                  title={external ? t('libraryLinkedHint') : undefined}
+                >
+                  {external ? t('libraryLinked') : t('libraryImported')}
+                </span>
+              )}
+            </div>
           )}
-          <p className='text-muted font-light'>
-            {new Date(date).toLocaleDateString()} |{' '}
-            {new Date(date).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}{' '}
-            | {formatBytes(size)}
-          </p>
         </div>
       </Link>
     </div>

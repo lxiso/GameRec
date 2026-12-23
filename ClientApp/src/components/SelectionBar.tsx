@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import Button from './Button';
 import { MutateResult, summarize } from '../helpers/libraryMutate';
 
 interface Props {
@@ -29,52 +28,96 @@ interface Props {
 
 // what can be done with the selected videos (it replaces VideoDeleteControls): favorite, tag, delete; and what came of the
 // last batch, with undo and "try the ones that failed again"
-export const SelectionBar: React.FC<Props> = ({ length, selectAll, unSelectAll, deleteSelected, referenceCount = 0, deletableCount, onRemoveReferences, onMontage, onFavorite, onAddTag, busy, progress, result, onUndo, onRetry, onDismiss }) => {
+export const SelectionBar: React.FC<Props> = ({
+  length,
+  selectAll,
+  unSelectAll,
+  deleteSelected,
+  referenceCount = 0,
+  deletableCount,
+  onRemoveReferences,
+  onMontage,
+  onFavorite,
+  onAddTag,
+  busy,
+  progress,
+  result,
+  onUndo,
+  onRetry,
+  onDismiss,
+}) => {
   const { t } = useTranslation();
   const [tag, setTag] = useState('');
   const summary = result ? summarize(result) : null;
 
   return (
-    <div className='pt-2 flex flex-col gap-2'>
-      <div className='grid grid-flow-col gap-4'>
-        <span className='text-muted mt-0.5 inline-flex justify-center w-full px-4 py-2 text-sm font-medium'>
-          {length > 0 ? `${length} ${t('componentVideoDeleteControlsItem01')}${length > 1 ? 's' : ''}` : ''}
-        </span>
-        <div className='inline-flex gap-4'>
-          <Button text={t('componentVideoDeleteControlsItem02')} onClick={() => unSelectAll()} />
-          <Button text={t('componentVideoDeleteControlsItem03')} onClick={() => selectAll()} />
-          <Button text={t('libraryFavorite')} onClick={() => !busy && onFavorite(true)} />
-          <Button text={t('libraryUnfavorite')} onClick={() => !busy && onFavorite(false)} />
-          {onMontage && <Button text={t('libraryMontage')} onClick={() => !busy && onMontage()} />}
-          {(deletableCount ?? length - referenceCount) > 0 && <Button text={t('componentVideoDeleteControlsItem04')} onClick={() => deleteSelected()} />}
+    <div className='flex flex-col gap-2 rounded-[10px] bg-panel px-3 py-2'>
+      {length > 0 && (
+        <div className='flex flex-wrap items-center gap-2'>
+          <span className='mr-auto pl-1 text-sm font-semibold'>
+            {t('librarySelected', { count: length })}
+          </span>
+          <button type='button' className='btn' onClick={() => selectAll()}>
+            {t('componentVideoDeleteControlsItem03')}
+          </button>
+          <button type='button' className='btn' onClick={() => unSelectAll()}>
+            {t('componentVideoDeleteControlsItem02')}
+          </button>
+          <button type='button' className='btn' onClick={() => !busy && onFavorite(true)}>
+            {t('libraryFavorite')}
+          </button>
+          <button type='button' className='btn' onClick={() => !busy && onFavorite(false)}>
+            {t('libraryUnfavorite')}
+          </button>
+          <form
+            className='flex items-center gap-2'
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (tag.trim() !== '' && !busy) {
+                onAddTag(tag);
+                setTag('');
+              }
+            }}
+          >
+            <input
+              aria-label={t('libraryTagLabel')}
+              placeholder={t('libraryTagPlaceholder')}
+              className='field w-44'
+              value={tag}
+              onChange={(e) => setTag(e.target.value)}
+            />
+            {tag.trim() !== '' && (
+              <button type='submit' className='btn' disabled={busy}>
+                {t('libraryAddTag')}
+              </button>
+            )}
+          </form>
+          {onMontage && (
+            <button type='button' className='btn' onClick={() => !busy && onMontage()}>
+              {t('libraryMontage')}
+            </button>
+          )}
+          {(deletableCount ?? length - referenceCount) > 0 && (
+            <button type='button' className='btn' onClick={() => deleteSelected()}>
+              {t('componentVideoDeleteControlsItem04')}
+            </button>
+          )}
           {referenceCount > 0 && (
-            <Button text={`${t('libraryRemoveFromLibrary')} (${referenceCount})`} onClick={() => !busy && onRemoveReferences?.()} />
+            <button
+              type='button'
+              className='btn'
+              onClick={() => !busy && onRemoveReferences?.()}
+            >{`${t('libraryRemoveFromLibrary')} (${referenceCount})`}</button>
           )}
         </div>
-      </div>
-      <form
-        className='flex flex-row gap-2 items-center'
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (tag.trim() !== '' && !busy) {
-            onAddTag(tag);
-            setTag('');
-          }
-        }}
-      >
-        <input
-          aria-label={t('libraryTagLabel')}
-          placeholder={t('libraryTagPlaceholder')}
-          className='w-48 px-2 py-1 rounded border border-line bg-transparent'
-          value={tag}
-          onChange={(e) => setTag(e.target.value)}
-        />
-        <button type='submit' className='underline' disabled={busy || tag.trim() === ''}>
-          {t('libraryAddTag')}
-        </button>
-      </form>
+      )}
       {busy && (
-        <div role='progressbar' aria-valuenow={progress?.done ?? 0} aria-valuemax={progress?.total ?? 0} className='text-sm'>
+        <div
+          role='progressbar'
+          aria-valuenow={progress?.done ?? 0}
+          aria-valuemax={progress?.total ?? 0}
+          className='text-sm'
+        >
           {progress ? `${progress.done}/${progress.total}` : '…'}
         </div>
       )}
@@ -83,7 +126,13 @@ export const SelectionBar: React.FC<Props> = ({ length, selectAll, unSelectAll, 
           {summary.refused ? (
             <span>{t('libraryRefused', { reason: summary.refused })}</span>
           ) : (
-            <span>{t('libraryResult', { ok: summary.ok, skipped: summary.skipped, failed: summary.failed })}</span>
+            <span>
+              {t('libraryResult', {
+                ok: summary.ok,
+                skipped: summary.skipped,
+                failed: summary.failed,
+              })}
+            </span>
           )}
           {result?.undoAvailable && (
             <button type='button' className='underline' onClick={onUndo}>

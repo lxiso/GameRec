@@ -23,7 +23,7 @@ vi.mock('../components/Button', () => ({
   ),
 }));
 vi.mock('react-virtuoso', () => ({
-  VirtuosoGrid: ({ totalCount, itemContent, endReached }: any) => (
+  Virtuoso: ({ totalCount, itemContent, endReached }: any) => (
     <div>
       <button type='button' onClick={() => endReached?.()}>
         endReached
@@ -59,7 +59,6 @@ vi.mock('../components/ScreenshotCard', () => ({
     </label>
   ),
 }));
-vi.mock('../components/VideoSortControls', () => ({ default: () => null }));
 vi.mock('../integrations/league', () => ({ fetchAndUpdateLatestLeagueVersionIfNeeded: () => {} }));
 
 import VideosPage from './VideosPage';
