@@ -27,15 +27,17 @@ const deliver = (message: string, body: any) => act(() => listeners.slice().forE
 const sent = (message: string) => posted.filter((p) => p.message === message);
 const last = (message: string) => sent(message)[sent(message).length - 1].data;
 const item = (id: string, over: any = {}) => ({ id, kind: 'Session', game: 'My #1 Game', fileName: `${id[0]}-ses.mp4`, capturedAt: '2026-12-01T00:00:00Z', size: 1, durationSec: 60, state: 'ok', folder: 'http://media', thumbnail: 't.jpg', tags: [], badges: [], ...over });
+const slide = (name: string, value: string) => fireEvent.change(screen.getByRole('slider', { name }), { target: { value } });
+const streams = (list: any[]) => deliver('MediaStreams', { requestId: last('MediaStreams').requestId, mediaId: last('MediaStreams').mediaId, ok: true, durationSec: 60, hasVideo: true, streams: list });
 const project = (over: any = {}) => ({ version: 1, id: 'p1', revision: 4, name: 'Best', height: 1080, clips: [{ mediaId: A, start: 0, end: 10 }, { mediaId: B, start: 5, end: 7 }, { mediaId: A, start: 20, end: 25 }], ...over });
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 const strip = () => within(screen.getByRole('list', { name: 'editorClips' })).queryAllByRole('listitem').map((li) => li.textContent!.replace(/^.*?(\d+\. )/, '$1'));
 
 // jsdom plays nothing: the test moves the clocks, and says when a frame is drawn
-interface Fake { time: number; paused: boolean }
+interface Fake { time: number; paused: boolean; volume: number }
 const fakes = new Map<HTMLMediaElement, Fake>();
 const fake = (el: HTMLMediaElement) => {
-  if (!fakes.has(el)) fakes.set(el, { time: 0, paused: true });
+  if (!fakes.has(el)) fakes.set(el, { time: 0, paused: true, volume: 1 });
   return fakes.get(el)!;
 };
 let frames: FrameRequestCallback[] = [];
@@ -50,6 +52,9 @@ beforeEach(() => {
   const proto = window.HTMLMediaElement.prototype;
   vi.spyOn(proto, 'currentTime', 'get').mockImplementation(function (this: HTMLMediaElement) { return fake(this).time; });
   vi.spyOn(proto, 'currentTime', 'set').mockImplementation(function (this: HTMLMediaElement, v: number) { fake(this).time = v; });
+  vi.spyOn(proto, 'volume', 'get').mockImplementation(function (this: HTMLMediaElement) { return fake(this).volume; });
+  vi.spyOn(proto, 'volume', 'set').mockImplementation(function (this: HTMLMediaElement, v: number) { fake(this).volume = v; });
+  vi.spyOn(proto, 'paused', 'get').mockImplementation(function (this: HTMLMediaElement) { return fake(this).paused; });
   vi.spyOn(proto, 'readyState', 'get').mockReturnValue(4);
   vi.spyOn(proto, 'play').mockImplementation(function (this: HTMLMediaElement) { fake(this).paused = false; return Promise.resolve(); });
   vi.spyOn(proto, 'pause').mockImplementation(function (this: HTMLMediaElement) { fake(this).paused = true; });
@@ -172,6 +177,90 @@ describe('the editor', () => {
     draw();
     expect(screen.queryByRole('button', { name: 'editorPlay' })).toBeTruthy();
     expect((screen.getByRole('slider', { name: 'editorPosition' }) as HTMLInputElement).value).toBe('17');
+  });
+
+  it('dissolves one excerpt into the next, which goes on from where it is', () => {
+    open({ clips: [{ mediaId: A, start: 0, end: 10, fade: 1 }, { mediaId: B, start: 5, end: 9, tracks: [{ index: 0, volume: 0.5 }] }] });
+    expect(screen.getByText('0:00.0 / 0:13.0')).toBeTruthy();
+    fireEvent.click(button('editorPlay'));
+    fake(video(0)).time = 9.5;
+    draw();
+    expect([visible(), fake(video(0)).paused, fake(video(1)).paused, video(1).currentTime]).toEqual([0, false, false, 5.5]);
+    expect([video(1).style.visibility, video(1).style.opacity]).toEqual(['visible', '0.5']);
+    expect(video(0).volume).toBeCloseTo(0.707, 2);
+    expect(video(1).volume).toBeCloseTo(0.354, 2);
+    fake(video(0)).time = 10;
+    fake(video(1)).time = 6;
+    draw();
+    expect([visible(), fake(video(0)).paused, video(1).currentTime, video(1).volume, video(1).style.opacity]).toEqual([1, true, 6, 0.5, '']);
+    expect((screen.getByRole('slider', { name: 'editorPosition' }) as HTMLInputElement).value).toBe('10');
+  });
+
+  it('a seek in the middle of a dissolve leaves one picture', () => {
+    open({ clips: [{ mediaId: A, start: 0, end: 10, fade: 1 }, { mediaId: B, start: 5, end: 9 }] });
+    fireEvent.click(button('editorPlay'));
+    fake(video(0)).time = 9.5;
+    draw();
+    slide('editorPosition', '2');
+    expect([video(0).currentTime, video(0).volume, video(1).style.visibility, fake(video(1)).paused]).toEqual([2, 1, '', true]);
+  });
+
+  it('gives each track of a recording its volume, and says what the preview does not play', () => {
+    open();
+    streams([{ index: 0, kind: 'combined' }, { index: 1, kind: 'output', label: 'Speakers' }, { index: 2, kind: 'input', label: 'Mic' }]);
+    slide('editorSound', '0.5');
+    expect(video(0).volume).toBe(0.5);
+    expect(screen.queryByText('editorSoundPartial')).toBeNull();
+    fireEvent.click(button('editorSeparate'));
+    slide('audioTrackInput{"name":"Mic"}', '0.25');
+    expect(screen.getByText('editorSoundPartial')).toBeTruthy();
+    slide('editorFade', '1.5');
+    wait();
+    expect(last('ProjectSave').clips[0]).toEqual({ mediaId: A, start: 0, end: 10, tracks: [{ index: 1, volume: 1 }, { index: 2, volume: 0.25 }], fade: 1.5 });
+    fireEvent.click(button('editorTogether'));
+    expect(screen.queryByText('editorSoundPartial')).toBeNull();
+  });
+
+  it('a video with one sound has one volume', () => {
+    open();
+    streams([{ index: 0 }]);
+    expect(screen.queryByRole('button', { name: 'editorSeparate' })).toBeNull();
+    expect(screen.getByRole('slider', { name: 'editorSound' })).toBeTruthy();
+  });
+
+  it('takes a music, plays it with the preview, and refuses to export when its file is gone', () => {
+    const made: HTMLAudioElement[] = [];
+    const Real = window.Audio;
+    vi.stubGlobal('Audio', function (src: string) {
+      made.push(new Real(src));
+      return made[made.length - 1];
+    });
+    open();
+    fireEvent.click(button('editorMusicAdd'));
+    deliver('ProjectMusic', { requestId: last('ProjectMusicPick').requestId, ok: true, music: { id: 'm1', name: 'song.mp3', state: 'ok', url: 'http://media/song.mp3' } });
+    deliver('ProjectMusic', { requestId: last('ProjectMusicGet').requestId, ok: true, music: { id: 'm1', name: 'song.mp3', state: 'ok', url: 'http://media/song.mp3' } });
+    slide('song.mp3', '0.6');
+    slide('editorPosition', '4');
+    fireEvent.click(button('editorPlay'));
+    expect([made.length, fake(made[0]).paused, made[0].currentTime, made[0].volume]).toEqual([1, false, 4, 0.6]);
+    fireEvent.click(button('editorPause'));
+    expect(fake(made[0]).paused).toBe(true);
+    wait();
+    expect(last('ProjectSave').music).toEqual({ id: 'm1', volume: 0.6 });
+    fireEvent.click(button('editorMusicRemove'));
+    fireEvent.click(button('editorUndo'));
+    deliver('ProjectMusic', { requestId: last('ProjectMusicGet').requestId, ok: true, music: { id: 'm1', name: 'song.mp3', state: 'missing' } });
+    expect(screen.getByText('editorMusicMissing')).toBeTruthy();
+    expect(button('editorExport').disabled).toBe(true);
+  });
+
+  it('a window closed without a choice is not an error', () => {
+    open();
+    fireEvent.click(button('editorMusicAdd'));
+    wait(60_000);
+    deliver('ProjectMusic', { requestId: last('ProjectMusicPick').requestId, ok: false, code: 'cancelled' });
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(button('editorMusicAdd')).toBeTruthy();
   });
 
   it('stops when the window is hidden', () => {

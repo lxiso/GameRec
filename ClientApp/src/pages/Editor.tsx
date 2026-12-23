@@ -8,14 +8,19 @@ import { isActive, startMontage, useExport } from '../helpers/libraryExport';
 import {
   HEIGHTS, MAX_CLIPS, MIN_CLIP_SEC, MontageClip, addClips, clock, duplicateClip, lengthOf, makeClip, moveClip, removeClip, splitClip, trimClip,
 } from '../helpers/montage';
-import { createProject, editProject, mediaAddress, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useProject, useProjects } from '../helpers/montageSession';
+import { MAX_FADE_SEC, MAX_VOLUME, MontageTrack, previewIsPartial, setClip } from '../helpers/montage';
+import {
+  createProject, editProject, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
+} from '../helpers/montageSession';
+import { trackName, useMediaStreams } from '../helpers/libraryStreams';
 import { usePlayback } from '../helpers/montagePlayback';
+import { useMusicPlayback } from '../helpers/montageMusic';
 
 const BUTTON =
   'border border-gray-500 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-gray-900 hover:text-white disabled:opacity-40 disabled:pointer-events-none dark:border-gray-400 dark:text-gray-300';
 const FIELD = 'px-2 py-1 rounded border border-gray-400 bg-transparent text-sm font-normal';
 
-const KNOWN_CODES = ['too_long', 'too_many_clips', 'too_many_projects', 'unknown_project', 'unreadable', 'newer_version', 'write_failed', 'no_answer', 'revision_conflict'];
+const KNOWN_CODES = ['invalid_music', 'too_long', 'too_many_clips', 'too_many_projects', 'unknown_project', 'unreadable', 'newer_version', 'write_failed', 'no_answer', 'revision_conflict'];
 export const montageErrorKey = (code: string | null) => `editorError_${code && KNOWN_CODES.includes(code) ? code : 'other'}`;
 
 const nameOf = (item: LibraryItem | undefined) => item?.title || item?.fileName || '';
@@ -58,7 +63,7 @@ export const EditorProjects: React.FC = () => {
                 <div className='font-semibold'>{name}</div>
                 <div className='text-sm'>
                   {readable
-                    ? `${t('editorClipCount', { count: row.clips })} · ${clock(row.totalSec)}${row.updatedAt ? ` · ${new Date(row.updatedAt).toLocaleString()}` : ''}`
+                    ? `${t('editorClipCount', { count: row.clips })} Â· ${clock(row.totalSec)}${row.updatedAt ? ` Â· ${new Date(row.updatedAt).toLocaleString()}` : ''}`
                     : t(row.state === 'newer' ? 'editorError_newer_version' : 'editorUnreadable')}
                 </div>
               </button>
@@ -89,7 +94,7 @@ const VideoPicker: React.FC<{ onPick: (item: LibraryItem) => void; onClose: () =
           </button>
         ))}
         <button type='button' className='ml-auto px-2 text-lg' aria-label={t('editorClose')} onClick={onClose}>
-          ×
+          Ã—
         </button>
       </div>
       <input aria-label={t('editorSearch')} placeholder={t('editorSearch')} className={FIELD} value={text} onChange={(e) => setText(e.target.value)} />
@@ -100,7 +105,7 @@ const VideoPicker: React.FC<{ onPick: (item: LibraryItem) => void; onClose: () =
               <img alt='' className='h-12 w-20 flex-none rounded bg-black object-cover' src={pictureAddress(item)} />
               <span className='min-w-0 text-xs'>
                 <span className='block truncate font-semibold'>{nameOf(item)}</span>
-                <span className='block truncate'>{`${item.game} · ${clock(item.durationSec ?? 0)}`}</span>
+                <span className='block truncate'>{`${item.game} Â· ${clock(item.durationSec ?? 0)}`}</span>
               </span>
             </button>
           </li>
@@ -147,6 +152,47 @@ const Edge: React.FC<{ label: string; value: number; max: number; onChange: (val
   );
 };
 
+const Slider: React.FC<{ label: string; value: number; max: number; step: number; text: string; disabled?: boolean; onChange: (value: number) => void }> = ({ label, value, max, step, text, disabled, onChange }) => (
+  <label className='flex items-center gap-3 text-sm'>
+    <span className='w-40 truncate' title={label}>{label}</span>
+    <input type='range' aria-label={label} className='w-40' min={0} max={max} step={step} value={value} disabled={disabled} onChange={(e) => onChange(Number(e.target.value))} />
+    <span className='w-12 text-right tabular-nums'>{text}</span>
+  </label>
+);
+const percent = (volume: number) => `${Math.round(volume * 100)}%`;
+
+// ---- what is heard of the selected excerpt: the first stream of the video, or each of the others at its own volume
+
+const ClipSound: React.FC<{ clip: MontageClip; onChange: (tracks: MontageTrack[], tag: string | null) => void }> = ({ clip, onChange }) => {
+  const { t } = useTranslation();
+  const { streams } = useMediaStreams(clip.mediaId);
+  // a recording has all of its sounds together in the first stream, and then each one alone
+  const alone = streams[0]?.kind === 'combined' ? streams.slice(1) : streams.length > 1 ? streams : [];
+  const separate = !!clip.tracks && (clip.tracks.length !== 1 || clip.tracks[0].index !== 0);
+  const volumeOf = (index: number) => clip.tracks?.find((x) => x.index === index)?.volume ?? (clip.tracks ? 0 : index === 0 ? 1 : 0);
+  return (
+    <div className='flex flex-col gap-1'>
+      {alone.length > 0 && (
+        <div className='flex gap-2'>
+          {[false, true].map((each) => (
+            <button key={String(each)} type='button' aria-pressed={separate === each} className={`${BUTTON} ${separate === each ? 'bg-gray-900 text-white' : ''}`}
+              onClick={() => separate !== each && onChange(each ? alone.map((s) => ({ index: s.index, volume: 1 })) : [{ index: 0, volume: 1 }], null)}>
+              {t(each ? 'editorSeparate' : 'editorTogether')}
+            </button>
+          ))}
+        </div>
+      )}
+      {separate
+        ? alone.map((s) => (
+            <Slider key={s.index} label={trackName(s, t)} value={volumeOf(s.index)} max={MAX_VOLUME} step={0.05} text={percent(volumeOf(s.index))}
+              onChange={(volume) => onChange(alone.map((x) => ({ index: x.index, volume: x.index === s.index ? volume : volumeOf(x.index) })), `track:${clip.key}:${s.index}`)} />
+          ))
+        : <Slider label={t('editorSound')} value={volumeOf(0)} max={MAX_VOLUME} step={0.05} text={percent(volumeOf(0))} onChange={(volume) => onChange([{ index: 0, volume }], `track:${clip.key}:0`)} />}
+      {previewIsPartial(clip) && <p className='text-xs'>{t('editorSoundPartial')}</p>}
+    </div>
+  );
+};
+
 // ---- the editor of one project
 
 export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
@@ -162,6 +208,8 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const [wantExport, setWantExport] = useState(false);
   const [dragged, setDragged] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
+  const [musicCode, setMusicCode] = useState<string | null>(null);
+  const music = useMusic(doc?.music?.id);
 
   const there = useCallback((clip: MontageClip) => media?.get(clip.mediaId)?.state === 'ok', [media]);
   const addressOf = useCallback(
@@ -172,6 +220,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
     [media],
   );
   const preview = usePlayback(clips, addressOf);
+  useMusicPlayback(music?.url ?? null, doc?.music?.volume ?? 1, preview);
   const selected = clips[preview.index];
   const durationOf = (clip: MontageClip) => media?.get(clip.mediaId)?.durationSec ?? 0;
   const missing = media ? clips.filter((c) => !there(c)).length : 0;
@@ -239,7 +288,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   }
 
   return (
-    <div className='flex h-full flex-col gap-3 text-base font-normal'>
+    <div className='flex h-full flex-col gap-3 overflow-y-auto pr-2 text-base font-normal'>
       <div className='flex flex-wrap items-center gap-2'>
         <button type='button' className={BUTTON} onClick={() => history.push('/editor')}>
           {t('editorBack')}
@@ -279,7 +328,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           <button
             type='button'
             className={`${BUTTON} bg-blue-600 text-white dark:text-white`}
-            disabled={clips.length === 0 || missing > 0 || !media || locked || wantExport || isActive(exporting.state)}
+            disabled={clips.length === 0 || missing > 0 || music?.state === 'missing' || !media || locked || wantExport || isActive(exporting.state)}
             onClick={() => {
               setWantExport(true);
               saveNow(id);
@@ -308,11 +357,13 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
         </div>
       )}
       {missing > 0 && <div role='alert' className='text-sm text-red-500'>{t('editorMissing', { count: missing })}</div>}
+      {music?.state === 'missing' && <div role='alert' className='text-sm text-red-500'>{t('editorMusicMissing')}</div>}
+      {musicCode && <div role='alert' className='text-sm text-red-500'>{t(montageErrorKey(musicCode))}</div>}
       <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
 
-      <div className='flex min-h-0 flex-1 gap-3'>
+      <div className='flex flex-1 gap-3'>
         <div className='flex min-w-0 flex-1 flex-col gap-2'>
-          <div className='relative min-h-0 flex-1 overflow-hidden rounded-md bg-black'>
+          <div className='relative min-h-[14rem] flex-1 overflow-hidden rounded-md bg-black'>
             {preview.videos.map((ref, i) => (
               <video key={i} ref={ref} data-testid={`preview-${i}`} preload='auto' playsInline className={`absolute inset-0 h-full w-full object-contain ${preview.slot === i && selected && there(selected) ? '' : 'invisible'}`} />
             ))}
@@ -352,6 +403,28 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
               </button>
             </div>
           )}
+          <fieldset disabled={locked} className='flex flex-wrap items-start gap-x-8 gap-y-1'>
+            {selected && there(selected) && <ClipSound key={selected.mediaId} clip={selected} onChange={(tracks, tag) => edit((list) => setClip(list, selected.key, { tracks }), tag ?? undefined)} />}
+            {selected && (
+              <Slider label={t('editorFade')} value={selected.fade} max={MAX_FADE_SEC} step={0.1} text={`${selected.fade.toFixed(1)} s`} disabled={preview.index === clips.length - 1}
+                onChange={(fade) => edit((list) => setClip(list, selected.key, { fade }), `fade:${selected.key}`)} />
+            )}
+            {doc.music ? (
+              <div className='flex items-center gap-3'>
+                <Slider label={music?.name || t('editorMusic')} value={doc.music.volume} max={MAX_VOLUME} step={0.05} text={percent(doc.music.volume)} onChange={(volume) => editProject(id, (d) => ({ music: d.music && { ...d.music, volume } }), 'music')} />
+                <button type='button' className={BUTTON} onClick={() => editProject(id, () => ({ music: null }))}>
+                  {t('editorMusicRemove')}
+                </button>
+              </div>
+            ) : (
+              <button type='button' className={BUTTON} onClick={() => pickMusic((picked, code) => {
+                setMusicCode(code);
+                if (picked) editProject(id, () => ({ music: { id: picked.id, volume: 0.3 } }));
+              })}>
+                {t('editorMusicAdd')}
+              </button>
+            )}
+          </fieldset>
         </div>
         {picking && <VideoPicker onPick={add} onClose={() => setPicking(false)} refreshKey={revision} full={clips.length >= MAX_CLIPS} />}
       </div>

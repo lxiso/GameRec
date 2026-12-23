@@ -7,16 +7,33 @@ export interface MontageClip {
   mediaId: string;
   start: number;
   end: number;
+  // the audio streams that are heard and how loud (1 is as recorded); null: the first one, as it is
+  tracks: MontageTrack[] | null;
+  // how long it dissolves into the next excerpt, in seconds; 0 is a plain cut
+  fade: number;
+}
+
+export interface MontageTrack {
+  index: number;
+  volume: number;
+}
+
+export interface MontageMusic {
+  id: string;
+  volume: number;
 }
 
 export interface MontageDoc {
   name: string;
   height: number;
   clips: MontageClip[];
+  music: MontageMusic | null;
 }
 
 export const MAX_CLIPS = 200;
 export const MIN_CLIP_SEC = 0.1;
+export const MAX_VOLUME = 2;
+export const MAX_FADE_SEC = 2;
 export const MAX_HISTORY = 100;
 export const HEIGHTS = [720, 1080, 1440, 2160];
 
@@ -27,23 +44,36 @@ export const newKey = () => `c${++keys}`;
 export const roundMs = (seconds: number) => Math.round(seconds * 1000) / 1000;
 
 export const lengthOf = (clip: { start: number; end: number }) => Math.max(0, clip.end - clip.start);
-export const totalOf = (clips: { start: number; end: number }[]) => clips.reduce((sum, c) => sum + lengthOf(c), 0);
-export const startOf = (clips: MontageClip[], index: number) => totalOf(clips.slice(0, index));
 
-// a moment of the montage as an excerpt and a moment of its video. The end of the montage is the end of its last excerpt
+// how long an excerpt and the next are seen together: what was asked for, but no more than half of either (the host has the same
+// rule, MontageProjectStore.TotalSec)
+export function overlapOf(clips: MontageClip[], index: number): number {
+  const next = clips[index + 1];
+  return next ? Math.min(clips[index].fade, lengthOf(clips[index]) / 2, lengthOf(next) / 2) : 0;
+}
+
+// when an excerpt begins in the montage: a dissolve begins before the one ahead of it has ended
+export function startOf(clips: MontageClip[], index: number): number {
+  let at = 0;
+  for (let i = 0; i < index; i++) at += lengthOf(clips[i]) - overlapOf(clips, i);
+  return at;
+}
+export const totalOf = (clips: MontageClip[]) => (clips.length ? startOf(clips, clips.length - 1) + lengthOf(clips[clips.length - 1]) : 0);
+
+// a moment of the montage as an excerpt and a moment of its video (in a dissolve, the one that is ending). The end of the montage
+// is the end of its last excerpt
 export function locate(clips: MontageClip[], time: number): { index: number; at: number } | null {
   if (clips.length === 0) return null;
-  let left = Math.max(0, time);
+  const wanted = Math.max(0, time);
   for (let index = 0; index < clips.length; index++) {
-    const length = lengthOf(clips[index]);
-    if (left < length) return { index, at: clips[index].start + left };
-    left -= length;
+    const into = wanted - startOf(clips, index);
+    if (into < lengthOf(clips[index])) return { index, at: clips[index].start + Math.max(0, into) };
   }
   return { index: clips.length - 1, at: clips[clips.length - 1].end };
 }
 
 export const makeClip = (mediaId: string, durationSec: number): MontageClip | null =>
-  mediaId && isFinite(durationSec) && durationSec >= MIN_CLIP_SEC ? { key: newKey(), mediaId, start: 0, end: Math.floor(durationSec * 1000) / 1000 } : null;
+  mediaId && isFinite(durationSec) && durationSec >= MIN_CLIP_SEC ? { key: newKey(), mediaId, start: 0, end: Math.floor(durationSec * 1000) / 1000, tracks: null, fade: 0 } : null;
 
 export const addClips = (clips: MontageClip[], added: MontageClip[], at = clips.length): MontageClip[] =>
   [...clips.slice(0, at), ...added, ...clips.slice(at)].slice(0, MAX_CLIPS);
@@ -83,8 +113,21 @@ export function splitClip(clips: MontageClip[], key: string, at: number): Montag
   if (index < 0 || clips.length >= MAX_CLIPS) return clips;
   const clip = clips[index];
   if (cut - clip.start < MIN_CLIP_SEC || clip.end - cut < MIN_CLIP_SEC) return clips;
-  return [...clips.slice(0, index), { ...clip, end: cut }, { ...clip, key: newKey(), start: cut }, ...clips.slice(index + 1)];
+  return [...clips.slice(0, index), { ...clip, end: cut, fade: 0 }, { ...clip, key: newKey(), start: cut }, ...clips.slice(index + 1)];
 }
+
+export const setClip = (clips: MontageClip[], key: string, change: Partial<Pick<MontageClip, 'tracks' | 'fade'>>) =>
+  clips.map((c) => (c.key === key ? { ...c, ...change } : c));
+
+// the volume the preview gives the sound of an excerpt. The page can only play the first stream of a video, and no louder than it
+// is: anything else is heard in the exported file
+export function previewVolume(clip: MontageClip): number {
+  if (!clip.tracks) return 1;
+  if (clip.tracks.every((t) => t.volume === 0)) return 0;
+  return clip.tracks.length === 1 && clip.tracks[0].index === 0 ? Math.min(1, clip.tracks[0].volume) : 1;
+}
+export const previewIsPartial = (clip: MontageClip) =>
+  !!clip.tracks && clip.tracks.some((t) => t.volume > 0 && (t.index > 0 || t.volume > 1));
 
 export interface MontageHistory {
   past: MontageDoc[];
@@ -114,8 +157,20 @@ export function redo(h: MontageHistory): MontageHistory {
 }
 
 export const sameDoc = (a: MontageDoc, b: MontageDoc) =>
-  a.name === b.name && a.height === b.height && a.clips.length === b.clips.length &&
-  a.clips.every((c, i) => c.mediaId === b.clips[i].mediaId && c.start === b.clips[i].start && c.end === b.clips[i].end);
+  JSON.stringify(plain(a)) === JSON.stringify(plain(b));
+
+// the project as it is sent, without what is only of this page
+export const plain = (doc: MontageDoc) => ({
+  name: doc.name,
+  height: doc.height,
+  music: doc.music && { id: doc.music.id, volume: doc.music.volume },
+  clips: doc.clips.map(plainClip),
+});
+export const plainClip = ({ mediaId, start, end, tracks, fade }: MontageClip) => ({
+  mediaId, start, end,
+  ...(tracks && { tracks: tracks.map(({ index, volume }) => ({ index, volume })) }),
+  ...(fade > 0 && { fade }),
+});
 
 export function clock(seconds: number, tenths = false): string {
   const whole = Math.max(0, tenths ? Math.floor(seconds * 10 + 1e-6) / 10 : Math.floor(seconds + 1e-6));

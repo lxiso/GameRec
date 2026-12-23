@@ -2,7 +2,7 @@ import { useCallback, useEffect, useReducer, useState } from 'react';
 import { addEventListener, postMessage, removeEventListener } from './messenger';
 import { newRequestId } from './libraryRelink';
 import type { LibraryItem } from './library';
-import { MontageDoc, MontageHistory, applyEdit, newHistory, newKey, redo, sameDoc, undo } from './montage';
+import { MontageClip, MontageDoc, MontageHistory, applyEdit, newHistory, newKey, plain, plainClip, redo, sameDoc, undo } from './montage';
 
 // The projects as the host keeps them. What is edited is saved by itself a moment after the last change, one save at a time,
 // each with the revision it started from. It lives here and not in the page: leaving the page does not lose what is not saved yet
@@ -38,7 +38,7 @@ export interface Session {
 interface Pending {
   answer: string;
   done: (body: any | null) => void;
-  timer: ReturnType<typeof setTimeout>;
+  timer?: ReturnType<typeof setTimeout>;
 }
 
 const pending = new Map<string, Pending>();
@@ -50,7 +50,7 @@ let listening = false;
 
 function handler(event: Event) {
   const data = (event as Webview2Event).data;
-  if (typeof data?.data !== 'string' || !['Projects', 'Project', 'ProjectSaved', 'ProjectDeleted'].includes(data.message)) return;
+  if (typeof data?.data !== 'string' || !['Projects', 'Project', 'ProjectSaved', 'ProjectDeleted', 'ProjectMusic'].includes(data.message)) return;
   let body: any;
   try {
     body = JSON.parse(data.data);
@@ -65,16 +65,16 @@ function handler(event: Event) {
 }
 
 // done gets the answer, or null when none came in time
-function ask(message: string, answer: string, data: object, done: (body: any | null) => void) {
+function ask(message: string, answer: string, data: object, done: (body: any | null) => void, timeout: number | null = ANSWER_TIMEOUT_MS) {
   if (!listening) {
     listening = true;
     addEventListener('message', handler);
   }
   const requestId = newRequestId();
-  const timer = setTimeout(() => {
+  const timer = timeout === null ? undefined : setTimeout(() => {
     pending.delete(requestId);
     done(null);
-  }, ANSWER_TIMEOUT_MS);
+  }, timeout);
   pending.set(requestId, { answer, done, timer });
   postMessage(message, { requestId, ...data });
 }
@@ -92,10 +92,9 @@ const patch = (id: string, change: Partial<Session>) => {
 const toDoc = (project: any): MontageDoc => ({
   name: String(project.name ?? ''),
   height: Number(project.height) || 1080,
-  clips: (project.clips ?? []).map((c: any) => ({ key: newKey(), mediaId: String(c.mediaId), start: Number(c.start), end: Number(c.end) })),
+  clips: (project.clips ?? []).map((c: any) => ({ key: newKey(), mediaId: String(c.mediaId), start: Number(c.start), end: Number(c.end), tracks: c.tracks ?? null, fade: Number(c.fade) || 0 })),
+  music: project.music ?? null,
 });
-
-const toWire = (doc: MontageDoc) => ({ name: doc.name, height: doc.height, clips: doc.clips.map(({ mediaId, start, end }) => ({ mediaId, start, end })) });
 
 export function openProject(id: string) {
   const there = sessions.get(id);
@@ -141,7 +140,7 @@ export function saveNow(id: string) {
   const sent = session.history.present;
   inFlight.add(id);
   patch(id, { save: 'saving' });
-  ask('ProjectSave', 'ProjectSaved', { projectId: id, baseRevision: session.revision, ...toWire(sent) }, (body) => {
+  ask('ProjectSave', 'ProjectSaved', { projectId: id, baseRevision: session.revision, ...plain(sent) }, (body) => {
     inFlight.delete(id);
     const now = sessions.get(id);
     if (!now?.history) return;
@@ -156,10 +155,36 @@ export function saveNow(id: string) {
   });
 }
 
-export function createProject(name: string, clips: { mediaId: string; start: number; end: number }[], done: (id: string | null, code: string | null) => void) {
-  ask('ProjectCreate', 'ProjectSaved', { name, clips: clips.map(({ mediaId, start, end }) => ({ mediaId, start, end })) }, (body) =>
+export function createProject(name: string, clips: MontageClip[], done: (id: string | null, code: string | null) => void) {
+  ask('ProjectCreate', 'ProjectSaved', { name, clips: clips.map(plainClip) }, (body) =>
     done(body?.ok === true ? body.projectId : null, body?.ok === true ? null : body?.code ?? 'no_answer'),
   );
+}
+
+export interface MusicInfo {
+  id: string;
+  name: string;
+  state: 'ok' | 'missing';
+  // where the preview plays it from, when it can
+  url?: string | null;
+}
+
+// the user chooses a file in a window of the host: there is no hurry. null and no code: none was chosen
+export const pickMusic = (done: (music: MusicInfo | null, code: string | null) => void) =>
+  ask('ProjectMusicPick', 'ProjectMusic', {}, (body) => done(body?.ok === true ? body.music : null, body?.ok === true || body?.code === 'cancelled' ? null : body?.code ?? 'no_answer'), null);
+
+// what the host knows of the music with this id. undefined: not answered yet
+export function useMusic(id: string | undefined): MusicInfo | undefined {
+  const [music, setMusic] = useState<MusicInfo | undefined>();
+  useEffect(() => {
+    if (!id) return setMusic(undefined);
+    let live = true;
+    ask('ProjectMusicGet', 'ProjectMusic', { musicId: id }, (body) => live && setMusic(body?.ok === true ? body.music : { id, name: '', state: 'missing' }));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  return music?.id === id ? music : undefined;
 }
 
 export function resetProjectsForTests() {

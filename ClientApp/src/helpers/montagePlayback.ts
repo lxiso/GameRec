@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { MontageClip, lengthOf, locate, startOf, totalOf } from './montage';
+import { MontageClip, lengthOf, locate, overlapOf, previewVolume, startOf, totalOf } from './montage';
 
 // The preview of a montage: two <video> elements that take turns. One plays an excerpt while the other waits, already on the
-// first frame of the next one, so the cut has no gap to load. An excerpt whose file is not there is stepped over.
+// first frame of the next one, so the cut has no gap to load. In a dissolve both play, the next one over the one that ends. An
+// excerpt whose file is not there is stepped over.
 
 const END_SLACK_SEC = 0.02;
 
@@ -14,7 +15,8 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
   const [playing, setPlaying] = useState(false);
   // where the preview is: an excerpt, and a moment of its video
   const [cursor, setCursor] = useState<{ key: string; at: number } | null>(null);
-  const live = useRef({ clips, addressOf, slot, cursor, playing });
+  // dissolving: the next excerpt already plays, over this one
+  const live = useRef({ clips, addressOf, slot, cursor, playing, dissolving: false });
   live.current = { ...live.current, clips, addressOf };
 
   const element = (which: Slot) => videos[which].current;
@@ -35,6 +37,17 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  // one picture and its own sound again
+  const settle = () => {
+    const { clips, cursor, slot, dissolving } = live.current;
+    if (dissolving) element(slot === 0 ? 1 : 0)?.pause();
+    live.current.dissolving = false;
+    videos.forEach((v) => v.current && Object.assign(v.current.style, { visibility: '', opacity: '', zIndex: '' }));
+    const clip = clips.find((c) => c.key === cursor?.key);
+    const el = element(slot);
+    if (clip && el) el.volume = previewVolume(clip);
+  };
+
   const playable = (from: number) => {
     const { clips, addressOf } = live.current;
     for (let i = from; i < clips.length; i++) if (addressOf(clips[i])) return i;
@@ -54,6 +67,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
   const stop = useCallback(() => {
     live.current.playing = false;
     setPlaying(false);
+    settle();
     videos.forEach((v) => v.current?.pause());
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -69,6 +83,7 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     if (index < 0) return;
     const clip = live.current.clips[index];
     move(key, at);
+    settle();
     // the last frame of an excerpt is the one before its end
     const shown = load(live.current.slot, clip, Math.max(clip.start, Math.min(at, clip.end - END_SLACK_SEC)));
     if (!shown) element(live.current.slot)?.pause();
@@ -110,7 +125,23 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     const el = element(live.current.slot);
     const there = live.current.addressOf(clip) !== null;
     if (there && el && !el.ended && el.currentTime < clip.end - END_SLACK_SEC) {
-      if (!el.seeking && el.readyState > 0) move(clip.key, Math.max(clip.start, el.currentTime));
+      if (el.seeking || el.readyState === 0) return;
+      move(clip.key, Math.max(clip.start, el.currentTime));
+      const overlap = overlapOf(clips, index);
+      const into = el.currentTime - (clip.end - overlap);
+      const next = clips[index + 1];
+      if (overlap <= 0 || into < 0 || live.current.addressOf(next) === null) return;
+      const over = element(live.current.slot === 0 ? 1 : 0)!;
+      if (!live.current.dissolving) {
+        live.current.dissolving = true;
+        load(live.current.slot === 0 ? 1 : 0, next, next.start + into);
+        Object.assign(over.style, { visibility: 'visible', zIndex: '1' });
+        start(over);
+      }
+      const part = Math.min(1, into / overlap);
+      over.style.opacity = String(part);
+      el.volume = previewVolume(clip) * Math.cos((part * Math.PI) / 2);
+      over.volume = previewVolume(next) * Math.sin((part * Math.PI) / 2);
       return;
     }
     const next = playable(index + 1);
@@ -121,11 +152,15 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     }
     el?.pause();
     const other: Slot = live.current.slot === 0 ? 1 : 0;
-    load(other, clips[next], clips[next].start);
+    // after a dissolve it already plays: it goes on from where it is
+    const already = live.current.dissolving && next === index + 1;
+    live.current.dissolving = false;
+    if (!already) load(other, clips[next], clips[next].start);
     live.current.slot = other;
     setSlot(other);
-    move(clips[next].key, clips[next].start);
-    start(element(other));
+    move(clips[next].key, already ? Math.max(clips[next].start, element(other)!.currentTime) : clips[next].start);
+    settle();
+    if (!already) start(element(other));
     prepareNext(next);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [load, stop]);
@@ -159,6 +194,12 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     else show(cursor!.key, cursor!.at);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [seek, show, stop]);
+
+  // the volume that is being changed is heard at once
+  useEffect(() => {
+    if (!live.current.dissolving) settle();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [clips]);
 
   const index = clips.findIndex((c) => c.key === cursor?.key);
   const position = index < 0 ? 0 : startOf(clips, index) + Math.min(lengthOf(clips[index]), Math.max(0, cursor!.at - clips[index].start));

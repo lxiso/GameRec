@@ -60,7 +60,7 @@ export const KNOWN_CODES = [
   'unexpected', 'unreadable_source', 'invalid_source', 'destination_rejected', 'destination_not_writable', 'destination_changed',
   'workspace_unavailable', 'arguments_rejected', 'list_failed', 'process_failed', 'process_timed_out', 'output_missing',
   'verification_rejected', 'invalid_name', 'name_exhausted', 'publish_failed', 'publish_not_supported', 'encoder_in_use', 'no_answer',
-  'unknown_duration', 'missing_media', 'revision_conflict',
+  'unknown_duration', 'missing_media', 'missing_music', 'revision_conflict',
 ];
 
 // the codes whose text speaks of "the clip": an audio export has its own wording for them

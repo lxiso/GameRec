@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { MIN_CLIP_SEC, MontageClip, addClips, applyEdit, clock, duplicateClip, locate, makeClip, moveClip, newHistory, redo, removeClip, splitClip, startOf, totalOf, trimClip, undo } from './montage';
+import { MIN_CLIP_SEC, MontageClip, addClips, applyEdit, clock, duplicateClip, locate, makeClip, moveClip, newHistory, overlapOf, plain, previewIsPartial, previewVolume, redo, removeClip, setClip, splitClip, startOf, totalOf, trimClip, undo } from './montage';
 
-const clip = (key: string, start: number, end: number, mediaId = key): MontageClip => ({ key, mediaId, start, end });
+const clip = (key: string, start: number, end: number, mediaId = key): MontageClip => ({ key, mediaId, start, end, tracks: null, fade: 0 });
 const abc = [clip('a', 0, 4), clip('b', 10, 12), clip('c', 1, 2)];
 const order = (clips: MontageClip[]) => clips.map((c) => c.key).join('');
 
@@ -14,6 +14,24 @@ describe('the excerpts of a montage', () => {
     expect(locate(abc, 5.5)).toEqual({ index: 1, at: 11.5 });
     expect(locate(abc, 99)).toEqual({ index: 2, at: 2 });
     expect(locate([], 1)).toBeNull();
+  });
+
+  it('a dissolve overlaps two excerpts, by no more than half of either', () => {
+    const faded = setClip(setClip(abc, 'a', { fade: 0.5 }), 'b', { fade: 2 });
+    expect([0, 1, 2].map((i) => overlapOf(faded, i))).toEqual([0.5, 0.5, 0]);
+    expect([startOf(faded, 1), startOf(faded, 2), totalOf(faded)]).toEqual([3.5, 5, 6]);
+    expect(locate(faded, 3.75)).toEqual({ index: 0, at: 3.75 });
+    expect(locate(faded, 4)).toEqual({ index: 1, at: 10.5 });
+    expect(locate(faded, 5.75)).toEqual({ index: 2, at: 1.75 });
+    // the cut a split makes is a plain one, and the dissolve stays at the end
+    expect(splitClip(faded, 'a', 2).map((c) => c.fade)).toEqual([0, 0.5, 2, 0]);
+  });
+
+  it('knows what the preview can play, and sends only what was changed', () => {
+    const with_ = (tracks: any) => setClip(abc, 'a', { tracks })[0];
+    expect([null, [], [{ index: 0, volume: 0.4 }], [{ index: 0, volume: 1.5 }], [{ index: 1, volume: 0.5 }]].map((x) => previewVolume(with_(x)))).toEqual([1, 0, 0.4, 1, 1]);
+    expect([null, [], [{ index: 0, volume: 0.4 }], [{ index: 0, volume: 1.5 }], [{ index: 1, volume: 0.5 }]].map((x) => previewIsPartial(with_(x)))).toEqual([false, false, false, true, true]);
+    expect(plain({ name: 'n', height: 720, music: null, clips: abc }).clips[0]).toEqual({ mediaId: 'a', start: 0, end: 4 });
   });
 
   it('moves to the place asked for, in both directions, and stays inside the list', () => {
@@ -53,7 +71,7 @@ describe('the excerpts of a montage', () => {
   });
 
   it('undoes the drag of a slider at once, and an edit after an undo drops what was undone', () => {
-    let h = newHistory({ name: 'n', height: 1080, clips: abc });
+    let h = newHistory({ name: 'n', height: 1080, clips: abc, music: null });
     for (const v of [1, 1.5, 2]) h = applyEdit(h, { clips: trimClip(h.present.clips, 'a', 'start', v, 20) }, 'trim:a');
     h = applyEdit(h, { name: 'm' });
     expect(undo(h).present.clips[0].start).toBe(2);
