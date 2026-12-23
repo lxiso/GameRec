@@ -139,6 +139,13 @@ export function usePlayback(clips: MontageClip[], addressOf: (clip: MontageClip)
     return () => cancelAnimationFrame(frame);
   }, [playing, step]);
 
+  // no frame is drawn while the window is hidden, so nothing would stop an excerpt at its end
+  useEffect(() => {
+    const onHide = () => document.hidden && stop();
+    document.addEventListener('visibilitychange', onHide);
+    return () => document.removeEventListener('visibilitychange', onHide);
+  }, [stop]);
+
   const toggle = useCallback(() => {
     const { clips, cursor, playing } = live.current;
     if (playing) return stop();

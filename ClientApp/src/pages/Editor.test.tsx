@@ -174,6 +174,15 @@ describe('the editor', () => {
     expect((screen.getByRole('slider', { name: 'editorPosition' }) as HTMLInputElement).value).toBe('17');
   });
 
+  it('stops when the window is hidden', () => {
+    open();
+    fireEvent.click(button('editorPlay'));
+    vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    fireEvent(document, new Event('visibilitychange'));
+    expect(fake(video(0)).paused).toBe(true);
+    expect(button('editorPlay')).toBeTruthy();
+  });
+
   it('shows a video that is gone, steps over it when playing, and does not export', () => {
     open({}, [item(A), item(B, { state: 'missing' })]);
     expect(screen.getByText('editorMissing{"count":1}')).toBeTruthy();
@@ -199,6 +208,7 @@ describe('the editor', () => {
     deliver('ExportStarted', { requestId: last('ProjectExport').requestId, ok: true, jobId: 'j1' });
     deliver('ExportProgress', { jobId: 'j1', mediaId: 'p1', state: 'running', stage: 'piece0', fraction: 0.4 });
     expect(screen.getByRole('progressbar').getAttribute('aria-valuenow')).toBe('40');
+    expect(screen.getByText('exportStage_running')).toBeTruthy();
     expect(button('editorExport').disabled).toBe(true);
     deliver('ExportResult', { jobId: 'j1', mediaId: 'p1', ok: true, state: 'done', kind: 'video', path: 'x-clp.mp4' });
     expect(screen.getByText('exportDone')).toBeTruthy();

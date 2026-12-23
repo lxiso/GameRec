@@ -181,7 +181,9 @@ function applyProgress(state: ExportState, body: any) {
   // a late progress, or one of the job before the cancel was acknowledged, does not bring a finished job back
   if (state.phase !== 'running' && state.phase !== 'cancelling') return;
   const raw = typeof body.fraction === 'number' && isFinite(body.fraction) ? body.fraction : 0;
-  const stage = typeof body.stage === 'string' && KNOWN_STAGES.includes(body.stage) ? body.stage : state.stage;
+  const stage = typeof body.stage === 'string' && KNOWN_STAGES.includes(body.stage) ? body.stage
+    // a step of the work that has no text of its own (an excerpt of a montage) is work, not waiting
+    : typeof body.stage === 'string' && state.stage === 'queued' ? 'running' : state.stage;
   update(state, {
     stage,
     // it only moves forward
