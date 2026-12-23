@@ -14,13 +14,18 @@ namespace RePlays.Library {
     //
     // Tracks: the audio streams that are heard and how loud (1 is as recorded). None at all is silence; null is the first stream,
     // as it is. Fade: how long it dissolves into the excerpt after it, in seconds; 0 is a plain cut
-    public sealed record MontageClip(string MediaId, double Start, double End, IReadOnlyList<MontageTrack> Tracks = null, double Fade = 0);
+    // Crop: the picture fills the whole frame, and this is the part of it that stays: 0 is its left (or top) end, 1 the other one.
+    // Null is the whole picture, with bars where it does not reach
+    public sealed record MontageClip(string MediaId, double Start, double End, IReadOnlyList<MontageTrack> Tracks = null, double Fade = 0, double? Crop = null);
 
     // Index is the position among the audio streams of the media
     public sealed record MontageTrack(int Index, double Volume);
 
     // a music under the whole montage, from the beginning and again when it ends. Id is of MontageMusicFiles
     public sealed record MontageMusic(string Id, double Volume);
+
+    // a text over the video from its beginning, for so many seconds (0: all of it). Place: top | middle | bottom. The interface draws it
+    public sealed record MontageTitle(string Text, string Place, double Seconds);
 
     // what the application keeps of a montage. The media are ids, never paths: a file that is moved keeps its place in the
     // project, and one that is gone leaves its excerpt there, shown as missing
@@ -32,10 +37,12 @@ namespace RePlays.Library {
         public string Name { get; init; }
         public DateTime CreatedAt { get; init; }
         public DateTime UpdatedAt { get; init; }
-        // the height of the video that comes out
+        // the shorter side of the video that comes out: its height, or its width when it is a vertical one (9:16)
         public int Height { get; init; } = MontageProjectStore.DefaultHeight;
         public IReadOnlyList<MontageClip> Clips { get; init; } = [];
         public MontageMusic Music { get; init; }
+        public bool Vertical { get; init; }
+        public MontageTitle Title { get; init; }
     }
 
     // State: ok | recovered (the file is damaged and this is the copy of the save before) | unreadable | newer (made by a later
@@ -67,13 +74,15 @@ namespace RePlays.Library {
     // It also says which media the projects use, so that the cleanup leaves them alone. While a project cannot be read, nobody
     // knows what it uses, and every media counts as used
     public sealed class MontageProjectStore : IMediaReferenceProvider {
-        public const int CurrentVersion = 2;
+        public const int CurrentVersion = 3;
         public const int MaxProjects = 500;
         public const int MaxNameLength = 100;
         public const int MaxClips = ExportCoordinator.MaxSegments;
         public const int DefaultHeight = 1080;
         public const double MaxVolume = 2;
         public const double MaxFadeSec = 2;
+        public const int MaxTitleLength = 120;
+        public static readonly IReadOnlyList<string> Places = ["top", "middle", "bottom"];
         public static readonly IReadOnlyList<int> Heights = [720, 1080, 1440, 2160];
         public static readonly double MaxTotalSec = EditLimits.Default.MaxTotalSec;
         const string Extension = ".json";
@@ -150,7 +159,7 @@ namespace RePlays.Library {
                     }
                 }
                 var project = JsonSerializer.Deserialize<MontageProject>(text, LibraryJson.Options);
-                if (project.Id != id || project.Revision < 1 || Check(project.Name, project.Height, project.Clips, project.Music, out _, out _) != null) return null;
+                if (project.Id != id || project.Revision < 1 || Check(project.Name, project.Height, project.Clips, project.Music, project.Title, out _, out _) != null) return null;
                 return project;
             }
             catch (Exception e) when (e is JsonException or InvalidOperationException) {
@@ -193,7 +202,7 @@ namespace RePlays.Library {
 
         public MontageOutcome Create(string name, int? height = null, IReadOnlyList<MontageClip> clips = null) {
             lock (gate) {
-                string bad = Check(name, height ?? DefaultHeight, clips ?? [], null, out string cleanName, out var cleanClips);
+                string bad = Check(name, height ?? DefaultHeight, clips ?? [], null, null, out string cleanName, out var cleanClips);
                 if (bad != null) return new MontageOutcome(false, bad);
                 if (Load().Count >= MaxProjects) return new MontageOutcome(false, MontageCodes.TooManyProjects);
                 var now = clock();
@@ -204,15 +213,15 @@ namespace RePlays.Library {
 
         // the whole project is replaced. baseRevision is the revision the writer read; another one is a conflict that carries what
         // the host holds, and nothing is written
-        public MontageOutcome Save(string id, long baseRevision, string name, int? height, IReadOnlyList<MontageClip> clips, MontageMusic music = null) {
+        public MontageOutcome Save(string id, long baseRevision, string name, int? height, IReadOnlyList<MontageClip> clips, MontageMusic music = null, bool vertical = false, MontageTitle title = null) {
             lock (gate) {
                 var refusal = Find(id, out var entry);
                 if (refusal != null) return refusal;
                 if (clips == null) return new MontageOutcome(false, MontageCodes.InvalidRequest);
                 if (baseRevision != entry.Project.Revision) return new MontageOutcome(false, MontageCodes.RevisionConflict, entry.Project, entry.State == "recovered");
-                string bad = Check(name, height ?? entry.Project.Height, clips, music, out string cleanName, out var cleanClips);
+                string bad = Check(name, height ?? entry.Project.Height, clips, music, title, out string cleanName, out var cleanClips);
                 if (bad != null) return new MontageOutcome(false, bad);
-                return Write(entry.Project with { Version = CurrentVersion, Music = music, Revision = entry.Project.Revision + 1, Name = cleanName, UpdatedAt = clock(), Height = height ?? entry.Project.Height, Clips = cleanClips }, entry);
+                return Write(entry.Project with { Version = CurrentVersion, Music = music, Vertical = vertical, Title = title, Revision = entry.Project.Revision + 1, Name = cleanName, UpdatedAt = clock(), Height = height ?? entry.Project.Height, Clips = cleanClips }, entry);
             }
         }
 
@@ -268,12 +277,13 @@ namespace RePlays.Library {
 
         // null when it is a project the host accepts, or the code of what is wrong. A media that is not in the library is not
         // wrong: the excerpt stays, and the rest can still be edited
-        static string Check(string name, int height, IReadOnlyList<MontageClip> clips, MontageMusic music, out string cleanName, out IReadOnlyList<MontageClip> cleanClips) {
+        static string Check(string name, int height, IReadOnlyList<MontageClip> clips, MontageMusic music, MontageTitle title, out string cleanName, out IReadOnlyList<MontageClip> cleanClips) {
             cleanClips = null;
             cleanName = CleanName(name);
             if (cleanName == null) return MontageCodes.InvalidName;
             if (!Heights.Contains(height) || clips == null) return MontageCodes.InvalidRequest;
             if (music != null && (!IdOk(music.Id) || !(music.Volume is >= 0 and <= MaxVolume))) return MontageCodes.InvalidRequest;
+            if (title != null && (string.IsNullOrWhiteSpace(title.Text) || title.Text.Length > MaxTitleLength || title.Text.Any(char.IsControl) || !Places.Contains(title.Place) || !(title.Seconds is >= 0 && title.Seconds <= MaxTotalSec))) return MontageCodes.InvalidRequest;
             if (clips.Count > MaxClips) return MontageCodes.TooManyClips;
             var clean = new List<MontageClip>(clips.Count);
             double total = 0;
@@ -282,10 +292,10 @@ namespace RePlays.Library {
                 double start = EditPlanner.Round(clip.Start), end = EditPlanner.Round(clip.End);
                 if (start < 0 || end <= start) return MontageCodes.InvalidClips;
                 total += end - start;
-                if (!(clip.Fade is >= 0 and <= MaxFadeSec)) return MontageCodes.InvalidClips;
+                if (!(clip.Fade is >= 0 and <= MaxFadeSec) || !(clip.Crop is null or >= 0 and <= 1)) return MontageCodes.InvalidClips;
                 if (clip.Tracks != null && (clip.Tracks.Count > ExportCoordinator.MaxTracks || clip.Tracks.Any(t => t == null || t.Index < 0 || t.Index >= ExportCoordinator.MaxTracks || !(t.Volume is >= 0 and <= MaxVolume))
                     || clip.Tracks.Select(t => t.Index).Distinct().Count() != clip.Tracks.Count)) return MontageCodes.InvalidClips;
-                clean.Add(new MontageClip(clip.MediaId, start, end, clip.Tracks, EditPlanner.Round(clip.Fade)));
+                clean.Add(new MontageClip(clip.MediaId, start, end, clip.Tracks, EditPlanner.Round(clip.Fade), clip.Crop));
             }
             if (total > MaxTotalSec) return MontageCodes.TooLong;
             cleanClips = clean;
@@ -321,6 +331,9 @@ namespace RePlays.Library {
         public int? height { get; set; }
         public List<MontageClip> clips { get; set; }
         public MontageMusic music { get; set; }
+        public bool? vertical { get; set; }
+        public MontageTitle title { get; set; }
+        public string titleImage { get; set; }
     }
 
     // The messages of the projects, without the switch of the host or its socket:
@@ -328,18 +341,22 @@ namespace RePlays.Library {
     //   interface -> host   ProjectList {requestId?}                       -> Projects {requestId?, ok, code?, projects:[row]}
     //                       ProjectGet {requestId?, projectId}             -> Project
     //                       ProjectCreate {requestId?, name, height?, clips?}                             -> ProjectSaved
-    //                       ProjectSave {requestId?, projectId, baseRevision, name, height?, clips, music?}  -> ProjectSaved
+    //                       ProjectSave {requestId?, projectId, baseRevision, name, height?, clips, music?, vertical?, title?}  -> ProjectSaved
     //                       ProjectDelete {requestId?, projectId}          -> ProjectDeleted {requestId?, projectId, ok, code?}
     //
-    //                       ProjectExport {requestId?, projectId, baseRevision}
+    //                       ProjectExport {requestId?, projectId, baseRevision, titleImage?}
     //                         -> ExportStarted {requestId?, ok, jobId?, code?, missing?}, then the ExportProgress and ExportResult of
     //                            the job, with the id of the project as mediaId. What is exported is the project the host holds,
-    //                            and only when it is the revision the user is looking at
+    //                            and only when it is the revision the user is looking at. titleImage: the title as the interface
+    //                            shows it, a PNG (base64) of the size of the video, transparent around the text
     //
     // Project and ProjectSaved are {requestId?, projectId, ok, code?, recovered, project?}; a clip is {mediaId, start, end,
-    // tracks?: [{index, volume}], fade?} in seconds, and music is {id, volume} (see MontageMusic.cs). On a revision_conflict the project is the one the host holds. Nothing the interface sends names a file
+    // tracks?: [{index, volume}], fade?, crop?} in seconds, music is {id, volume} (see MontageMusic.cs), and title is
+    // {text, place, seconds}. On a revision_conflict the project is the one the host holds. Nothing the interface sends names a file
     public sealed class MontageProjectMessages {
         public const int MaxDataLength = 128 * 1024;
+        // with the picture of the title
+        public const int MaxExportLength = 12 * 1024 * 1024;
         public static readonly IReadOnlyList<string> Names = ["ProjectList", "ProjectGet", "ProjectCreate", "ProjectSave", "ProjectDelete", "ProjectExport"];
 
         static readonly JsonSerializerOptions ReadOptions = new() { PropertyNameCaseInsensitive = true };
@@ -347,10 +364,10 @@ namespace RePlays.Library {
         readonly MontageProjectStore store;
         readonly Action<string, string> send;
         readonly Action<string> log;
-        readonly Action<MontageProject, Action<ExportStartOutcome>> export;
+        readonly Action<MontageProject, byte[], Action<ExportStartOutcome>> export;
 
         // export: starts the export of a project and answers once (ExportCoordinator.StartMontage)
-        public MontageProjectMessages(MontageProjectStore store, Action<string, string> send, Action<string> log = null, Action<MontageProject, Action<ExportStartOutcome>> export = null) {
+        public MontageProjectMessages(MontageProjectStore store, Action<string, string> send, Action<string> log = null, Action<MontageProject, byte[], Action<ExportStartOutcome>> export = null) {
             this.export = export;
             this.store = store ?? throw new ArgumentNullException(nameof(store));
             this.send = send ?? throw new ArgumentNullException(nameof(send));
@@ -361,7 +378,7 @@ namespace RePlays.Library {
 
         public void Handle(string message, string data) {
             if (!Handles(message)) return;
-            var m = Parse(data);
+            var m = Parse(data, message == "ProjectExport" ? MaxExportLength : MaxDataLength);
             string requestId = m != null && VideoList.IsValidRequestId(m.requestId) ? m.requestId : null;
             if (message == "ProjectList") {
                 IReadOnlyList<MontageProjectRow> rows = null;
@@ -377,13 +394,13 @@ namespace RePlays.Library {
                 string refused = !held.Ok ? held.Code : held.Project.Revision != m.baseRevision ? MontageCodes.RevisionConflict : export == null ? MontageCodes.Unexpected : null;
                 void Answer(ExportStartOutcome o) => Send("ExportStarted", new { requestId, ok = o.Ok, jobId = o.JobId, code = o.Code, missing = o.Missing });
                 if (refused != null) Answer(new ExportStartOutcome(false, null, refused));
-                else export(held.Project, Answer);
+                else export(held.Project, Picture(m.titleImage), Answer);
                 return;
             }
             var outcome = m == null ? new MontageOutcome(false, MontageCodes.InvalidRequest) : Run(message, () => message switch {
                 "ProjectGet" => store.Get(m.projectId),
                 "ProjectCreate" => store.Create(m.name, m.height, m.clips),
-                "ProjectSave" => store.Save(m.projectId, m.baseRevision ?? 0, m.name, m.height, m.clips, m.music),
+                "ProjectSave" => store.Save(m.projectId, m.baseRevision ?? 0, m.name, m.height, m.clips, m.music, m.vertical ?? false, m.title),
                 _ => store.Delete(m.projectId),
             });
             string projectId = m?.projectId is { Length: <= 64 } asked ? asked : outcome.Project?.Id;
@@ -410,8 +427,17 @@ namespace RePlays.Library {
             }
         }
 
-        static MontageProjectMessage Parse(string data) {
-            if (string.IsNullOrWhiteSpace(data) || data.Length > MaxDataLength) return null;
+        static byte[] Picture(string base64) {
+            try {
+                return string.IsNullOrEmpty(base64) ? null : Convert.FromBase64String(base64);
+            }
+            catch (FormatException) {
+                return null;
+            }
+        }
+
+        static MontageProjectMessage Parse(string data, int max) {
+            if (string.IsNullOrWhiteSpace(data) || data.Length > max) return null;
             try {
                 return JsonSerializer.Deserialize<MontageProjectMessage>(data, ReadOptions);
             }

@@ -62,6 +62,19 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void The_shape_the_framing_and_the_title_are_kept_and_one_out_of_range_is_refused() {
+            var store = Open();
+            var p = store.Create("p").Project;
+            var title = new MontageTitle("Olá", "top", 3);
+            Assert.True(store.Save(p.Id, 1, "p", null, [new(a, 0, 4, Crop: 0.25), new(a, 0, 4)], null, true, title).Ok);
+            var read = Open().Get(p.Id).Project;
+            Assert.Equal((true, title, 0.25, null), (read.Vertical, read.Title, read.Clips[0].Crop, read.Clips[1].Crop));
+            foreach (double crop in new[] { -0.1, 1.1, double.NaN }) Assert.Equal(MontageCodes.InvalidClips, store.Save(p.Id, 2, "p", null, [new(a, 0, 4, Crop: crop)]).Code);
+            foreach (var bad in new MontageTitle[] { new(" ", "top", 1), new(null, "top", 1), new("a\nb", "top", 1), new(new string('x', 121), "top", 1), new("a", "left", 1), new("a", null, 1), new("a", "top", -1), new("a", "top", double.NaN) })
+                Assert.Equal(MontageCodes.InvalidRequest, store.Save(p.Id, 2, "p", null, [], null, false, bad).Code);
+        }
+
+        [Fact]
         public void A_project_of_the_first_version_opens_and_becomes_of_this_one_when_it_is_saved() {
             string id = new('7', 32);
             Directory.CreateDirectory(dir);
@@ -148,7 +161,7 @@ namespace RePlays.Tests {
         [InlineData("{}", "unreadable", MontageCodes.Unreadable)]
         [InlineData("{\"version\":1}", "unreadable", MontageCodes.Unreadable)]
         [InlineData("{\"version\":1,\"clips\":[null]}", "unreadable", MontageCodes.Unreadable)]
-        [InlineData("{\"version\":3,\"clips\":[]}", "newer", MontageCodes.NewerVersion)]
+        [InlineData("{\"version\":99,\"clips\":[]}", "newer", MontageCodes.NewerVersion)]
         public void What_cannot_be_read_is_listed_protects_everything_and_can_be_taken_out(string text, string state, string code) {
             Directory.CreateDirectory(dir);
             string id = Id('d');

@@ -233,6 +233,9 @@ namespace RePlays.Utils {
             if (webMessage.userAgent != null && webMessage.userAgent.Equals("RePlays/WebView")) isReplaysWebView = true;
             if (webMessage.message == "UpdateSettings")
                 Logger.WriteLine($"{webMessage.message} ::: {"{Object too large to log}"}");
+            // it may carry the picture of a title
+            else if (webMessage.message == "ProjectExport" && webMessage.data.Length > 1000)
+                Logger.WriteLine($"{webMessage.message} ::: {webMessage.data[..200]}... ({webMessage.data.Length} characters)");
             else
                 Logger.WriteLine($"{webMessage.message} ::: {webMessage.data}{webMessage.userAgent ?? $" : {webMessage.userAgent}"}");
 

@@ -198,8 +198,9 @@ namespace RePlays.Editing {
         // A project of the editor as one video of the library. The excerpts come from the project the host keeps, and every media
         // must be there: a montage with a hole is not made, the answer says which ones are missing. The events of the job carry
         // the id of the project where those of a cut carry the id of the media
-        // musicPath: where the music of the project is, null when it is not known
-        public ExportStartOutcome StartMontage(MontageProject project, Action<ExportStartOutcome> reply = null, Action<ExportResultEvent> afterSuccess = null, string musicPath = null) {
+        // musicPath: where the music of the project is, null when it is not known. title: the picture of its title, a PNG of the size
+        // of the video; a project with a title is not exported without it
+        public ExportStartOutcome StartMontage(MontageProject project, Action<ExportStartOutcome> reply = null, Action<ExportResultEvent> afterSuccess = null, string musicPath = null, byte[] title = null) {
             ExportStartOutcome Refuse(string code, IReadOnlyList<string> missing = null) {
                 var refused = new ExportStartOutcome(false, null, code, missing);
                 Notify(reply, refused);
@@ -207,6 +208,8 @@ namespace RePlays.Editing {
             }
 
             if (project == null || project.Clips.Count is 0 or > MaxSegments) return Refuse(ExportStartCodes.InvalidRequest);
+            var look = new MontageLook(project.Height, project.Vertical);
+            if (project.Title != null && !IsPng(title, look.FrameWidth, look.FrameHeight)) return Refuse(ExportStartCodes.InvalidRequest);
             var found = new Dictionary<string, ExportMedia>(StringComparer.Ordinal);
             var missing = new List<string>();
             foreach (string id in project.Clips.Select(c => c.MediaId).Distinct(StringComparer.Ordinal)) {
@@ -228,17 +231,22 @@ namespace RePlays.Editing {
                 var jobServices = services();
                 string name = ClipExporter.ClipName(now(), candidate => ClipExporter.NameTaken(jobServices, ExportDestinations.LibraryId, null, candidate, ExportRequestValidator.DefaultVideoFormat));
                 var request = new ExportRequest(ExportKind.Video, null, VideoMode.Reencode, DesiredName: name, Encoder: UserEncoder());
-                var clips = project.Clips.Select(c => new MontageSource(found[c.MediaId].Path, c.Start, c.End, c.Tracks?.Select(t => new MontageVolume(t.Index, t.Volume)).ToList(), c.Fade)).ToList();
+                var clips = project.Clips.Select(c => new MontageSource(found[c.MediaId].Path, c.Start, c.End, c.Tracks?.Select(t => new MontageVolume(t.Index, t.Volume)).ToList(), c.Fade, c.Crop)).ToList();
                 // the video belongs to a game when all of it is of that game
                 var games = found.Values.Select(m => m.Game).Distinct(StringComparer.Ordinal).ToList();
                 var origin = new ExportMedia(project.Id, null, null, games.Count == 1 ? games[0] : null, false, project.Name);
-                return Launch(origin, new ExportJobInput(null, request, ExportDestinations.LibraryId, Montage: new MontageInput(clips, project.Height, withMusic ? musicPath : null, project.Music?.Volume ?? 1)), jobServices, reply, afterSuccess);
+                return Launch(origin, new ExportJobInput(null, request, ExportDestinations.LibraryId, Montage: new MontageInput(clips, project.Height, withMusic ? musicPath : null, project.Music?.Volume ?? 1, project.Vertical, project.Title == null ? null : title, project.Title?.Seconds ?? 0)), jobServices, reply, afterSuccess);
             }
             catch (Exception e) {
                 log($"Export: could not prepare the montage: {e.GetType().Name}: {e.Message}");
                 return Refuse(ExportStartCodes.Unexpected);
             }
         }
+
+        // by its first bytes: the signature, and the header with the size
+        static bool IsPng(byte[] data, int width, int height) =>
+            data is { Length: > 33 } && data.AsSpan(0, 8).SequenceEqual<byte>([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) && data.AsSpan(12, 4).SequenceEqual("IHDR"u8)
+            && System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(16)) == width && System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(20)) == height;
 
         ExportStartOutcome Launch(ExportMedia source, ExportJobInput input, ExportJobServices jobServices, Action<ExportStartOutcome> reply, Action<ExportResultEvent> afterSuccess) {
             ExportStartOutcome answer;

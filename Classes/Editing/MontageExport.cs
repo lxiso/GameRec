@@ -6,17 +6,24 @@ using RePlays.Capture;
 
 namespace RePlays.Editing {
     // one excerpt as the host resolved it: the file of the media, in seconds of it
-    public sealed record MontageSource(string Path, double Start, double End, IReadOnlyList<MontageVolume> Tracks = null, double Fade = 0);
+    public sealed record MontageSource(string Path, double Start, double End, IReadOnlyList<MontageVolume> Tracks = null, double Fade = 0, double? Crop = null);
 
     // an audio stream of a source and how loud it is heard
     public sealed record MontageVolume(int Index, double Volume);
 
     // what the host hands to a job that joins excerpts of several videos, in the order of the montage
-    public sealed record MontageInput(IReadOnlyList<MontageSource> Clips, int Height, string MusicPath = null, double MusicVolume = 1);
+    public sealed record MontageInput(IReadOnlyList<MontageSource> Clips, int Height, string MusicPath = null, double MusicVolume = 1, bool Vertical = false, byte[] Title = null, double TitleSec = 0);
+
+    // the shape of what comes out. Height: the shorter side. TitlePath: a picture of that size put over the first TitleFrames frames
+    public sealed record MontageLook(int Height, bool Vertical = false, string TitlePath = null, long TitleFrames = 0) {
+        int Longer => Height * 16 / 9;
+        public int FrameWidth => Vertical ? Height : Longer;
+        public int FrameHeight => Vertical ? Longer : Height;
+    }
 
     // an excerpt measured against its file, in frames of the output. Tracks: what is heard of it (null: the first stream, as it is).
     // Into: this piece dissolves, for all of its length, into that one
-    public sealed record MontagePiece(string Path, double Start, int Frames, bool HasAudio, IReadOnlyList<MontageVolume> Tracks = null, MontagePiece Into = null);
+    public sealed record MontagePiece(string Path, double Start, int Frames, bool HasAudio, IReadOnlyList<MontageVolume> Tracks = null, MontagePiece Into = null, double? Crop = null);
 
     public sealed record MontagePlan(bool Valid, string Reason, int BadIndex, IReadOnlyList<MontagePiece> Pieces) {
         public double TotalSec => (double)Pieces.Sum(p => (long)p.Frames) / MontageArgs.Fps;
@@ -44,7 +51,7 @@ namespace RePlays.Editing {
                 if (!(clip.Start >= 0) || frames < 1) return Bad(MontageReasons.OutOfRange);
                 // a stream the file does not have is not heard
                 var tracks = clip.Tracks?.Where(t => probe.AudioStreams == null ? probe.HasAudio && t.Index == 0 : t.Index < probe.AudioStreams.Count).Where(t => t.Volume > 0).ToList();
-                pieces.Add(new MontagePiece(clip.Path, clip.Start, frames, probe.HasAudio && tracks is not { Count: 0 }, tracks));
+                pieces.Add(new MontagePiece(clip.Path, clip.Start, frames, probe.HasAudio && tracks is not { Count: 0 }, tracks, Crop: clip.Crop));
             }
             return new MontagePlan(true, null, -1, Dissolve(pieces, clips.Select(c => c.Fade).ToList()));
         }
@@ -81,15 +88,18 @@ namespace RePlays.Editing {
         static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
         static List<string> Head() => ["-v", "error", "-hide_banner", "-nostdin", "-n", "-progress", "pipe:1", "-nostats"];
 
-        public static ExportCommands Build(IReadOnlyList<MontagePiece> pieces, int height, EncoderSettings encoder, string output, Func<string, string> tempPath, bool? windowsPaths = null, string musicPath = null, double musicVolume = 1) {
+        public static ExportCommands Build(IReadOnlyList<MontagePiece> pieces, MontageLook look, EncoderSettings encoder, string output, Func<string, string> tempPath, bool? windowsPaths = null, string musicPath = null, double musicVolume = 1) {
             if (pieces == null || pieces.Count == 0) return ExportCommands.Fail(ExportArgErrors.NoSegments);
             var steps = new List<ExportStep>();
             var files = new List<string>();
+            if (look.TitlePath != null && !ExportArgs.SafePath(look.TitlePath)) return ExportCommands.Fail(ExportArgErrors.UnsafePath);
+            long before = 0;
             for (int i = 0; i < pieces.Count; i++) {
                 string file = tempPath($"piece{i:D3}.mov");
                 if (!ExportArgs.SafePath(pieces[i].Path) || pieces[i].Into != null && !ExportArgs.SafePath(pieces[i].Into.Path) || !ExportArgs.SafePath(file)) return ExportCommands.Fail(ExportArgErrors.UnsafePath);
                 files.Add(file);
-                steps.Add(Piece($"piece{i}", pieces[i], height, encoder, file));
+                steps.Add(Piece($"piece{i}", pieces[i], look, look.TitlePath == null ? 0 : look.TitleFrames - before, encoder, file));
+                before += pieces[i].Frames;
             }
             if (musicPath != null && !ExportArgs.SafePath(musicPath)) return ExportCommands.Fail(ExportArgErrors.UnsafePath);
             string list = tempPath("concat.txt");
@@ -109,24 +119,29 @@ namespace RePlays.Editing {
             return new ExportCommands(true, null, steps, list, ExportArgs.ConcatList(files, windowsPaths ?? OperatingSystem.IsWindows()), total * (1 + JoinWeight));
         }
 
-        static ExportStep Piece(string name, MontagePiece piece, int height, EncoderSettings encoder, string output) {
-            int width = height * 16 / 9;
+        // titled: how many frames of the piece, from its first one, are under the title
+        static ExportStep Piece(string name, MontagePiece piece, MontageLook look, long titled, EncoderSettings encoder, string output) {
             var args = Head();
             // -ss before -i goes to the keyframe and decodes from there up to the moment asked for; the clock starts at 0 on it
             args.AddRange(["-ss", N(piece.Start), "-i", piece.Path]);
             if (piece.Into != null) args.AddRange(["-ss", N(piece.Into.Start), "-i", piece.Into.Path]);
             string graph;
-            if (piece.Into == null) graph = Picture(0, piece, width, height, "v") + ";" + Sound(0, piece, "s") + $";[s]{Exact(piece)}[a]";
+            if (piece.Into == null) graph = Picture(0, piece, look, "v") + ";" + Sound(0, piece, "s") + $";[s]{Exact(piece)}[a]";
             else {
                 string length = N((double)piece.Frames / Fps), samples = ((long)piece.Frames * SamplesPerFrame).ToString(CultureInfo.InvariantCulture);
-                graph = Picture(0, piece, width, height, "v0") + ";" + Picture(1, piece.Into, width, height, "v1") + ";" +
+                graph = Picture(0, piece, look, "v0") + ";" + Picture(1, piece.Into, look, "v1") + ";" +
                     $"[v0][v1]xfade=transition=fade:duration={length}:offset=0,format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={piece.Frames}[v];" +
                     Sound(0, piece, "s0") + ";" + Sound(1, piece.Into, "s1") + ";" +
                     // curves that keep the loudness of two sounds that have nothing to do with each other
                     $"[s0]{Exact(piece)},aformat=sample_fmts=fltp,afade=t=out:ss=0:ns={samples}:curve=qsin[f0];[s1]{Exact(piece)},aformat=sample_fmts=fltp,afade=t=in:ss=0:ns={samples}:curve=qsin[f1];" +
                     $"[f0][f1]{Mix(2, "longest")},{Exact(piece)}[a]";
             }
-            args.AddRange(["-filter_complex", graph, "-map", "[v]", "-map", "[a]"]);
+            if (titled > 0) {
+                int input = piece.Into == null ? 1 : 2;
+                args.AddRange(["-i", look.TitlePath]);
+                graph += $";[{input}:v:0]scale={look.FrameWidth}:{look.FrameHeight}:out_color_matrix=bt709:out_range=tv,format=yuva420p[t];[v][t]overlay=0:0:enable='lt(n,{titled})',format=yuv420p[vt]";
+            }
+            args.AddRange(["-filter_complex", graph, "-map", titled > 0 ? "[vt]" : "[v]", "-map", "[a]"]);
             args.AddRange(VideoCodec(encoder));
             args.AddRange(["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                 "-video_track_timescale", (Fps * 1000).ToString(CultureInfo.InvariantCulture), "-c:a", "pcm_s16le", output]);
@@ -134,10 +149,11 @@ namespace RePlays.Editing {
         }
 
         // what starts late or ends early is filled (the nearest frame, silence) up to the exact length
-        static string Picture(int input, MontagePiece piece, int width, int height, string label) =>
+        // the part of a crop that stays is counted as object-position does in the preview: a share of what does not fit
+        static string Picture(int input, MontagePiece piece, MontageLook look, string label) =>
             $"[{input}:v:0]scale=trunc(iw*sar/2)*2:ih,fps={Fps}:start_time=0," +
-                $"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv," +
-                $"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={piece.Frames}[{label}]";
+                $"scale={look.FrameWidth}:{look.FrameHeight}:force_original_aspect_ratio={(piece.Crop == null ? "decrease" : "increase")}:force_divisible_by=2:out_color_matrix=bt709:out_range=tv," +
+                (piece.Crop is double kept ? $"crop={look.FrameWidth}:{look.FrameHeight}:(iw-ow)*{N(kept)}:(ih-oh)*{N(kept)}" : $"pad={look.FrameWidth}:{look.FrameHeight}:(ow-iw)/2:(oh-ih)/2") + $",setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={piece.Frames}[{label}]";
 
         static string Exact(MontagePiece piece) => $"aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end_sample={(long)piece.Frames * SamplesPerFrame}";
 

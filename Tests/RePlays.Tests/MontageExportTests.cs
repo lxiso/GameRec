@@ -88,7 +88,7 @@ namespace RePlays.Tests {
         [InlineData("h264_nvenc", "GPU", "h264_nvenc")]
         [InlineData("libx264", "CPU", "libx264")]
         public void The_encoder_is_one_that_is_known_to_work(string chosen, string hardware, string used) {
-            var commands = MontageArgs.Build([new(@"C:\v\a.mp4", 0, 60, true)], 1080, new EncoderSettings(chosen, hardware, 21), @"C:\w\out.mp4", n => @"C:\w\" + n);
+            var commands = MontageArgs.Build([new(@"C:\v\a.mp4", 0, 60, true)], new MontageLook(1080), new EncoderSettings(chosen, hardware, 21), @"C:\w\out.mp4", n => @"C:\w\" + n);
             if (!OperatingSystem.IsWindows()) return;
             var args = commands.Steps[0].Args.ToList();
             Assert.Equal(used, args[args.IndexOf("-c:v") + 1]);
@@ -102,8 +102,10 @@ namespace RePlays.Tests {
                 var p = store.Create("p", null, [new MontageClip("m1", 0, 1)]).Project;
                 var sent = new List<(string Name, JsonElement Data)>();
                 var exported = new List<MontageProject>();
-                var messages = new MontageProjectMessages(store, (n, json) => sent.Add((n, JsonDocument.Parse(json).RootElement)), null, (project, reply) => {
+                byte[] picture = null;
+                var messages = new MontageProjectMessages(store, (n, json) => sent.Add((n, JsonDocument.Parse(json).RootElement)), null, (project, title, reply) => {
                     exported.Add(project);
+                    picture = title;
                     reply(new ExportStartOutcome(false, null, ExportStartCodes.MissingMedia, ["m1"]));
                 });
                 messages.Handle("ProjectExport", JsonSerializer.Serialize(new { requestId = "r1", projectId = p.Id, baseRevision = 7 }));
@@ -112,6 +114,14 @@ namespace RePlays.Tests {
                 messages.Handle("ProjectExport", JsonSerializer.Serialize(new { requestId = "r2", projectId = p.Id, baseRevision = 1 }));
                 Assert.Equal(p.Id, Assert.Single(exported).Id);
                 Assert.Equal(("r2", "m1"), (sent[^1].Data.GetProperty("requestId").GetString(), sent[^1].Data.GetProperty("missing")[0].GetString()));
+                Assert.Null(picture);
+                // a picture is far larger than any other message
+                byte[] large = new byte[300_000];
+                large[^1] = 7;
+                messages.Handle("ProjectExport", JsonSerializer.Serialize(new { projectId = p.Id, baseRevision = 1, titleImage = Convert.ToBase64String(large) }));
+                Assert.Equal(large, picture);
+                messages.Handle("ProjectExport", JsonSerializer.Serialize(new { projectId = p.Id, baseRevision = 1, titleImage = "not base64" }));
+                Assert.Null(picture);
             }
             finally {
                 if (Directory.Exists(dir)) Directory.Delete(dir, true);
@@ -275,6 +285,59 @@ namespace RePlays.Tests {
             // the song is 1.3 s long: it goes on, and is fading at the end
             foreach (double at in new[] { 0.5, 1.5, 3.0, 3.7 }) Assert.InRange(Level(at, 6000), 0.42, 0.56);
             Assert.InRange(Level(5.7, 6000), 0.02, 0.2);
+        }
+
+        [Fact]
+        public async Task A_vertical_video_keeps_the_part_that_was_chosen_and_the_title_is_over_the_time_asked_for() {
+            if (tools == null) return;
+            async Task Run(params string[] args) {
+                var r = await tools.RunAsync(tools.Ffmpeg, ["-v", "error", .. args], TimeSpan.FromMinutes(1));
+                Assert.True(r.ExitCode == 0, r.StdErr);
+            }
+            // darker to lighter from left to right, so the level of a point says which part of the picture it is
+            string wide = Path.Combine(dir, "wide.mp4"), png = Path.Combine(dir, "title.png");
+            await Run("-f", "lavfi", "-i", "color=c=black:s=1280x720:r=60:d=2,format=yuv420p,geq=lum=30+160*X/W:cb=128:cr=128", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "10", wide);
+            // a white band at the top, transparent below it
+            await Run("-f", "lavfi", "-i", "color=c=white:s=720x1280:d=1,format=rgba,geq=r=255:g=255:b=255:a=255*lt(Y\\,100)", "-frames:v", "1", png);
+            var store = new FakeMediaResolver();
+            store.Items["wide"] = new ExportMedia("wide", wide, "wide.mp4", "G", false);
+            string library = Directory.CreateDirectory(Path.Combine(dir, "library")).FullName;
+            var gate = new ReencodeGate();
+            var results = new List<ExportResultEvent>();
+            var logs = new List<string>();
+            var coordinator = new ExportCoordinator(store, () => new ExportJobServices {
+                Destinations = new ExportDestinations(library, () => [], () => []),
+                Probe = new FfmpegExportProbe(tools), SourceProbe = new FfmpegExportProbe(tools, measureVideoSpan: false), Runner = new FfmpegProcessRunner(tools), Gate = gate,
+            }, () => null, null, null, results.Add, null, logs.Add);
+            var project = new MontageProject {
+                Id = "p", Name = "n", Height = 720, Vertical = true, Title = new MontageTitle("t", "top", 1.25),
+                Clips = [new("wide", 0, 1, null, 0.5, 0), new("wide", 0, 1, null, 0, 1), new("wide", 0, 1, null, 0, 0.5), new("wide", 0, 1)],
+            };
+            byte[] title = File.ReadAllBytes(png);
+            Assert.Equal(ExportStartCodes.InvalidRequest, coordinator.StartMontage(project).Code);
+            Assert.Equal(ExportStartCodes.InvalidRequest, coordinator.StartMontage(project with { Vertical = false }, title: title).Code);
+            Assert.True(coordinator.StartMontage(project, title: title).Ok);
+            Assert.True(await coordinator.WhenIdleAsync(TimeSpan.FromMinutes(2)));
+            Assert.True(results[^1].Ok, string.Join("\n", logs));
+
+            string output = Directory.GetFileSystemEntries(Path.Combine(library, "Exports")).OrderBy(File.GetCreationTimeUtc).Last();
+            string raw = Path.Combine(dir, "library", "frames.raw");
+            await Run("-i", output, "-vf", "extractplanes=y", "-f", "rawvideo", raw);
+            var bytes = File.ReadAllBytes(raw);
+            const int size = 720 * 1280;
+            Assert.Equal(210L * size, bytes.LongLength);
+            int At(int frame, int x, int y) => bytes[(long)frame * size + y * 720 + x];
+            // where a column of the output is in the source, when the part that stays begins at this share of what is left out
+            double Level(int x, double crop) => 30 + 160 * ((1280 * 16 / 9.0 - 720) * crop + x) / (1280 * 16 / 9.0);
+            foreach (var (frame, crop) in new[] { (10, 0.0), (70, 1.0), (120, 0.5) })
+                foreach (int x in new[] { 40, 360, 680 }) Assert.True(Math.Abs(At(frame, x, 640) - Level(x, crop)) < 4, $"frame {frame} x {x}: {At(frame, x, 640)} for {Level(x, crop):0}");
+            // the whole picture, with bars over and under it
+            Assert.InRange(At(180, 360, 640), 106, 114);
+            Assert.InRange(At(180, 360, 300), 0, 17);
+            // the title is there in the plain excerpt, through the dissolve, and not a frame more than 1.25 s
+            foreach (int frame in new[] { 0, 29, 30, 59, 60, 74 }) Assert.True(At(frame, 360, 50) > 225, $"frame {frame}");
+            foreach (int frame in new[] { 75, 76, 100, 160 }) Assert.True(At(frame, 360, 50) < 200, $"frame {frame}");
+            Assert.True(At(20, 360, 140) < 200);
         }
 
         // the level of the middle of every frame (the bars of a video of another shape are left out)

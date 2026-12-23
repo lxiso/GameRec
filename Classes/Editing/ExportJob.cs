@@ -243,7 +243,16 @@ namespace RePlays.Editing {
             // the length is exact by construction, so the joins get no tolerance of their own
             var expected = new ExportExpectation(ExportKind.Video, plan.TotalSec, 1, 1, [2]);
             return (new Work(null, true, expected, ExportNames.Sanitize(input.Request.DesiredName), ".mp4",
-                output => MontageArgs.Build(plan.Pieces, montage.Height, encoder, output, workspace.NewTempPath, services.WindowsPaths, montage.MusicPath, montage.MusicVolume)), null);
+                output => MontageArgs.Build(plan.Pieces, Look(montage, plan), encoder, output, workspace.NewTempPath, services.WindowsPaths, montage.MusicPath, montage.MusicVolume)), null);
+        }
+
+        // the title goes to the working folder, and leaves with it
+        MontageLook Look(MontageInput montage, MontagePlan plan) {
+            if (montage.Title == null) return new MontageLook(montage.Height, montage.Vertical);
+            string path = workspace.NewTempPath("title.png");
+            using (var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write)) file.Write(montage.Title);
+            long frames = montage.TitleSec > 0 ? (long)Math.Round(montage.TitleSec * MontageArgs.Fps, MidpointRounding.AwayFromZero) : plan.Pieces.Sum(p => (long)p.Frames);
+            return new MontageLook(montage.Height, montage.Vertical, path, frames);
         }
 
         async Task<Outcome> ExecuteAsync(CancellationToken cancel) {

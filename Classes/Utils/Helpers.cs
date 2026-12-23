@@ -861,13 +861,13 @@ namespace RePlays.Utils {
                 return projectMessages ??= new MontageProjectMessages(GetProjectStore(),
                     (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
                     line => Logger.WriteLine(line),
-                    (project, reply) => GetExportCoordinator().StartMontage(project, reply, _ => WebMessage.SendMessage(
+                    (project, title, reply) => GetExportCoordinator().StartMontage(project, reply, _ => WebMessage.SendMessage(
 #if RELEASE && WINDOWS
                         GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, true)
 #else
                         GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy)
 #endif
-                    ), GetProjectMusic().PathOf(project.Music?.Id)));
+                    ), GetProjectMusic().PathOf(project.Music?.Id), title));
             }
         }
 
