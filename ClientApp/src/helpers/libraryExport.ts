@@ -60,7 +60,7 @@ export const KNOWN_CODES = [
   'unexpected', 'unreadable_source', 'invalid_source', 'destination_rejected', 'destination_not_writable', 'destination_changed',
   'workspace_unavailable', 'arguments_rejected', 'list_failed', 'process_failed', 'process_timed_out', 'output_missing',
   'verification_rejected', 'invalid_name', 'name_exhausted', 'publish_failed', 'publish_not_supported', 'encoder_in_use', 'no_answer',
-  'unknown_duration',
+  'unknown_duration', 'missing_media', 'revision_conflict',
 ];
 
 // the codes whose text speaks of "the clip": an audio export has its own wording for them
@@ -343,13 +343,23 @@ function fresh(mediaId: string, kind: ExportKind, format: AudioFormat | null, tr
   };
 }
 
+// A project of the editor as one video. The host exports the project it keeps, when it is still at this revision; the events of the
+// job name the project where those of a cut name the media, so the rest is the same
+export function startMontage(projectId: string, revision: number): boolean {
+  return launch(projectId, 'video', false, null, null, (requestId) => postMessage('ProjectExport', { requestId, projectId, baseRevision: revision }));
+}
+
 function begin(mediaId: string | undefined, kind: ExportKind, segments: ExportSegment[], invalid: boolean, request: object, format: AudioFormat | null, track: number | null): boolean {
+  return launch(mediaId, kind, segments.length === 0 || invalid, format, track, (requestId) => postMessage('ExportStart', { requestId, mediaId, request }));
+}
+
+function launch(mediaId: string | undefined, kind: ExportKind, invalid: boolean, format: AudioFormat | null, track: number | null, send: (requestId: string) => void): boolean {
   if (!mediaId) return false;
   if (isActive(states.get(mediaId))) return false;
   ensureListening();
   const base = fresh(mediaId, kind, format, track);
   const requestId = base.requestId;
-  if (segments.length === 0 || invalid) {
+  if (invalid) {
     set(mediaId, { ...base, phase: 'failed', code: 'invalid_request' });
     return false;
   }
@@ -364,7 +374,7 @@ function begin(mediaId: string | undefined, kind: ExportKind, segments: ExportSe
       update(state, { phase: 'failed', code: 'no_answer' });
     }, START_TIMEOUT_MS),
   );
-  postMessage('ExportStart', { requestId, mediaId, request });
+  send(requestId);
   return true;
 }
 

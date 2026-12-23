@@ -20,6 +20,9 @@ import {RemuxPanel} from '../components/RemuxPanel';
 import {useLibraryRemux} from '../helpers/libraryRemux';
 import {useLibraryRelink} from '../helpers/libraryRelink';
 import {useCapabilities} from '../helpers/capabilities';
+import {MontageClip, makeClip} from '../helpers/montage';
+import {createProject} from '../helpers/montageSession';
+import {montageErrorKey} from './Editor';
 import {
   isFiltering,
   itemToVideo,
@@ -185,6 +188,16 @@ export const VideosPage: React.FC<Props> = ({
   // what is not there now cannot be sent to the trash either (there is nothing to move): it stays selected, for what can be done
   // with it (a favorite, a tag, taking a reference out of the library)
   const keptKeys = new Set((videos ?? []).filter((v) => v.external || v.state).map(selectionKey));
+  // the selected videos that can be in a montage, in the order they are shown
+  const montageClips = (videos ?? [])
+    .filter((v) => v.id && !v.state && selected.has(selectionKey(v)) && !isScreenshot(v, videoType))
+    .map((v) => makeClip(v.id!, v.metadata?.duration ?? 0))
+    .filter((c): c is MontageClip => c !== null);
+  const createMontage = () =>
+    createProject(t('editorNewName', {date: new Date().toLocaleDateString()}), montageClips, (id, code) => {
+      if (id) window.location.hash = `/editor/${id}`;
+      else notify?.({id: 'EditorCreate', title: t(montageErrorKey(code)), progress: 0, progressMax: 0});
+    });
   const deletableCount = (videos ?? []).filter((v) => !v.external && !v.state && selected.has(selectionKey(v))).length;
 
   function onVideoDelete() {
@@ -285,6 +298,7 @@ export const VideosPage: React.FC<Props> = ({
             referenceCount={selectedReferences.length}
             deletableCount={deletableCount}
             onRemoveReferences={() => removeReferences(selectedReferences.map((v) => v.id!).filter(Boolean))}
+            onMontage={montageClips.length > 0 ? createMontage : undefined}
             onFavorite={(value) => mutations.mutate(value ? 'favorite' : 'unfavorite', idsOf(selected, videos ?? []).ids)}
             onAddTag={(tag) => mutations.mutate('tagAdd', idsOf(selected, videos ?? []).ids, {tag})}
             busy={mutations.busy}

@@ -2,6 +2,7 @@ using RePlays.Library;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using Xunit;
 
 namespace RePlays.Tests {
@@ -28,6 +29,18 @@ namespace RePlays.Tests {
             LibraryQueryEngine.Run(records, roots ?? [Main, new LibraryRoot { Id = "ext", Kind = RootKind.External, State = RootState.Online }], albums, query, "Plays", 7, Minus3);
 
         static string[] Ids(LibraryPage page) => page.Items.Select(i => i.Id).ToArray();
+
+        // ---- by id
+
+        [Fact]
+        public void The_media_of_a_project_are_asked_by_id_and_the_ones_that_are_gone_are_told_as_gone() {
+            var query = JsonSerializer.Deserialize<LibraryQuery>("""{"requestId":"r","ids":["a5","a1","nobody"],"states":["ok","missing"],"limit":500}""", LibraryJson.Options);
+            var page = Run(Library(), query);
+            Assert.Equal(["a1", "a5"], Ids(page).OrderBy(x => x));
+            Assert.Equal("missing", page.Items.Single(i => i.Id == "a5").State);
+            // no ids asked for is none, not all
+            Assert.Empty(Run(Library(), new LibraryQuery { Ids = [] }).Items);
+        }
 
         // ---- text
 

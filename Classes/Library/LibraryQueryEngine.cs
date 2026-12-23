@@ -14,6 +14,8 @@ namespace RePlays.Library {
     public sealed class LibraryQuery {
         public string RequestId { get; set; }
         public string Text { get; set; }
+        // only these media (what a project of the editor uses)
+        public List<string> Ids { get; set; }
         public List<string> Games { get; set; }
         public List<string> Kinds { get; set; }
         public List<string> Roots { get; set; }
@@ -169,6 +171,8 @@ namespace RePlays.Library {
             HashSet<string> inAlbum = null;
             if (!string.IsNullOrEmpty(query.AlbumId)) inAlbum = albumList.FirstOrDefault(a => a.Id == query.AlbumId)?.MediaIds.ToHashSet() ?? new HashSet<string>();
 
+            var wantedIds = query.Ids?.ToHashSet(StringComparer.Ordinal);
+
             var wantedStates = (query.States == null || query.States.Count == 0)
                 ? new HashSet<string>(["ok", "offline", "unreadable", "incoming"], StringComparer.OrdinalIgnoreCase)
                 : new HashSet<string>(query.States, StringComparer.OrdinalIgnoreCase);
@@ -194,6 +198,7 @@ namespace RePlays.Library {
             // results are shown while one of them is selected
             bool MatchesExceptDates(MediaRecord r, out Entry entry) {
                 entry = default;
+                if (wantedIds != null && !wantedIds.Contains(r.Id)) return false;
                 var root = RootOf(r.RootId);
                 var state = Availability.EffectiveIn(r, root);
                 if (!StateIsWanted(state)) return false;
