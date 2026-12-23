@@ -162,7 +162,11 @@ namespace RePlays.Capture {
                 }
 
                 using (await reencodeQueue.EnterAsync(CancellationToken.None)) {
-                    var enc = await tools.RunAsync(tools.Ffmpeg, TrimCommands.Reencode(source, partial, plan.Start, plan.Length, sourceProbe.PixFmt, sourceProbe.VideoCodec), TimeSpan.FromMinutes(10));
+                    var command = await EncoderFallback.AdaptAsync(tools.Ffmpeg, TrimCommands.Reencode(source, partial, plan.Start, plan.Length, sourceProbe.PixFmt, sourceProbe.VideoCodec), async args => {
+                        var asked = await tools.RunAsync(tools.Ffmpeg, args, TimeSpan.FromSeconds(20));
+                        return (asked.ExitCode, asked.StdOut);
+                    });
+                    var enc = await tools.RunAsync(tools.Ffmpeg, command, TimeSpan.FromMinutes(10));
                     if (enc.ExitCode != 0 || !File.Exists(partial)) {
                         return new CutResult(false, "reencode", null, null, "reencode_failed: " + (enc.TimedOut ? "timed out" : enc.StdErr.Trim()));
                     }

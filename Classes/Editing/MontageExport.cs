@@ -22,8 +22,9 @@ namespace RePlays.Editing {
     }
 
     // an excerpt measured against its file, in frames of the output. Tracks: what is heard of it (null: the first stream, as it is).
+    // Mono: which streams have one channel.
     // Into: this piece dissolves, for all of its length, into that one
-    public sealed record MontagePiece(string Path, double Start, int Frames, bool HasAudio, IReadOnlyList<MontageVolume> Tracks = null, MontagePiece Into = null, double? Crop = null);
+    public sealed record MontagePiece(string Path, double Start, int Frames, bool HasAudio, IReadOnlyList<MontageVolume> Tracks = null, MontagePiece Into = null, double? Crop = null, IReadOnlyList<int> Mono = null);
 
     public sealed record MontagePlan(bool Valid, string Reason, int BadIndex, IReadOnlyList<MontagePiece> Pieces) {
         public double TotalSec => (double)Pieces.Sum(p => (long)p.Frames) / MontageArgs.Fps;
@@ -51,7 +52,7 @@ namespace RePlays.Editing {
                 if (!(clip.Start >= 0) || frames < 1) return Bad(MontageReasons.OutOfRange);
                 // a stream the file does not have is not heard
                 var tracks = clip.Tracks?.Where(t => probe.AudioStreams == null ? probe.HasAudio && t.Index == 0 : t.Index < probe.AudioStreams.Count).Where(t => t.Volume > 0).ToList();
-                pieces.Add(new MontagePiece(clip.Path, clip.Start, frames, probe.HasAudio && tracks is not { Count: 0 }, tracks, Crop: clip.Crop));
+                pieces.Add(new MontagePiece(clip.Path, clip.Start, frames, probe.HasAudio && tracks is not { Count: 0 }, tracks, Crop: clip.Crop, Mono: probe.AudioStreams?.Where(a => a.Channels == 1).Select(a => a.Index).ToList()));
             }
             return new MontagePlan(true, null, -1, Dissolve(pieces, clips.Select(c => c.Fade).ToList()));
         }
@@ -88,7 +89,7 @@ namespace RePlays.Editing {
         static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
         static List<string> Head() => ["-v", "error", "-hide_banner", "-nostdin", "-n", "-progress", "pipe:1", "-nostats"];
 
-        public static ExportCommands Build(IReadOnlyList<MontagePiece> pieces, MontageLook look, EncoderSettings encoder, string output, Func<string, string> tempPath, bool? windowsPaths = null, string musicPath = null, double musicVolume = 1) {
+        public static ExportCommands Build(IReadOnlyList<MontagePiece> pieces, MontageLook look, EncoderSettings encoder, string output, Func<string, string> tempPath, bool? windowsPaths = null, string musicPath = null, double musicVolume = 1, bool musicMono = false) {
             if (pieces == null || pieces.Count == 0) return ExportCommands.Fail(ExportArgErrors.NoSegments);
             var steps = new List<ExportStep>();
             var files = new List<string>();
@@ -111,7 +112,7 @@ namespace RePlays.Editing {
                 // again from its beginning for as long as the montage lasts, and gone by the end of it
                 double fade = Math.Min(MusicFadeSec, total / 2);
                 args.AddRange(["-stream_loop", "-1", "-i", musicPath, "-filter_complex",
-                    $"[1:a:0]aresample={SampleRate},aformat=sample_fmts=fltp:channel_layouts=stereo,volume={N(musicVolume)},atrim=end_sample={pieces.Sum(p => (long)p.Frames) * SamplesPerFrame},afade=t=out:st={N(total - fade)}:d={N(fade)},apad[m];" +
+                    $"[1:a:0]{Both(musicMono)}aresample={SampleRate},aformat=sample_fmts=fltp:channel_layouts=stereo,volume={N(musicVolume)},atrim=end_sample={pieces.Sum(p => (long)p.Frames) * SamplesPerFrame},afade=t=out:st={N(total - fade)}:d={N(fade)},apad[m];" +
                     $"[0:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo[o];[o][m]{Mix(2, "first")}[a]"]);
             }
             args.AddRange(["-map", "0:v:0", "-map", musicPath == null ? "0:a:0" : "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output]);
@@ -157,11 +158,14 @@ namespace RePlays.Editing {
 
         static string Exact(MontagePiece piece) => $"aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end_sample={(long)piece.Frames * SamplesPerFrame}";
 
+        // one channel goes to both sides as loud as it is, which is how the preview plays it. Left to itself ffmpeg lowers it by 3 dB
+        static string Both(bool mono) => mono ? "pan=stereo|c0=c0|c1=c0," : "";
+
         // the streams that are heard, each at its volume, as one stereo sound
         static string Sound(int input, MontagePiece piece, string label) {
             if (!piece.HasAudio) return $"anullsrc=r={SampleRate}:cl=stereo[{label}]";
             var tracks = piece.Tracks ?? [new MontageVolume(0, 1)];
-            string One(MontageVolume t, string to) => $"[{input}:a:{t.Index}]aresample={SampleRate}:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={N(t.Volume)}{(tracks.Count > 1 ? ",apad" : "")}[{to}]";
+            string One(MontageVolume t, string to) => $"[{input}:a:{t.Index}]{Both(piece.Mono?.Contains(t.Index) == true)}aresample={SampleRate}:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={N(t.Volume)}{(tracks.Count > 1 ? ",apad" : "")}[{to}]";
             if (tracks.Count == 1) return One(tracks[0], label);
             return string.Join(";", tracks.Select((t, i) => One(t, $"{label}t{i}"))) + ";" +
                 string.Concat(tracks.Select((_, i) => $"[{label}t{i}]")) + $"{Mix(tracks.Count, "longest")}[{label}]";

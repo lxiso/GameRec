@@ -227,8 +227,9 @@ namespace RePlays.Tests {
             await Task.WhenAll(
                 // the first stream is the two others together, as a recording of the application has it
                 Run("-f", "lavfi", "-i", Grey(40), "-f", "lavfi", "-i", Tone(3000), "-f", "lavfi", "-i", Tone(500), "-f", "lavfi", "-i", Tone(1500), "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", game),
-                Run("-f", "lavfi", "-i", Grey(200), "-f", "lavfi", "-i", Tone(900), "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip),
-                Run("-f", "lavfi", "-i", "sine=frequency=6000:sample_rate=44100:duration=1.3,pan=stereo|c0=c0|c1=c0", song));
+                // one channel here and in the song: as loud as the others
+                Run("-f", "lavfi", "-i", Grey(200), "-f", "lavfi", "-i", "sine=frequency=900:sample_rate=48000:duration=5", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip),
+                Run("-f", "lavfi", "-i", "sine=frequency=6000:sample_rate=44100:duration=1.3", song));
             var store = new FakeMediaResolver();
             store.Items["game"] = new ExportMedia("game", game, "game.mkv", "G", false);
             store.Items["clip"] = new ExportMedia("clip", clip, "clip.mp4", "G", false);

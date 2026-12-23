@@ -24,6 +24,10 @@ namespace RePlays.Editing {
             : this(tools?.Ffmpeg, limits, started) { }
 
         public async Task<ExportProcessResult> RunAsync(IReadOnlyList<string> args, Action<string> onStdout, CancellationToken cancel) {
+            args = await EncoderFallback.AdaptAsync(ffmpeg, args, async question => {
+                var asked = await BoundedProcess.RunAsync(ffmpeg, question, new ProcessLimits { Timeout = TimeSpan.FromSeconds(20) }, null, captureLimit: 1024 * 1024, null, cancel).ConfigureAwait(false);
+                return (asked.StartError == null ? asked.ExitCode : -1, asked.StdOut);
+            }).ConfigureAwait(false);
             var run = await BoundedProcess.RunAsync(ffmpeg, args, limits, onStdout, captureLimit: 0, started, cancel).ConfigureAwait(false);
             if (run.StartError != null) return new ExportProcessResult(-1, false, "could not start ffmpeg: " + run.StartError);
             return new ExportProcessResult(run.ExitCode, run.TimedOut, run.StdErr);
