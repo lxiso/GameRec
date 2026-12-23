@@ -977,9 +977,13 @@ namespace RePlays.Integrations {
             if (anchorStart != null && anchorEnd != null && info.DurationS > 0) {
                 double drift = (anchorEnd.Value - anchorStart.Value).TotalSeconds - wallLengthS;
                 Logger.WriteLine($"Deadlock metadata clock anchor drift: {drift:F1}s (wall match length vs duration_s + pauses)");
+                info.RoundBreakS = DeadlockRounds.BreakSeconds(info.RoundDurationsS.Count, drift);
+            }
+            if (info.RoundDurationsS.Count > 1) {
+                Logger.WriteLine($"Deadlock: {info.RoundDurationsS.Count} rounds, the clock stood still for {info.RoundBreakS:F1}s between them");
             }
             if (anchorStart != null) return anchorStart;
-            if (anchorEnd != null && info.DurationS > 0) return anchorEnd.Value.AddSeconds(-wallLengthS);
+            if (anchorEnd != null && info.DurationS > 0) return anchorEnd.Value.AddSeconds(-wallLengthS - info.TotalBreakSeconds);
             // No console.log anchors (e.g. RePlays wasn't running when the match was
             // played): the metadata's own start_time is the server match start, with
             // the game clock's zero ~48s of pregame later - accurate to a few seconds.

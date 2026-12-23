@@ -1,6 +1,8 @@
 using RePlays.Capture;
+using RePlays.Library;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -21,7 +23,8 @@ namespace RePlays.Editing {
         string Name = null);
 
     // the answer to a start. Code is stable (ExportStartCodes or an ExportFailureCodes name), JobId is set when Ok
-    public sealed record ExportStartOutcome(bool Ok, string JobId, string Code);
+    // Missing: the media of a montage whose file is not there (missing_media only)
+    public sealed record ExportStartOutcome(bool Ok, string JobId, string Code, IReadOnlyList<string> Missing = null);
 
     // what the interface is told while a job runs: codes and numbers, never the text a tool printed
     public sealed record ExportProgressEvent(string JobId, string MediaId, string State, string Stage, double Fraction);
@@ -40,6 +43,9 @@ namespace RePlays.Editing {
     public static class ExportStartCodes {
         public const string InvalidRequest = "invalid_request";
         public const string UnknownMedia = "unknown_media";
+        public const string MissingMedia = "missing_media";
+        // the file of the music of a montage is not where it was
+        public const string MissingMusic = "missing_music";
         public const string UnknownDestination = "unknown_destination";
         public const string UnknownJob = "unknown_job";
         public const string NotRunning = "not_running";
@@ -186,21 +192,93 @@ namespace RePlays.Editing {
                 return Refuse(ExportStartCodes.Unexpected);
             }
 
-            Entry entry;
-            ExportStartOutcome accepted;
-            lock (gate) {
-                if (closed) return Refuse(ExportStartCodes.ShuttingDown);
-                if (jobs.Values.Count(e => !e.Finished) >= MaxActive) return Refuse(ExportStartCodes.TooManyExports);
-                string id = RandomIdSource.Instance.Next();
-                entry = new Entry { JobId = id, Media = source, Kind = request.Kind, DestinationId = destinationId, AfterSuccess = afterSuccess };
-                jobs[id] = entry;
-                order.Add(id);
-                accepted = new ExportStartOutcome(true, id, null);
-                // told before the job exists as a task: nothing can report ahead of the answer
-                Notify(reply, accepted);
-                entry.Run = Task.Run(() => RunAsync(entry, source, exportRequest, destinationId, jobServices));
+            return Launch(source, new ExportJobInput(source.Path, exportRequest, destinationId), jobServices, reply, afterSuccess);
+        }
+
+        // A project of the editor as one video of the library. The excerpts come from the project the host keeps, and every media
+        // must be there: a montage with a hole is not made, the answer says which ones are missing. The events of the job carry
+        // the id of the project where those of a cut carry the id of the media
+        // musicPath: where the music of the project is, null when it is not known. title: the picture of its title, a PNG of the size
+        // of the video; a project with a title is not exported without it
+        public ExportStartOutcome StartMontage(MontageProject project, Action<ExportStartOutcome> reply = null, Action<ExportResultEvent> afterSuccess = null, string musicPath = null, byte[] title = null) {
+            ExportStartOutcome Refuse(string code, IReadOnlyList<string> missing = null) {
+                var refused = new ExportStartOutcome(false, null, code, missing);
+                Notify(reply, refused);
+                return refused;
             }
-            return accepted;
+
+            if (project == null || project.Clips.Count is 0 or > MaxSegments) return Refuse(ExportStartCodes.InvalidRequest);
+            var look = new MontageLook(project.Height, project.Vertical);
+            if (project.Title != null && !IsPng(title, look.FrameWidth, look.FrameHeight)) return Refuse(ExportStartCodes.InvalidRequest);
+            var found = new Dictionary<string, ExportMedia>(StringComparer.Ordinal);
+            var missing = new List<string>();
+            foreach (string id in project.Clips.Select(c => c.MediaId).Distinct(StringComparer.Ordinal)) {
+                ExportMedia one = null;
+                try {
+                    one = media.Resolve(id);
+                }
+                catch (Exception e) {
+                    log($"Export: a media of the montage could not be resolved: {e.GetType().Name}: {e.Message}");
+                }
+                if (one == null) missing.Add(id);
+                else found[id] = one;
+            }
+            if (missing.Count > 0) return Refuse(ExportStartCodes.MissingMedia, missing);
+            bool withMusic = project.Music is { Volume: > 0 };
+            if (withMusic && !File.Exists(musicPath)) return Refuse(ExportStartCodes.MissingMusic);
+
+            try {
+                var jobServices = services();
+                string name = ClipExporter.ClipName(now(), candidate => ClipExporter.NameTaken(jobServices, ExportDestinations.LibraryId, null, candidate, ExportRequestValidator.DefaultVideoFormat));
+                var request = new ExportRequest(ExportKind.Video, null, VideoMode.Reencode, DesiredName: name, Encoder: UserEncoder());
+                var clips = project.Clips.Select(c => new MontageSource(found[c.MediaId].Path, c.Start, c.End, c.Tracks?.Select(t => new MontageVolume(t.Index, t.Volume)).ToList(), c.Fade, c.Crop)).ToList();
+                // the video belongs to a game when all of it is of that game
+                var games = found.Values.Select(m => m.Game).Distinct(StringComparer.Ordinal).ToList();
+                var origin = new ExportMedia(project.Id, null, null, games.Count == 1 ? games[0] : null, false, project.Name);
+                return Launch(origin, new ExportJobInput(null, request, ExportDestinations.LibraryId, Montage: new MontageInput(clips, project.Height, withMusic ? musicPath : null, project.Music?.Volume ?? 1, project.Vertical, project.Title == null ? null : title, project.Title?.Seconds ?? 0)), jobServices, reply, afterSuccess);
+            }
+            catch (Exception e) {
+                log($"Export: could not prepare the montage: {e.GetType().Name}: {e.Message}");
+                return Refuse(ExportStartCodes.Unexpected);
+            }
+        }
+
+        // by its first bytes: the signature, and the header with the size
+        static bool IsPng(byte[] data, int width, int height) =>
+            data is { Length: > 33 } && data.AsSpan(0, 8).SequenceEqual<byte>([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A]) && data.AsSpan(12, 4).SequenceEqual("IHDR"u8)
+            && System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(16)) == width && System.Buffers.Binary.BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(20)) == height;
+
+        ExportStartOutcome Launch(ExportMedia source, ExportJobInput input, ExportJobServices jobServices, Action<ExportStartOutcome> reply, Action<ExportResultEvent> afterSuccess) {
+            ExportStartOutcome answer;
+            lock (gate) {
+                string refused = closed ? ExportStartCodes.ShuttingDown : jobs.Values.Count(e => !e.Finished) >= MaxActive ? ExportStartCodes.TooManyExports : null;
+                string id = refused == null ? RandomIdSource.Instance.Next() : null;
+                answer = new ExportStartOutcome(refused == null, id, refused);
+                Entry entry = null;
+                if (refused == null) {
+                    entry = new Entry { JobId = id, Media = source, Kind = input.Request.Kind, DestinationId = input.DestinationId, AfterSuccess = afterSuccess };
+                    jobs[id] = entry;
+                    order.Add(id);
+                }
+                // told before the job exists as a task: nothing can report ahead of the answer
+                Notify(reply, answer);
+                if (entry != null) entry.Run = Task.Run(() => RunAsync(entry, source, input with { JobId = id }, jobServices));
+            }
+            return answer;
+        }
+
+        // the encoder is the user's own setting, never a field of the message; one the validator would turn down is dropped (the
+        // export uses the defaults of the codec of the source) rather than failing a copy
+        EncoderSettings UserEncoder() {
+            try {
+                var clip = settings();
+                var candidate = clip == null ? null : new EncoderSettings(clip.Codec, clip.Hardware, (int)Math.Min(clip.Quality, int.MaxValue), clip.Fps.HasValue ? (int)Math.Min(clip.Fps.Value, int.MaxValue) : null);
+                return ExportRequestValidator.EncoderValid(candidate) ? candidate : null;
+            }
+            catch (Exception e) {
+                log($"Export: the clip settings could not be read: {e.Message}");
+                return null;
+            }
         }
 
         // 1 -> the interface's words for the plan; null (and a reason for the log) when it is not one the host will look at
@@ -215,19 +293,7 @@ namespace RePlays.Editing {
             else if (request.Format != null && request.Format.Length > 8) invalid = "format";
             if (invalid != null) return null;
 
-            EncoderSettings encoder = null;
-            if (request.Kind == ExportKind.Video) {
-                // the encoder is the user's own setting, never a field of the message; one the validator would turn down is
-                // dropped (the export uses the defaults of the codec of the source) rather than failing a copy
-                try {
-                    var clip = settings();
-                    var candidate = clip == null ? null : new EncoderSettings(clip.Codec, clip.Hardware, (int)Math.Min(clip.Quality, int.MaxValue), clip.Fps.HasValue ? (int)Math.Min(clip.Fps.Value, int.MaxValue) : null);
-                    if (ExportRequestValidator.EncoderValid(candidate)) encoder = candidate;
-                }
-                catch (Exception e) {
-                    log($"Export: the clip settings could not be read: {e.Message}");
-                }
-            }
+            var encoder = request.Kind == ExportKind.Video ? UserEncoder() : null;
             return new ExportRequest(request.Kind, new EditPlan(null, request.Segments.ToList()), request.Mode,
                 request.AudioTracks?.ToList(), request.Format, null, encoder);
         }
@@ -242,10 +308,12 @@ namespace RePlays.Editing {
             return stem;
         }
 
-        async Task RunAsync(Entry entry, ExportMedia source, ExportRequest request, string destinationId, ExportJobServices jobServices) {
+        async Task RunAsync(Entry entry, ExportMedia source, ExportJobInput input, ExportJobServices jobServices) {
+            var request = input.Request;
+            string destinationId = input.DestinationId;
             ExportJobResult result = null;
             try {
-                var job = new ExportJob(new ExportJobInput(source.Path, request, destinationId, entry.JobId), jobServices, p => Progress(entry, p));
+                var job = new ExportJob(input, jobServices, p => Progress(entry, p));
                 result = await job.RunAsync(entry.Cts.Token).ConfigureAwait(false);
             }
             catch (Exception e) {

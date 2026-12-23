@@ -5,6 +5,7 @@ import Player from './pages/Player';
 import VideosPage from './pages/VideosPage';
 import { useCallback, useEffect, useState } from 'react';
 import { HashRouter as Router, Route, Switch, Link } from 'react-router-dom';
+import { Editor, EditorProjects } from './pages/Editor';
 import { postMessage, addEventListener, removeEventListener } from './helpers/messenger';
 import ContextMenu from './components/ContextMenu';
 import { useRef } from 'react';
@@ -391,6 +392,18 @@ function App() {
                       {t('menuItemScreenshots')}
                     </Link>
                   )}
+                  <Link
+                    to='/editor'
+                    className='flex items-center py-2.5 px-4 rounded transition duration-200 hover:bg-gray-700 hover:text-white'
+                    onClick={() => {
+                      sideBarEle.current!.classList.toggle('-translate-x-full');
+                    }}
+                  >
+                    <svg className='w-10 h-10 pr-4' xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='currentColor' viewBox='0 0 16 16'>
+                      <path d='M1 2h14v2H1V2zm0 4h6v4H1V6zm8 0h6v4H9V6zm-8 6h10v2H1v-2zm12 0h2v2h-2v-2z' />
+                    </svg>
+                    {t('menuItemEditor')}
+                  </Link>
                 </div>
                 {/* Toast Container */}
                 <div className='mt-auto flex relative w-full space-2 px-2'>
@@ -561,6 +574,10 @@ function App() {
                       {' '}
                       <Settings userSettings={userSettings} setUserSettings={setUserSettings} />
                     </Route>
+                    <Route exact path='/editor'>
+                      <EditorProjects />
+                    </Route>
+                    <Route exact path='/editor/:id' render={({ match }) => <Editor key={match.params.id} revision={libraryRevision} />} />
                     <Route exact path='/player/:game/:video/:videoType'>
                       <Player videos={sessions != null ? sessions.concat(clips) : []} />
                     </Route>

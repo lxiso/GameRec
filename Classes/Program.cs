@@ -31,6 +31,9 @@ namespace RePlays {
         [Obsolete]
         static void Main(string[] args) {
             Functions.SetProgramArgs(args);
+#if !WINDOWS
+            LinuxLibraries.Register();
+#endif
             // redirect console output to parent process;
             // must be before any calls to Console.WriteLine()
             if (args.Any("--debug".Contains)) {
@@ -163,6 +166,9 @@ namespace RePlays {
             Directory.SetCurrentDirectory(AppContext.BaseDirectory); //Necessary for libobs in debug(?)
             SettingsService.LoadSettings();
             SettingsService.SaveSettings();
+            // on Windows the page shown while the interface loads asks for this. Without it no device is chosen and the recordings
+            // have no sound
+            GetAudioDevices();
             // Serve video files/thumbnails to allow the frontend to use them
             WebServer.Start();
             Thread uiThread = new(LinuxInterface.Create);

@@ -214,6 +214,17 @@ namespace RePlays.Utils {
             return true;
         }
 
+        // the file the user chooses as the music of a montage, or null
+        static string PickMusic() {
+#if WINDOWS
+            using var dialog = new System.Windows.Forms.OpenFileDialog();
+            dialog.Filter = "Audio|" + string.Join(";", MontageMusicFiles.Extensions.Select(e => "*" + e));
+            return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.FileName : null;
+#else
+            return null;
+#endif
+        }
+
         public static async Task<WebMessage> ReceiveMessage(string message) {
             if (message == null) return null;
             WebMessage webMessage = JsonSerializer.Deserialize<WebMessage>(message);
@@ -222,6 +233,9 @@ namespace RePlays.Utils {
             if (webMessage.userAgent != null && webMessage.userAgent.Equals("RePlays/WebView")) isReplaysWebView = true;
             if (webMessage.message == "UpdateSettings")
                 Logger.WriteLine($"{webMessage.message} ::: {"{Object too large to log}"}");
+            // it may carry the picture of a title
+            else if (webMessage.message == "ProjectExport" && webMessage.data.Length > 1000)
+                Logger.WriteLine($"{webMessage.message} ::: {webMessage.data[..200]}... ({webMessage.data.Length} characters)");
             else
                 Logger.WriteLine($"{webMessage.message} ::: {webMessage.data}{webMessage.userAgent ?? $" : {webMessage.userAgent}"}");
 
@@ -601,6 +615,21 @@ namespace RePlays.Utils {
                         var drafts = GetEditDraftMessages();
                         await Task.Run(() => drafts.Handle(webMessage.message, webMessage.data));
                     }
+                    break;
+                case "ProjectList":
+                case "ProjectGet":
+                case "ProjectCreate":
+                case "ProjectSave":
+                case "ProjectDelete":
+                case "ProjectExport": {
+                        // the media of a project are ids; the projects are files of the settings folder
+                        var projects = GetProjectMessages();
+                        await Task.Run(() => projects.Handle(webMessage.message, webMessage.data));
+                    }
+                    break;
+                case "ProjectMusicPick":
+                case "ProjectMusicGet":
+                    GetProjectMusicMessages(PickMusic, isReplaysWebView).Handle(webMessage.message, webMessage.data);
                     break;
                 case "UploadVideo": {
                         UploadVideo data = JsonSerializer.Deserialize<UploadVideo>(webMessage.data);

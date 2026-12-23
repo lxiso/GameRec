@@ -5,8 +5,9 @@ using System.Linq;
 
 namespace RePlays.Editing {
     // the media an export reads, as the host found it from the id the interface sent. Path is the file (never sent back to the
-    // interface), Game is what the library says of it (the clip made from it gets the same one)
-    public sealed record ExportMedia(string Id, string Path, string FileName, string Game, bool External);
+    // interface), Game is what the library says of it (the clip made from it gets the same one). Title is only of a montage,
+    // which has no file of its own: the name of the project
+    public sealed record ExportMedia(string Id, string Path, string FileName, string Game, bool External, string Title = null);
 
     // media id -> file. The interface says which media, never which file: what is not an id of the library, a media that is
     // gone or offline, a path the guards turn down, a link on the way, all come back as null, so that an id cannot be used to

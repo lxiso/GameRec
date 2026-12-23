@@ -98,10 +98,18 @@ namespace RePlays.Utils {
             return path;
         }
 
+        // a Linux account without a videos folder gives no answer for it, and "Plays" alone would be inside the folder the app
+        // was started from
+        public static string DefaultPlaysFolder() {
+            string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+            if (string.IsNullOrEmpty(videos)) videos = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
+            return Path.Join(videos, "Plays");
+        }
+
         public static string GetPlaysFolder() {
             var videoSaveDir = SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
             if (!DriveInfo.GetDrives().Where(drive => drive.Name.StartsWith(videoSaveDir[..1])).Any()) {
-                SettingsService.Settings.storageSettings.videoSaveDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Plays");
+                SettingsService.Settings.storageSettings.videoSaveDir = DefaultPlaysFolder();
                 SettingsService.SaveSettings();
 #if WINDOWS
                 if (WindowsInterface.webView2 == null) {
@@ -383,7 +391,8 @@ namespace RePlays.Utils {
                 return libraryService ??= new LibraryService(GetLibraryFacade(), GetListingServices()) {
                     // read when the cleanup runs: the user changes these while the application is open
                     PolicyProvider = () => RetentionPolicyFactory.From(SettingsService.Settings.storageSettings.autoManageSpace, SettingsService.Settings.storageSettings.manageSpaceLimit, SettingsService.Settings.storageSettings.manageTimeLimit, SettingsService.Settings.storageSettings.library),
-                    References = new NoReferences(),
+                    // the videos a project of the editor uses are left out of the cleanup
+                    References = GetProjectStore(),
                     Import = new ImportService(GetLibraryFacade().Store, new ImportServices {
                         Probe = new FfprobeImportProbe(new ProcessToolRunner(), () => Path.Join(GetFFmpegFolder(), "ffprobe")),
                         LibraryFolder = GetPlaysFolder,
@@ -752,11 +761,12 @@ namespace RePlays.Utils {
         }
 
         // the sidecar of a clip made by an export: where it came from (the file name only) and the game of its source
-        static void AnnotateEditedClip(string finalPath, string parentFileName, string game) {
+        static void AnnotateEditedClip(string finalPath, string parentFileName, string game, string title = null) {
             UpdateMetadata(finalPath, metadata => {
+                metadata.title = title;
                 metadata.parentFile = parentFileName;
                 metadata.source = ClipExporter.SourceKind;
-                metadata.game = GameNames.Sanitize(game);
+                if (game != null) metadata.game = GameNames.Sanitize(game);
             });
         }
 
@@ -767,8 +777,13 @@ namespace RePlays.Utils {
         // id (the library for a recording, the external resolver for a reference), the job is the one CreateClips uses and the
         // destination is the library's Exports folder (there is no picker of other destinations yet)
         public static ExportMessages GetExportMessages() {
+            GetExportCoordinator();
+            return exportMessages;
+        }
+
+        static ExportCoordinator GetExportCoordinator() {
             lock (listingLock) {
-                if (exportMessages != null) return exportMessages;
+                if (exportCoordinator != null) return exportCoordinator;
                 var facade = GetLibraryFacade();
                 // the index is read before the first message: the resolver only looks records up, and nothing else may have loaded it yet
                 facade.EnsureStoreLoaded();
@@ -779,7 +794,7 @@ namespace RePlays.Utils {
                         var clip = SettingsService.Settings.clipSettings;
                         return new ClipEncoderPreference(clip.reEncode, clip.renderCodec, clip.renderHardware, clip.renderQuality, clip.renderCustomFps);
                     },
-                    (finalPath, source) => AnnotateEditedClip(finalPath, source.FileName, source.Game),
+                    (finalPath, source) => AnnotateEditedClip(finalPath, source.FileName, source.Game, source.Title),
                     progress => exportMessages?.SendProgress(progress),
                     result => exportMessages?.SendResult(result),
                     log: line => Logger.WriteLine(line),
@@ -792,7 +807,7 @@ namespace RePlays.Utils {
                     () => RePlays.Classes.Utils.WebServer.MediaBaseUrl);
                 // a job in hand is told to stop when the application closes: its working folder is cleaned and nothing half made is published
                 AppDomain.CurrentDomain.ProcessExit += (_, _) => coordinator.CancelAll();
-                return exportMessages;
+                return coordinator;
             }
         }
 
@@ -841,6 +856,41 @@ namespace RePlays.Utils {
 
         static EditDraftMessages editDraftMessages;
 
+        static MontageProjectStore projectStore;
+        static MontageProjectMessages projectMessages;
+
+        // the projects of the editor, kept with the settings
+        static MontageProjectStore GetProjectStore() {
+            lock (listingLock) return projectStore ??= new MontageProjectStore(() => Path.Combine(GetCfgFolder(), "projects"), log: line => Logger.WriteLine(line));
+        }
+
+        public static MontageProjectMessages GetProjectMessages() {
+            lock (listingLock) {
+                return projectMessages ??= new MontageProjectMessages(GetProjectStore(),
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    line => Logger.WriteLine(line),
+                    (project, title, reply) => GetExportCoordinator().StartMontage(project, reply, _ => WebMessage.SendMessage(
+#if RELEASE && WINDOWS
+                        GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, true)
+#else
+                        GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy)
+#endif
+                    ), GetProjectMusic().PathOf(project.Music?.Id), title));
+            }
+        }
+
+        static MontageMusicFiles projectMusic;
+
+        static MontageMusicFiles GetProjectMusic() {
+            lock (listingLock) return projectMusic ??= new MontageMusicFiles(() => Path.Combine(GetCfgFolder(), "projects", "music.list"), log: line => Logger.WriteLine(line));
+        }
+
+        // pick: asks the user for a file, null when none was chosen. The page plays the file only where it is itself opened from one
+        public static MontageMusicMessages GetProjectMusicMessages(Func<string> pick, bool isRePlaysWebView) =>
+            new(GetProjectMusic(), pick, path => isRePlaysWebView ? new Uri(path).AbsoluteUri : null,
+                (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                line => Logger.WriteLine(line));
+
         // what EditDraftGet and EditDraftSave run: the media is found by its id like the exports do (the index is loaded first),
         // and the draft lives in the .metadata of the recording
         public static EditDraftMessages GetEditDraftMessages() {
@@ -864,6 +914,7 @@ namespace RePlays.Utils {
             return new ExportJobServices {
                 Destinations = new ExportDestinations(GetPlaysFolder(), () => [], () => GetLibraryFacade().Store.Roots),
                 Probe = new FfmpegExportProbe(tools),
+                SourceProbe = new FfmpegExportProbe(tools, measureVideoSpan: false),
                 Runner = new FfmpegProcessRunner(tools),
                 // the same policy as the library's own work: a re-encode does not start beside a recording
                 ReencodeBlocked = () => (SettingsService.Settings.storageSettings.library?.import?.pauseWhileRecording ?? true) && RecordingService.IsRecording,

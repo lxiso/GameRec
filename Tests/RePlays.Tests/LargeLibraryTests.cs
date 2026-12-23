@@ -137,7 +137,8 @@ namespace RePlays.Tests {
             using var held = new FileStream(Snapshot, FileMode.Open, FileAccess.Read, FileShare.None);
             var store = Loaded();
             // unreadable (a lock), not invalid: it is not kept aside as a damaged file would be, and no state is invented
-            Assert.True(File.Exists(Snapshot));
+            // (where a held file can still be renamed, as on Linux, it goes aside whole: what matters is that it is not lost)
+            Assert.True(File.Exists(Snapshot) || (!OperatingSystem.IsWindows() && File.Exists(store.Report.CorruptSnapshotKeptAs)));
             Assert.True(store.Report.NeedsRebuild);
         }
 

@@ -190,7 +190,10 @@ namespace RePlays.Tests {
 
     // finds a real ffmpeg: the one the app ships (npm ffmpeg-ffprobe-static) or one on the PATH
     internal static class TestFfmpeg {
+        // GAMEREC_TEST_FFMPEG: the folder of another ffmpeg to test with, such as the one the application ships with
         public static FfmpegTools Find() {
+            string chosen = Environment.GetEnvironmentVariable("GAMEREC_TEST_FFMPEG");
+            if (!string.IsNullOrEmpty(chosen)) return new FfmpegTools(Path.Combine(chosen, "ffmpeg"), Path.Combine(chosen, "ffprobe"));
             string dir = AppContext.BaseDirectory;
             for (int i = 0; i < 8 && dir != null; i++, dir = Path.GetDirectoryName(dir)) {
                 string bundled = Path.Combine(dir, "ClientApp", "node_modules", "ffmpeg-ffprobe-static");

@@ -88,6 +88,9 @@ export interface LibraryCapabilities {
 // the reserved name the host gives to a video of no game; the interface shows it translated and edits it as empty
 export const NO_GAME = 'Sem jogo';
 
+// what is shown for a game: the group of the videos without one has a fixed name in the library, said in the language of the page
+export const gameLabel = (t: (key: string) => string, game: string) => (game === NO_GAME ? t('importNoGame') : game);
+
 // ---------------------------------------------------------------- the rows the user edits
 
 export interface EditRow {

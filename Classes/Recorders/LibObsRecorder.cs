@@ -551,6 +551,11 @@ namespace RePlays.Recorders {
                     while (signalGCHookSuccess == false && retryAttempt < Math.Min(MaxRetryAttempts + signalGCHookAttempt, 30)) {
                         await Task.Delay(RetryInterval);
                         retryAttempt++;
+                        // it was closed before it could be hooked: waiting on would keep the next game from being recorded
+                        if (!signalGCHookSuccess && ProcessIsGone(pid)) {
+                            Logger.WriteLine($"[{pid}] was closed before the graphics hook, giving up on it");
+                            break;
+                        }
                     }
                 }
             }
@@ -585,15 +590,34 @@ namespace RePlays.Recorders {
 
                 if (captureSettings.useDisplayCapture && !processHasExited) {
                     Logger.WriteLine("Attempting to use display capture instead");
-                    StartDisplayCapture();
+                    StartDisplayCapture(waitForGame: true);
                 }
                 else {
+                    // a game that is open and is not recorded, because of a setting: without this nothing says so
+                    if (!processHasExited) {
+                        Logger.WriteLine(forceDisplayCapture ? "This game is only recorded by display capture, and that is turned off in the settings" : "Display capture is turned off in the settings, so the game is not recorded");
+                        WebMessage.DisplayModal("This game could not be captured directly, and display capture is turned off. Turn it on in Settings > Capture to record it.", "Recording Error", "warning");
+                    }
                     ReleaseAll();
                     return false;
                 }
             }
 
             return true;
+        }
+
+        // only a process that surely ended: one that does not let itself be asked (an anti-cheat) is taken as running
+        private static bool ProcessIsGone(int pid) {
+            try {
+                using var process = Process.GetProcessById(pid);
+                return process.HasExited;
+            }
+            catch (ArgumentException) {
+                return true;
+            }
+            catch (Exception) {
+                return false;
+            }
         }
 
         // the sources and the encoders as AudioTrackPlanner lays them out: every source with a track has a mixer of its own, and one
@@ -740,10 +764,73 @@ namespace RePlays.Recorders {
         }
 
 
-        private void StartDisplayCapture() {
-            ReleaseVideoSources();
-            ResumeDisplayOutput();
-            DisplayCapture = true;
+        // the source of a game that had no picture yet when the screen started being recorded in its place
+        IntPtr waitingGameSource = IntPtr.Zero;
+        readonly object videoSourcesLock = new();
+
+        [DllImport(importLibrary, CallingConvention = CallingConvention.Cdecl)]
+        static extern void obs_source_inc_showing(IntPtr source);
+
+        [DllImport(importLibrary, CallingConvention = CallingConvention.Cdecl)]
+        static extern void obs_source_dec_showing(IntPtr source);
+
+        // waitForGame: a game that takes long to draw (Project Zomboid, almost a minute) is only late. Its source goes on trying,
+        // and the recording changes to it as soon as it has a picture, instead of showing the whole screen until the end
+        private void StartDisplayCapture(bool waitForGame = false) {
+            lock (videoSourcesLock) {
+                if (waitForGame && scene == IntPtr.Zero && videoSources.TryGetValue("gameplay", out IntPtr game)) {
+                    // a source that is not on any output only tries to hook while something says it is showing
+                    obs_source_inc_showing(game);
+                    waitingGameSource = game;
+                }
+                else ReleaseVideoSources();
+                ResumeDisplayOutput();
+                DisplayCapture = true;
+                if (waitingGameSource != IntPtr.Zero) _ = ChangeToGameWhenItDraws(waitingGameSource);
+            }
+        }
+
+        private async Task ChangeToGameWhenItDraws(IntPtr game) {
+            try {
+                while (true) {
+                    await Task.Delay(500);
+                    lock (videoSourcesLock) {
+                        // the recording ended, or began again, while it waited
+                        if (waitingGameSource != game) return;
+                        if (!signalGCHookSuccess || obs_source_get_width(game) <= 1 || obs_source_get_height(game) <= 1) continue;
+                        // before the start is complete there is no recording to restart yet
+                        if (!RecordingService.IsRecording) continue;
+
+                        // the video was opened with the size the window had: with another one it has to begin again
+                        Rect size = WindowService.GetWindowSize(windowHandle);
+                        if (size.GetWidth() > 1 && size.GetHeight() > 1 && (size.GetWidth() != windowSize.GetWidth() || size.GetHeight() != windowSize.GetHeight())) {
+                            Logger.WriteLine($"The game has a picture now, at {size.GetWidth()}x{size.GetHeight()}: restarting the recording on it");
+                            StopWaitingForGame();
+                            break;
+                        }
+
+                        obs_set_output_source(0, game);
+                        StopWaitingForGame();
+                        if (videoSources.Remove("display", out IntPtr display)) {
+                            obs_source_remove(display);
+                            obs_source_release(display);
+                        }
+                        DisplayCapture = false;
+                        Logger.WriteLine("The game has a picture now: changed from the screen to the game");
+                        return;
+                    }
+                }
+                RestartRecording();
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Could not change from the screen to the game: " + e);
+            }
+        }
+
+        private void StopWaitingForGame() {
+            if (waitingGameSource == IntPtr.Zero) return;
+            obs_source_dec_showing(waitingGameSource);
+            waitingGameSource = IntPtr.Zero;
         }
 
         private IntPtr GetVideoEncoder(string encoder, string rateControl, string format) {
@@ -1325,12 +1412,15 @@ namespace RePlays.Recorders {
         }
 
         private void ReleaseVideoSources() {
-            ReleaseSceneGraph();
-            foreach (var videoSource in videoSources.Values) {
-                obs_source_remove(videoSource);
-                obs_source_release(videoSource);
+            lock (videoSourcesLock) {
+                StopWaitingForGame();
+                ReleaseSceneGraph();
+                foreach (var videoSource in videoSources.Values) {
+                    obs_source_remove(videoSource);
+                    obs_source_release(videoSource);
+                }
+                videoSources.Clear();
             }
-            videoSources.Clear();
             Logger.WriteLine("Released Video Sources.");
         }
 

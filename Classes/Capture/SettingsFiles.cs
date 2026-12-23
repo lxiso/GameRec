@@ -32,6 +32,10 @@ namespace RePlays.Capture {
     public enum AsideResult { Moved, Copied, Failed }
 
     public static class SettingsFiles {
+        // how long to wait before each new try to put a file in place: another program (an antivirus, an indexer) that opens
+        // what was just written lets go of it in a moment
+        static readonly int[] RetryAfterMs = [40, 120, 300];
+
         // writes the content next to the file and puts it in place in one step. The file that was there is
         // never deleted first: when anything fails it is still there as it was. Returns false (and says why
         // through log) when the new content could not be put in place
@@ -40,14 +44,14 @@ namespace RePlays.Capture {
             try {
                 fs.WriteAllText(temp, content);
                 if (fs.Exists(path)) {
-                    try {
-                        fs.Replace(temp, path);
-                    }
-                    catch (Exception replaceError) {
-                        // Replace is not available everywhere (some file systems, some network drives): a rename
-                        // over the old file is the fallback, and it is atomic where it is supported
-                        log?.Invoke($"Could not replace {path} in one step ({replaceError.Message}), renaming over it");
-                        fs.Move(temp, path, overwrite: true);
+                    for (int attempt = 0; ; attempt++) {
+                        try {
+                            PutInPlace(fs, temp, path, log);
+                            break;
+                        }
+                        catch (Exception e) when (attempt < RetryAfterMs.Length && (e is IOException or UnauthorizedAccessException) && fs.Exists(temp)) {
+                            System.Threading.Thread.Sleep(RetryAfterMs[attempt]);
+                        }
                     }
                 }
                 else {
@@ -66,6 +70,18 @@ namespace RePlays.Capture {
                 catch (Exception) {
                     // a temporary file that stays is only clutter
                 }
+            }
+        }
+
+        static void PutInPlace(IFileOps fs, string temp, string path, Action<string> log) {
+            try {
+                fs.Replace(temp, path);
+            }
+            catch (Exception replaceError) {
+                // Replace is not available everywhere (some file systems, some network drives): a rename
+                // over the old file is the fallback, and it is atomic where it is supported
+                log?.Invoke($"Could not replace {path} in one step ({replaceError.Message}), renaming over it");
+                fs.Move(temp, path, overwrite: true);
             }
         }
 

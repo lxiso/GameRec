@@ -259,7 +259,7 @@ namespace RePlays.Utils {
     }
 
     public class StorageSettings {
-        private string _videoSaveDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Plays");
+        private string _videoSaveDir = Functions.DefaultPlaysFolder();
         public string videoSaveDir { get { return _videoSaveDir; } set { _videoSaveDir = value; } }
         private string _tempSaveDir = Path.Join(Path.GetTempPath(), "Plays");
         public string tempSaveDir { get { return _tempSaveDir; } set { _tempSaveDir = value; } }

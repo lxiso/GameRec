@@ -77,7 +77,7 @@ namespace RePlays.Tests {
             Assert.Contains("metadata.parentFile = parentFileName", helpers);
             Assert.Contains("metadata.game = GameNames.Sanitize(game)", helpers);
             Assert.Contains("AnnotateEditedClip(finalPath, Path.GetFileName(sourcePath), game)", helpers);
-            Assert.Contains("AnnotateEditedClip(finalPath, source.FileName, source.Game)", helpers);
+            Assert.Contains("AnnotateEditedClip(finalPath, source.FileName, source.Game, source.Title)", helpers);
         }
 
         [Fact]

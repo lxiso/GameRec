@@ -295,7 +295,11 @@ namespace RePlays.Integrations {
 
         // message MatchInfo { uint32 duration_s = 1; ECitadelLobbyTeam winning_team = 3;
         //                     repeated Players players = 4; uint32 start_time = 5;
-        //                     uint64 match_id = 6; repeated Pause match_pauses = 14; ... }
+        //                     uint64 match_id = 6; repeated Objective objectives = 11;
+        //                     repeated Pause match_pauses = 14;
+        //                     repeated StreetBrawlRound street_brawl_rounds = 33; ... }
+        // message Objective { uint32 destroyed_time_s = 2; ... }
+        // message StreetBrawlRound { uint32 round_duration_s = 1; ... }
         private static DeadlockMatchInfo ParseMatchInfo(byte[] buf, int offset, int length) {
             var reader = new ProtoReader(buf, offset, length);
             var result = new DeadlockMatchInfo();
@@ -319,6 +323,16 @@ namespace RePlays.Integrations {
                     case 6 when wire == 0:
                         result.MatchId = (long)reader.ReadVarint();
                         break;
+                    case 11 when wire == 2: {
+                            var (objectiveOffset, objectiveLength) = reader.ReadBytes();
+                            result.ObjectivesDestroyedS.Add(ReadUInt(buf, objectiveOffset, objectiveLength, 2));
+                            break;
+                        }
+                    case 33 when wire == 2: {
+                            var (roundOffset, roundLength) = reader.ReadBytes();
+                            result.RoundDurationsS.Add(ReadUInt(buf, roundOffset, roundLength, 1));
+                            break;
+                        }
                     case 14 when wire == 2: {
                             var (pauseOffset, pauseLength) = reader.ReadBytes();
                             result.Pauses.Add(ParsePause(buf, pauseOffset, pauseLength));
@@ -331,6 +345,17 @@ namespace RePlays.Integrations {
             }
             result.Pauses.Sort((a, b) => a.GameTimeS.CompareTo(b.GameTimeS));
             return result;
+        }
+
+        // one number of a small message, 0 when it is not there
+        private static int ReadUInt(byte[] buf, int offset, int length, int wanted) {
+            var reader = new ProtoReader(buf, offset, length);
+            int value = 0;
+            while (reader.TryReadTag(out int field, out int wire)) {
+                if (field == wanted && wire == 0) value = (int)reader.ReadVarint();
+                else reader.SkipField(wire);
+            }
+            return value;
         }
 
         // message Pause { uint32 game_time_s = 1; uint32 pause_duration_s = 2;
@@ -492,15 +517,23 @@ namespace RePlays.Integrations {
         // sorted by GameTimeS
         public List<DeadlockMatchPause> Pauses = new List<DeadlockMatchPause>();
 
+        // Street Brawl only: how long each round was, and when each objective fell (see DeadlockRounds)
+        public List<int> RoundDurationsS = new List<int>();
+        public List<int> ObjectivesDestroyedS = new List<int>();
+        // how long the clock stands still between two rounds; ResolveClockAnchor measures it when it can
+        public double RoundBreakS = DeadlockRounds.UsualBreakS;
+
+        public double TotalBreakSeconds => Math.Max(0, RoundDurationsS.Count - 1) * RoundBreakS;
+
         // Wall-clock seconds since the match clock's zero for an event at game time
-        // gameTimeS: the game clock freezes while paused, so add every pause that
-        // started at or before that moment.
+        // gameTimeS: the game clock freezes while paused and between rounds, so add
+        // every pause and break that started at or before that moment.
         public double GameTimeToWallSeconds(int gameTimeS) {
             double wall = gameTimeS;
             foreach (var pause in Pauses) {
                 if (pause.GameTimeS <= gameTimeS) wall += pause.PauseDurationS;
             }
-            return wall;
+            return wall + DeadlockRounds.Delay(gameTimeS, DeadlockRounds.Starts(DurationS, RoundDurationsS, ObjectivesDestroyedS), RoundBreakS);
         }
 
         public int TotalPauseSeconds {

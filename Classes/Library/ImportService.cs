@@ -883,8 +883,7 @@ namespace RePlays.Library {
         // the name of the source as the stem of a file name that any system takes: what cannot be in a name becomes '_'
         static string SafeStem(string stem) {
             var text = new StringBuilder();
-            var invalid = Path.GetInvalidFileNameChars();
-            foreach (char ch in stem) text.Append(Array.IndexOf(invalid, ch) >= 0 || ch == ':' || char.IsControl(ch) ? '_' : ch);
+            foreach (char ch in stem) text.Append(PortableNames.IsRefused(ch) ? '_' : ch);
             string result = text.ToString().Trim().TrimEnd('.', ' ');
             if (result.Length > 120) result = result.Substring(0, 120).TrimEnd('.', ' ');
             if (result.Length == 0 || result[0] == '.') result = "video" + result;

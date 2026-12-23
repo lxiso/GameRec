@@ -123,7 +123,8 @@ namespace RePlays.Tests {
             File.WriteAllText(output, "not a video");
             var commands = ExportArgs.Build(plan, new ExportPaths(src, output, n => Path.Combine(dir, n)));
             var run = await tools.RunAsync(tools.Ffmpeg, commands.Steps[0].Args, TimeSpan.FromMinutes(1));
-            Assert.NotEqual(0, run.ExitCode);
+            // what matters is the file. ffmpeg 6.1 refuses too, but ends with code 0, so the code says nothing by itself
+            Assert.Contains("already exists", run.StdErr);
             Assert.Equal("not a video", File.ReadAllText(output));
         }
 
