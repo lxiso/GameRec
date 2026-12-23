@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 
@@ -29,7 +30,17 @@ namespace RePlays.Library {
         }
 
         public static List<string> Compress(string inputPath, string preset, string outputPath) {
-            return ["-i", inputPath, "-vcodec", "libx264", "-preset", preset, outputPath];
+            // every sound track goes along as it is: the video is replaced by the result, and what is left out would be lost
+            return ["-nostdin", "-i", inputPath, "-map", "0:v:0", "-map", "0:a?", "-c:v", "libx264", "-preset", preset, "-c:a", "copy", outputPath];
+        }
+
+        // how far a line of progress of ffmpeg is, in seconds ("... size=  256KiB time=00:00:15.50 bitrate=..."). The columns
+        // before it change width from one version to another, so it is found by its name. Null when there is none ("time=N/A")
+        public static double? ProgressSeconds(string line) {
+            int at = line?.IndexOf("time=", StringComparison.Ordinal) ?? -1;
+            if (at < 0) return null;
+            string value = line[(at + 5)..].TrimStart().Split(' ')[0];
+            return TimeSpan.TryParse(value, CultureInfo.InvariantCulture, out var time) && time >= TimeSpan.Zero ? time.TotalSeconds : null;
         }
     }
 }

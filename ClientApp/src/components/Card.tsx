@@ -3,6 +3,7 @@ import React, { useContext } from 'react';
 import { Link } from 'react-router-dom';
 import { formatBytes } from '../helpers/utils';
 import { postMessage } from '../helpers/messenger';
+import { gameLabel } from '../helpers/libraryImport';
 import UploadModal from './UploadModal';
 import { ModalContext } from '../Contexts';
 import {CompressModal} from './CompressModal';
@@ -332,7 +333,7 @@ export const Card: React.FC<Props> = ({
           <img className='relative z-10 w-full' alt='' src={'video_thumbnail_placeholder.png'} />
         </div>
         <div className='bg-white dark:bg-gray-900 text-gray-800 dark:text-white w-full rounded-b-lg p-4 text-xs font-medium'>
-          {game}
+          {gameLabel(t, game)}
           {state && (
             <span
               className='ml-2 py-0.5 px-2 rounded-full border border-yellow-600 text-yellow-600 font-normal'

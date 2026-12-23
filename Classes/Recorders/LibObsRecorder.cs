@@ -593,6 +593,11 @@ namespace RePlays.Recorders {
                     StartDisplayCapture();
                 }
                 else {
+                    // a game that is open and is not recorded, because of a setting: without this nothing says so
+                    if (!processHasExited) {
+                        Logger.WriteLine(forceDisplayCapture ? "This game is only recorded by display capture, and that is turned off in the settings" : "Display capture is turned off in the settings, so the game is not recorded");
+                        WebMessage.DisplayModal("This game could not be captured directly, and display capture is turned off. Turn it on in Settings > Capture to record it.", "Recording Error", "warning");
+                    }
                     ReleaseAll();
                     return false;
                 }

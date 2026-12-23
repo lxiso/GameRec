@@ -5,6 +5,7 @@ import { formatBytes } from '../helpers/utils';
 import Button from './Button';
 import DropDownMenu from './DropDownMenu';
 import { requestVideos } from '../helpers/retrieveVideos';
+import { gameLabel } from '../helpers/libraryImport';
 
 interface Props {
   gameList: string[];
@@ -34,7 +35,7 @@ export const VideoSortControls: React.FC<Props> = ({
     ];
     gameList.forEach((game) => {
       items.push({
-        name: game,
+        name: gameLabel(t, game),
         onClick: () => {
           requestVideos({ game, sortBy });
         },
@@ -46,7 +47,7 @@ export const VideoSortControls: React.FC<Props> = ({
   return (
     <div className='pt-2 grid grid-flow-col gap-4'>
       <DropDownMenu
-        text={game}
+        text={gameLabel(t, game)}
         items={getGamesDDM()}
         zIndex={100}
       />

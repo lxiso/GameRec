@@ -16,6 +16,7 @@ import { AudioStream, trackName, useMediaStreams } from '../helpers/libraryStrea
 import { usePlayback } from '../helpers/montagePlayback';
 import { useMusicPlayback } from '../helpers/montageMusic';
 import { titleImage, useTitleCanvas } from '../helpers/montageTitle';
+import { gameLabel } from '../helpers/libraryImport';
 
 const BUTTON =
   'border border-gray-500 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-gray-900 hover:text-white disabled:opacity-40 disabled:pointer-events-none dark:border-gray-400 dark:text-gray-300';
@@ -106,7 +107,7 @@ const VideoPicker: React.FC<{ onPick: (item: LibraryItem) => void; onClose: () =
               <img alt='' className='h-12 w-20 flex-none rounded bg-black object-cover' src={pictureAddress(item)} />
               <span className='min-w-0 text-xs'>
                 <span className='block truncate font-semibold'>{nameOf(item)}</span>
-                <span className='block truncate'>{`${item.game} · ${clock(item.durationSec ?? 0)}`}</span>
+                <span className='block truncate'>{`${gameLabel(t, item.game ?? '')} · ${clock(item.durationSec ?? 0)}`}</span>
               </span>
             </button>
           </li>
