@@ -13,7 +13,6 @@ vi.mock('../../helpers/messenger', () => ({
 vi.mock('../../internationalization/i18n', () => ({
   default: {},
   languages: [{ code: 'en', name: 'English' }],
-  getLanguageName: () => 'English',
 }));
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string) => key }),

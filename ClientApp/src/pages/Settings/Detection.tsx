@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import Button from '../../components/Button';
+import { IconButton } from '../../components/Icon';
+import { Block, Group, SettingsPage } from '../../components/SettingsParts';
 import { postMessage } from '../../helpers/messenger';
 
 interface Props {
@@ -9,104 +9,93 @@ interface Props {
   settings: DetectionSettings | undefined;
 }
 
+const fileOf = (path: string) => path.replace(/^.*[\\/]/, '');
+
 export const Detection: React.FC<Props> = ({ settings, updateSettings }) => {
   const { t } = useTranslation();
   // a program added by its path or by its file name, without a dialog and without it running
   const [manualExe, setManualExe] = useState('');
 
-  function addManual(list: 'whitelist' | 'blacklist') {
+  function addManual() {
     const exe = manualExe.trim();
     if (exe.length === 0) return;
-    postMessage('AddProgramManual', { list, exe });
+    postMessage('AddProgramManual', { list: 'whitelist', exe });
     setManualExe('');
   }
 
-  return (
-    <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='text-lg font-semibold'>{t('settingsDetectionItem01')}</h1>
-      <span className='font-normal text-sm pb-2'>{t('settingsDetectionItem02')}</span>
-      <span className='text-muted'>{t('settingsDetectionItem03')}</span>
-      <span className='font-normal text-sm'>{t('settingsDetectionItem04')}</span>
-      <Button
-        text={t('settingsDetectionItem05')}
-        width={'auto'}
-        onClick={(e) => {
-          postMessage('AddProgram', 'whitelist');
-        }}
+  const program = (list: 'whitelist' | 'blacklist', exe: string, name?: React.ReactNode) => (
+    <div key={exe} className='flex items-center gap-3 py-2'>
+      <span className={`min-w-0 truncate ${name ? 'w-48 text-muted' : 'flex-1'}`} title={exe}>
+        {fileOf(exe)}
+      </span>
+      {name}
+      <IconButton
+        icon='trash'
+        label={`${t('stage2Remove')}: ${fileOf(exe)}`}
+        className='ml-auto text-muted'
+        onClick={() => postMessage('RemoveProgram', { list, exe })}
       />
-      <div className='flex flex-row items-center gap-2'>
-        <input
-          type='text'
-          aria-label={t('stage2ManualExe')}
-          placeholder={t('stage2ManualExePlaceholder')}
-          className='w-96 px-2 py-2 text-sm font-medium text-ink bg-raised border border-line rounded-md'
-          value={manualExe}
-          onChange={(e) => setManualExe(e.target.value)}
-        />
-        <Button text={t('stage2AddManualGame')} width={'auto'} onClick={() => addManual('whitelist')} />
-      </div>
-      <div className='flex flex-row gap-1'>
-        <div className='flex flex-col gap-2'>
-          {settings !== undefined &&
-            settings.whitelist.map((item) => {
-              return (
-                <Button
-                  text={item.gameExe.replace(/^.*[\\\/]/, '')}
-                  width={'auto'}
-                  onClick={(e) => {
-                    postMessage('RemoveProgram', {
-                      list: 'whitelist',
-                      exe: item.gameExe,
-                    });
-                  }}
-                />
-              );
-            })}
-        </div>
-        <div className='flex flex-col gap-2'>
-          {settings !== undefined &&
-            settings.whitelist.map((item) => {
-              return (
-                <input
-                  className={`field w-full`}
-                  type='text'
-                  defaultValue={item.gameName}
-                  onBlur={(e) => {
-                    if (settings !== undefined) item.gameName = e.target.value;
-                    updateSettings();
-                  }}
-                />
-              );
-            })}
-        </div>
-      </div>
-      <span className='text-muted'>{t('settingsDetectionItem06')}</span>
-      <span className='font-normal text-sm'>{t('settingsDetectionItem07')}</span>
-      <div className='flex flex-col gap-2'>
-        {settings !== undefined &&
-          settings.blacklist.map((item) => {
-            return (
-              <Button
-                text={item.replace(/^.*[\\\/]/, '')}
-                width={'auto'}
-                onClick={(e) => {
-                  postMessage('RemoveProgram', {
-                    list: 'blacklist',
-                    exe: item,
-                  });
-                }}
-              />
-            );
-          })}
-        <Button
-          text={t('settingsDetectionItem05')}
-          width={'auto'}
-          onClick={(e) => {
-            postMessage('AddProgram', 'blacklist');
-          }}
-        />
-      </div>
     </div>
+  );
+
+  return (
+    <SettingsPage>
+      <Group title={t('settingsDetectionItem03')} note={t('settingsDetectionItem04')}>
+        {settings?.whitelist.map((item) =>
+          program(
+            'whitelist',
+            item.gameExe,
+            <input
+              className='field min-w-0 flex-1'
+              type='text'
+              aria-label={`${t('stage2GameName')}: ${fileOf(item.gameExe)}`}
+              defaultValue={item.gameName}
+              onBlur={(e) => {
+                if (item.gameName === e.target.value) return;
+                item.gameName = e.target.value;
+                updateSettings();
+              }}
+            />,
+          ),
+        )}
+        <Block>
+          <div className='flex flex-wrap gap-2'>
+            <button
+              type='button'
+              className='btn'
+              onClick={() => postMessage('AddProgram', 'whitelist')}
+            >
+              {t('settingsDetectionItem05')}
+            </button>
+            <input
+              type='text'
+              aria-label={t('stage2ManualExe')}
+              placeholder={t('stage2ManualExePlaceholder')}
+              className='field ml-auto w-64'
+              value={manualExe}
+              onChange={(e) => setManualExe(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addManual()}
+            />
+            <button type='button' className='btn' disabled={!manualExe.trim()} onClick={addManual}>
+              {t('stage2AddManualGame')}
+            </button>
+          </div>
+        </Block>
+      </Group>
+
+      <Group title={t('settingsDetectionItem06')} note={t('settingsDetectionItem07')}>
+        {settings?.blacklist.map((exe) => program('blacklist', exe))}
+        <Block>
+          <button
+            type='button'
+            className='btn self-start'
+            onClick={() => postMessage('AddProgram', 'blacklist')}
+          >
+            {t('settingsDetectionItem05')}
+          </button>
+        </Block>
+      </Group>
+    </SettingsPage>
   );
 };
 

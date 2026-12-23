@@ -93,13 +93,14 @@ namespace RePlays.Utils {
                 latestVersion = updateInfo?.TargetFullRelease.Version.ToString() ?? currentVersion;
                 SettingsService.SaveSettings();
                 WebMessage.SendMessage(GetUserSettings());
-                if (SettingsService.Settings.generalSettings.update == "none") return;
 
                 if (updateInfo == null) {
                     Logger.WriteLine($"Found no updates higher than current version {currentVersion}");
                     return;
                 }
-                if (SettingsService.Settings.generalSettings.update != "automatic" && !forceUpdate) {
+                var action = UpdatePolicy.ForNewVersion(SettingsService.Settings.generalSettings.update, forceUpdate);
+                if (action == UpdateAction.Nothing) return;
+                if (action == UpdateAction.Tell) {
                     WebMessage.DisplayToast("ManualUpdate", "New version available!", "Update", "info");
                     return;
                 }
@@ -119,7 +120,7 @@ namespace RePlays.Utils {
                 });
                 WebMessage.DestroyToast("UpdateProgress");
                 applyingUpdate = false;
-                // velopack installs a downloaded package while RePlays is not running, so the
+                // velopack installs a downloaded package while GameRec is not running, so the
                 // update only takes effect once the user restarts (see Restart below)
                 Logger.WriteLine($"Update to version {updateInfo.TargetFullRelease.Version} downloaded, it will be installed on the next restart");
                 WebMessage.DisplayModal("New update downloaded! Click Confirm to restart and complete the update.", "Update", "update");

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import KeybindSelector from '../../components/KeybindSelector';
+import { Block, Group, Notice, Row, SettingsPage, Toggle } from '../../components/SettingsParts';
 import { useCapabilities } from '../../helpers/capabilities';
 import { conflictsOf, findConflicts, HotkeyBinding, newClipHotkey } from '../../helpers/hotkeys';
 
@@ -90,131 +91,135 @@ export const Keybind: React.FC<Props> = ({ userSettings, updateSettings }) => {
   }
 
   return (
-    <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='text-lg font-semibold'>{t('settingsKeybindsItem01')}</h1>
-
+    <SettingsPage>
       {capabilities && !capabilities.hook.running && (
-        <div role='alert' className='bg-danger text-ground text-sm font-normal px-3 py-2'>
+        <Notice>
           {t('stage2HookDown')} {capabilities.hook.error}
-        </div>
+        </Notice>
       )}
-      <span className='font-normal text-sm text-muted'>{t('stage2KeysReachGame')}</span>
 
-      <div className='flex flex-row items-center gap-2'>
-        <label htmlFor='keybind-scope'>{t('stage2Scope')}</label>
-        <select
-          id='keybind-scope'
-          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
-          value={scope}
-          onChange={(e) => setScope(e.target.value)}
-        >
-          <option value='global'>{t('stage2Global')}</option>
-          {games.map((g) => (
-            <option key={g} value={g}>
-              {g}
-            </option>
-          ))}
-        </select>
-        <input
-          type='text'
-          aria-label={t('stage2GameName')}
-          placeholder={t('stage2GameName')}
-          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
-          value={newGame}
-          onChange={(e) => setNewGame(e.target.value)}
-        />
-        <button type='button' className='px-3 py-1 text-sm border rounded-md border-line' onClick={addGame}>
-          {t('stage2AddGameProfile')}
-        </button>
-      </div>
-      {isGame && <span className='font-normal text-sm'>{t('stage2GameScopeHelp')}</span>}
+      <Group title={t('stage2Scope')} note={isGame ? t('stage2GameScopeHelp') : undefined}>
+        <Block>
+          <div className='flex flex-wrap items-center gap-2'>
+            <select
+              id='keybind-scope'
+              aria-label={t('stage2Scope')}
+              className='field mr-auto max-w-full'
+              value={scope}
+              onChange={(e) => setScope(e.target.value)}
+            >
+              <option value='global'>{t('stage2Global')}</option>
+              {games.map((g) => (
+                <option key={g} value={g}>
+                  {g}
+                </option>
+              ))}
+            </select>
+            <input
+              type='text'
+              aria-label={t('stage2GameName')}
+              placeholder={t('stage2GameName')}
+              className='field w-48'
+              value={newGame}
+              onChange={(e) => setNewGame(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && addGame()}
+            />
+            <button type='button' className='btn' disabled={!newGame.trim()} onClick={addGame}>
+              {t('stage2AddGameProfile')}
+            </button>
+          </div>
+        </Block>
+      </Group>
 
-      {fixedIds.map((id) => (
-        <KeybindSelector
-          key={`${scope}-${id}`}
-          label={t(FIXED_LABELS[id] ?? id)}
-          editId={editId(id)}
-          keybind={fixedKeybind(id)}
-          conflicts={conflictsOf(conflicts, id)}
-          onToggleEnabled={(enabled) => setFixedEnabled(id, enabled)}
-        />
-      ))}
+      <Group title={t('settingsKeybindsItem01')} note={t('stage2KeysReachGame')}>
+        {fixedIds.map((id) => (
+          <KeybindSelector
+            key={`${scope}-${id}`}
+            label={t(FIXED_LABELS[id] ?? id)}
+            editId={editId(id)}
+            keybind={fixedKeybind(id)}
+            conflicts={conflictsOf(conflicts, id)}
+            onToggleEnabled={(enabled) => setFixedEnabled(id, enabled)}
+          />
+        ))}
+      </Group>
 
-      <h2 className='text-base font-semibold mt-4'>{t('stage2ClipShortcuts')}</h2>
-      <span className='font-normal text-sm text-muted'>{t('stage2ClipShortcutsHelp')}</span>
-      {isGame && (
-        <label className='inline-flex items-center font-normal text-sm'>
-          <input
-            type='checkbox'
-            className='h-4 w-4 mr-2'
+      <Group title={t('stage2ClipShortcuts')} note={t('stage2ClipShortcutsHelp')}>
+        {isGame && (
+          <Toggle
+            label={t('stage2OwnClipList')}
             checked={clipListIsOwn}
-            onChange={(e) => {
+            onChange={(own) => {
               if (!userSettings) return;
-              if (e.target.checked) userSettings.gameProfiles![scope].overrides.clipHotkeys = clipList.map((c) => ({ ...c, keys: [...c.keys] }));
-              else delete userSettings.gameProfiles![scope].overrides.clipHotkeys;
+              const { overrides } = userSettings.gameProfiles![scope];
+              if (own) overrides.clipHotkeys = clipList.map((c) => ({ ...c, keys: [...c.keys] }));
+              else delete overrides.clipHotkeys;
               updateSettings();
             }}
           />
-          {t('stage2OwnClipList')}
-        </label>
-      )}
-      {(!isGame || clipListIsOwn) &&
-        clipList.map((clip, i) => (
-          <KeybindSelector
-            key={`${scope}-${clip.id}`}
-            label={clip.label}
-            editId={editId(clip.id)}
-            keybind={{ keys: clip.keys, disabled: clip.disabled }}
-            conflicts={conflictsOf(conflicts, clip.id)}
-            onToggleEnabled={(enabled) => mutateClips((list) => ((list[i].disabled = !enabled), list))}
-            onLabelChange={(label) => mutateClips((list) => ((list[i].label = label), list))}
-            onRemove={() => mutateClips((list) => list.filter((_, j) => j !== i))}
-            extra={
-              <div className='pb-2 text-sm font-normal flex flex-row items-center gap-2'>
-                <label htmlFor={`secs-${clip.id}`}>{t('stage2Seconds')}</label>
-                <input
-                  id={`secs-${clip.id}`}
-                  type='number'
-                  min={0}
-                  className='w-24 px-2 py-1 bg-raised text-ink border border-line rounded-md'
-                  defaultValue={clip.seconds}
-                  onBlur={(e) => {
-                    const v = Math.max(0, parseInt(e.target.value) || 0);
-                    mutateClips((list) => ((list[i].seconds = v), list));
-                  }}
-                />
-                <span>{clip.seconds === 0 ? t('stage2WholeBuffer') : ''}</span>
-              </div>
-            }
-          />
-        ))}
-      {(!isGame || clipListIsOwn) && (
-        <div className='flex flex-row items-center gap-2 text-sm font-normal'>
-          <label htmlFor='new-clip-seconds'>{t('stage2Seconds')}</label>
-          <input
-            id='new-clip-seconds'
-            type='number'
-            min={0}
-            className='w-24 px-2 py-1 bg-raised text-ink border border-line rounded-md'
-            value={newSeconds}
-            onChange={(e) => setNewSeconds(Math.max(0, parseInt(e.target.value) || 0))}
-          />
-          <button
-            type='button'
-            className='px-3 py-1 border rounded-md border-line'
-            onClick={() => mutateClips((list) => [...list, newClipHotkey(list, newSeconds)])}
-          >
-            {t('stage2AddClipShortcut')}
-          </button>
-        </div>
-      )}
-
-      {capabilities && !capabilities.buffer.promisesLongestClip && clipList.some((c) => !c.disabled && c.keys.length > 0) && (
-        <div role='status' className='text-warn text-sm font-normal' data-testid='capacity-warning'>
-          {capabilities.buffer.uncertain ? t('stage2CapacityUncertain') : t('stage2CapacityShort', { seconds: Math.floor(capabilities.buffer.capacitySec) })}
-        </div>
-      )}
-    </div>
+        )}
+        {(!isGame || clipListIsOwn) &&
+          clipList.map((clip, i) => (
+            <KeybindSelector
+              key={`${scope}-${clip.id}`}
+              label={clip.label}
+              editId={editId(clip.id)}
+              keybind={{ keys: clip.keys, disabled: clip.disabled }}
+              conflicts={conflictsOf(conflicts, clip.id)}
+              onToggleEnabled={(enabled) => mutateClips((list) => ((list[i].disabled = !enabled), list))}
+              onLabelChange={(label) => mutateClips((list) => ((list[i].label = label), list))}
+              onRemove={() => mutateClips((list) => list.filter((_, j) => j !== i))}
+              extra={
+                <div className='flex items-center gap-2 text-[13px] text-muted'>
+                  <label htmlFor={`secs-${clip.id}`}>{t('stage2Seconds')}</label>
+                  <input
+                    id={`secs-${clip.id}`}
+                    type='number'
+                    min={0}
+                    className='field w-24 py-1'
+                    defaultValue={clip.seconds}
+                    onBlur={(e) => {
+                      const v = Math.max(0, parseInt(e.target.value) || 0);
+                      mutateClips((list) => ((list[i].seconds = v), list));
+                    }}
+                  />
+                  <span>{clip.seconds === 0 ? t('stage2WholeBuffer') : ''}</span>
+                </div>
+              }
+            />
+          ))}
+        {(!isGame || clipListIsOwn) && (
+          <Row as='div' label={<label htmlFor='new-clip-seconds'>{t('stage2Seconds')}</label>}>
+            <span className='flex items-center gap-2'>
+              <input
+                id='new-clip-seconds'
+                type='number'
+                min={0}
+                className='field w-24'
+                value={newSeconds}
+                onChange={(e) => setNewSeconds(Math.max(0, parseInt(e.target.value) || 0))}
+              />
+              <button
+                type='button'
+                className='btn'
+                onClick={() => mutateClips((list) => [...list, newClipHotkey(list, newSeconds)])}
+              >
+                {t('stage2AddClipShortcut')}
+              </button>
+            </span>
+          </Row>
+        )}
+        {capabilities &&
+          !capabilities.buffer.promisesLongestClip &&
+          clipList.some((c) => !c.disabled && c.keys.length > 0) && (
+            <div role='status' className='py-3 text-warn' data-testid='capacity-warning'>
+              {capabilities.buffer.uncertain
+                ? t('stage2CapacityUncertain')
+                : t('stage2CapacityShort', { seconds: Math.floor(capabilities.buffer.capacitySec) })}
+            </div>
+          )}
+      </Group>
+    </SettingsPage>
   );
 };
 

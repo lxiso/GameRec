@@ -52,6 +52,17 @@
   .field {
     @apply rounded-lg border border-line bg-raised px-3 py-2 text-sm font-medium leading-5 text-ink placeholder:font-normal placeholder:text-muted;
   }
+  /* a checkbox drawn as a switch */
+  .toggle {
+    @apply relative m-0 h-6 w-10 flex-none cursor-pointer appearance-none rounded-full border border-line bg-pressed transition-colors checked:border-accent checked:bg-accent disabled:opacity-40;
+  }
+  .toggle::after {
+    content: '';
+    @apply absolute left-[3px] top-[3px] h-4 w-4 rounded-full bg-ink transition-transform;
+  }
+  .toggle:checked::after {
+    @apply translate-x-4 bg-on-accent;
+  }
   .menu {
     @apply overflow-hidden rounded-lg border border-line bg-panel py-1 shadow-lg;
   }

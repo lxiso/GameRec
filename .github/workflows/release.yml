@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release as MAJOR.MINOR.PATCH (for example 1.4.0)"
+        description: "Version to release as MAJOR.MINOR.PATCH (for example 1.0.0)"
         required: true
         type: string
       draft:
@@ -80,9 +80,8 @@ jobs:
         run: dotnet tool restore
 
       # the previous stable full package is what the delta package is built against.
-      # the current stable (1.3.0) is still a squirrel release, so until the first
-      # velopack stable exists this has nothing to fetch and the build goes on
-      # without a delta rather than failing (same as the nightly workflow)
+      # the first release has nothing to fetch, and the build goes on without a
+      # delta rather than failing (same as the nightly workflow)
       - name: Download previous release to create delta
         continue-on-error: true
         run: dotnet vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} --outputDir bin/Deployment/Releases

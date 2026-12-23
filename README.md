@@ -10,7 +10,7 @@ It is a modified version of [RePlays](https://github.com/lulzsun/RePlays), by [l
 
 ### Windows
 
-There is no installer yet. For now GameRec has to be built from source, see [Development](#development).
+The first version has not been released yet, so for now GameRec has to be built from source, see [Development](#development). Once it is, the installer (`GameRecSetup.exe`) will be on the [releases page](https://github.com/lxiso/GameRec/releases), and an installed GameRec updates itself.
 
 Note: Depending on your Windows version, you may need to manually download and install [Microsoft Edge WebView2 runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/#download-section) if not prompted to.
 

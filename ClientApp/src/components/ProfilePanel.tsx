@@ -130,15 +130,15 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
   const effective = (key: keyof ProfileOverrides) => (overrides as Record<string, unknown> | undefined)?.[key] ?? (global as unknown as Record<string, unknown>)[key];
 
   return (
-    <div className='flex flex-col gap-2 font-medium text-base pb-7 mt-6' data-testid='profile-panel'>
-      <h1 className='text-lg font-semibold'>{t('stage2GameProfiles')}</h1>
-      <span className='font-normal text-sm text-muted'>{t('stage2GameProfilesHelp')}</span>
+    <div className='flex max-w-3xl flex-col gap-3 pb-8 text-sm' data-testid='profile-panel'>
+      <h2 className='text-base font-semibold'>{t('stage2GameProfiles')}</h2>
+      <span className='-mt-2 text-[13px] text-muted'>{t('stage2GameProfilesHelp')}</span>
 
-      <div className='flex flex-row items-center gap-2'>
-        <label htmlFor='profile-scope'>{t('stage2Scope')}</label>
+      <div className='flex flex-wrap items-center gap-2'>
+        <label htmlFor='profile-scope' className='sr-only'>{t('stage2Scope')}</label>
         <select
           id='profile-scope'
-          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
+          className='field mr-auto max-w-full'
           value={scope}
           onChange={(e) => setScope(e.target.value)}
         >
@@ -153,31 +153,31 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
           type='text'
           aria-label={t('stage2GameName')}
           placeholder={t('stage2GameName')}
-          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
+          className='field w-48'
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <button type='button' className='px-3 py-1 text-sm border rounded-md border-line' onClick={addProfile}>
+        <button type='button' className='btn' onClick={addProfile}>
           {t('stage2AddGameProfile')}
         </button>
         {scope && (
-          <button type='button' className='px-3 py-1 text-sm border rounded-md border-line' onClick={removeProfile}>
+          <button type='button' className='btn' onClick={removeProfile}>
             {t('stage2RemoveProfile')}
           </button>
         )}
       </div>
 
-      {scope === '' && <span className='font-normal text-sm'>{t('stage2PickAGame')}</span>}
+      {scope === '' && <span className='text-muted'>{t('stage2PickAGame')}</span>}
 
       {scope !== '' && overrides && (
-        <table className='text-sm font-normal'>
+        <table className='rounded-lg bg-panel'>
           <tbody>
             {all.map((f) => {
               const own = (overrides as Record<string, unknown>)[f.key] !== undefined;
               const value = effective(f.key);
               return (
                 <tr key={f.key} className='align-middle'>
-                  <td className='pr-4 py-1'>
+                  <td className='py-1.5 pl-4 pr-4'>
                     <label className='inline-flex items-center'>
                       <input
                         type='checkbox'
@@ -198,7 +198,7 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
                         type='number'
                         aria-label={f.label}
                         disabled={!own}
-                        className='w-24 px-2 py-1 bg-raised text-ink border border-line rounded-md'
+                        className='field w-24 py-1'
                         defaultValue={Number(value)}
                         key={`${scope}-${f.key}-${own}`}
                         onBlur={(e) => setOverride(f.key, Math.max(1, parseInt(e.target.value) || 1))}
@@ -208,7 +208,7 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
                       <select
                         aria-label={f.label}
                         disabled={!own}
-                        className='px-2 py-1 bg-raised text-ink border border-line rounded-md'
+                        className='field max-w-[14rem] py-1'
                         value={String(value)}
                         onChange={(e) => setOverride(f.key, ['resolution', 'frameRate'].includes(f.key) ? parseInt(e.target.value) : e.target.value)}
                       >
@@ -220,9 +220,9 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
                       </select>
                     )}
                   </td>
-                  <td className='py-1 text-muted'>
+                  <td className='py-1.5 pr-4 text-[13px] text-muted'>
                     {own ? (
-                      <button type='button' className='underline' onClick={() => restore(f.key)}>
+                      <button type='button' className='rounded text-accent-text hover:underline' onClick={() => restore(f.key)}>
                         {t('stage2RestoreInheritance')}
                       </button>
                     ) : (
@@ -238,7 +238,7 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
       )}
 
       {capabilities && (
-        <div className='text-sm font-normal' data-testid='buffer-capacity'>
+        <div className='text-[13px]' data-testid='buffer-capacity'>
           {t('stage2BufferCapacity', { seconds: Math.floor(capabilities.buffer.capacitySec), size: capabilities.buffer.maxSizeMb })}
           {capabilities.buffer.uncertain && <span className='text-warn'> {t('stage2CapacityUncertain')}</span>}
           {capabilities.buffer.warnings.includes('size_limits_buffer') && <div className='text-warn'>{t('stage2SizeLimitsBuffer')}</div>}
@@ -247,7 +247,7 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
       {capabilities?.warnings
         .filter((w) => w.code !== 'size_limits_buffer' && w.code !== 'capacity_uncertain' && !w.code.endsWith('exceeds_capacity'))
         .map((w, i) => (
-          <div key={i} className='text-sm font-normal text-warn'>
+          <div key={i} className='text-[13px] text-warn'>
             {t(`stage2Warn_${w.code}`, { defaultValue: w.code })}
             {w.detail ? ` (${w.detail})` : ''}
           </div>

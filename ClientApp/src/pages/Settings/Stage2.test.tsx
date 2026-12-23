@@ -16,7 +16,6 @@ vi.mock('../../helpers/messenger', () => ({
 vi.mock('../../internationalization/i18n', () => ({
   default: {},
   languages: [{ code: 'en', name: 'English' }],
-  getLanguageName: () => 'English',
 }));
 vi.mock('react-i18next', () => ({
   // interpolation is visible in the key, so the tests can tell the values apart

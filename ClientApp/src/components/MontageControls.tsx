@@ -9,12 +9,15 @@ export function Segmented<T extends string>({
   value,
   options,
   disabled,
+  fit,
   onChange,
 }: {
   label: string;
   value: T;
   options: [T, string][];
   disabled?: boolean;
+  // each choice as wide as its text, instead of all sharing the width there is
+  fit?: boolean;
   onChange: (value: T) => void;
 }) {
   return (
@@ -25,7 +28,9 @@ export function Segmented<T extends string>({
           type='button'
           aria-pressed={option === value}
           disabled={disabled}
-          className='min-w-0 flex-1 truncate rounded-md px-2 py-1.5 text-[13px] font-medium text-muted hover:text-ink disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-pressed aria-pressed:text-ink'
+          className={`${
+            fit ? 'px-3' : 'min-w-0 flex-1 px-2'
+          } truncate rounded-md py-1.5 text-[13px] font-medium text-muted hover:text-ink disabled:pointer-events-none disabled:opacity-40 aria-pressed:bg-pressed aria-pressed:text-ink`}
           onClick={() => option !== value && onChange(option)}
         >
           {text}

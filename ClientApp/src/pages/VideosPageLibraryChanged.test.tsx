@@ -15,13 +15,6 @@ vi.mock('../helpers/messenger', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, opts?: any) => (opts ? `${key} ${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }),
 }));
-vi.mock('../components/Button', () => ({
-  default: ({ text, onClick }: any) => (
-    <button type='button' onClick={onClick}>
-      {text}
-    </button>
-  ),
-}));
 vi.mock('react-virtuoso', () => ({
   Virtuoso: ({ totalCount, itemContent, endReached }: any) => (
     <div>

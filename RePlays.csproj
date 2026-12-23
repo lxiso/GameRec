@@ -186,8 +186,8 @@
     <!-- velopack (the vpk tool pinned in .config/dotnet-tools.json) turns the publish folder into a
          setup executable and a full package, plus a delta package when the previous full package is
          present in the output folder (the workflows download it first). it also writes the
-         releases.win.json feed the app reads for updates and the legacy RELEASES file that lets
-         installs still on squirrel update to this build -->
+         releases.win.json feed the app reads for updates. the id is what an install looks for in that
+         feed, so it can never change: a version with another id is another app -->
     <PropertyGroup>
       <!-- a full path without the trailing separator, which would otherwise escape the closing quote -->
       <VelopackPackDir>$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)').TrimEnd('\'))</VelopackPackDir>
