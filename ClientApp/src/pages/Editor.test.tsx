@@ -221,6 +221,27 @@ describe('the editor', () => {
     expect(screen.queryByText('editorSoundPartial')).toBeNull();
   });
 
+  it('a recording that does not say what its tracks are still has the mix first; a video from elsewhere may not', () => {
+    open();
+    streams([{ index: 0 }, { index: 1 }, { index: 2 }]);
+    fireEvent.click(button('editorSeparate'));
+    expect(screen.getAllByRole('slider', { name: /audioTrackN/ }).map((s) => s.getAttribute('aria-label'))).toEqual(['audioTrackN{"n":2}', 'audioTrackN{"n":3}']);
+    // asked once for each media
+    const asked = sent('MediaStreams').length;
+    const strip = within(screen.getByRole('list', { name: 'editorClips' })).getAllByRole('button');
+    fireEvent.click(strip[1]);
+    fireEvent.click(strip[2]);
+    expect(sent('MediaStreams')).toHaveLength(asked + 1);
+    expect(button('editorSeparate')).toBeTruthy();
+  });
+
+  it('every track of a video from elsewhere is offered', () => {
+    open({}, [item(A, { origin: 'imported' }), item(B)]);
+    streams([{ index: 0 }, { index: 1 }]);
+    fireEvent.click(button('editorSeparate'));
+    expect(screen.getAllByRole('slider', { name: /audioTrackN/ })).toHaveLength(2);
+  });
+
   it('a video with one sound has one volume', () => {
     open();
     streams([{ index: 0 }]);

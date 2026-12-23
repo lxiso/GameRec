@@ -12,7 +12,7 @@ import { MAX_FADE_SEC, MAX_VOLUME, MontageTrack, previewIsPartial, setClip } fro
 import {
   createProject, editProject, mediaAddress, pickMusic, pictureAddress, redoProject, reloadProject, saveNow, undoProject, useMediaInfo, useMusic, useProject, useProjects,
 } from '../helpers/montageSession';
-import { trackName, useMediaStreams } from '../helpers/libraryStreams';
+import { AudioStream, trackName, useMediaStreams } from '../helpers/libraryStreams';
 import { usePlayback } from '../helpers/montagePlayback';
 import { useMusicPlayback } from '../helpers/montageMusic';
 
@@ -63,7 +63,7 @@ export const EditorProjects: React.FC = () => {
                 <div className='font-semibold'>{name}</div>
                 <div className='text-sm'>
                   {readable
-                    ? `${t('editorClipCount', { count: row.clips })} Â· ${clock(row.totalSec)}${row.updatedAt ? ` Â· ${new Date(row.updatedAt).toLocaleString()}` : ''}`
+                    ? `${t('editorClipCount', { count: row.clips })} · ${clock(row.totalSec)}${row.updatedAt ? ` · ${new Date(row.updatedAt).toLocaleString()}` : ''}`
                     : t(row.state === 'newer' ? 'editorError_newer_version' : 'editorUnreadable')}
                 </div>
               </button>
@@ -94,7 +94,7 @@ const VideoPicker: React.FC<{ onPick: (item: LibraryItem) => void; onClose: () =
           </button>
         ))}
         <button type='button' className='ml-auto px-2 text-lg' aria-label={t('editorClose')} onClick={onClose}>
-          Ã—
+          ×
         </button>
       </div>
       <input aria-label={t('editorSearch')} placeholder={t('editorSearch')} className={FIELD} value={text} onChange={(e) => setText(e.target.value)} />
@@ -105,7 +105,7 @@ const VideoPicker: React.FC<{ onPick: (item: LibraryItem) => void; onClose: () =
               <img alt='' className='h-12 w-20 flex-none rounded bg-black object-cover' src={pictureAddress(item)} />
               <span className='min-w-0 text-xs'>
                 <span className='block truncate font-semibold'>{nameOf(item)}</span>
-                <span className='block truncate'>{`${item.game} Â· ${clock(item.durationSec ?? 0)}`}</span>
+                <span className='block truncate'>{`${item.game} · ${clock(item.durationSec ?? 0)}`}</span>
               </span>
             </button>
           </li>
@@ -163,12 +163,18 @@ const percent = (volume: number) => `${Math.round(volume * 100)}%`;
 
 // ---- what is heard of the selected excerpt: the first stream of the video, or each of the others at its own volume
 
-const ClipSound: React.FC<{ clip: MontageClip; onChange: (tracks: MontageTrack[], tag: string | null) => void }> = ({ clip, onChange }) => {
+// known: what was already asked, by media. The host opens the file to answer, and the preview goes back and forth between excerpts.
+// recorded: the application made the video
+const ClipSound: React.FC<{ clip: MontageClip; recorded: boolean; known: Map<string, AudioStream[]>; onChange: (tracks: MontageTrack[], tag: string | null) => void }> = ({ clip, recorded, known, onChange }) => {
   const { t } = useTranslation();
-  const { streams } = useMediaStreams(clip.mediaId);
-  // a recording has all of its sounds together in the first stream, and then each one alone
-  const alone = streams[0]?.kind === 'combined' ? streams.slice(1) : streams.length > 1 ? streams : [];
-  const separate = !!clip.tracks && (clip.tracks.length !== 1 || clip.tracks[0].index !== 0);
+  const asked = useMediaStreams(known.has(clip.mediaId) ? undefined : clip.mediaId);
+  if (asked.status === 'ready') known.set(clip.mediaId, asked.streams);
+  const streams = known.get(clip.mediaId) ?? [];
+  // a recording has all of its sounds together in the first stream, and then each one alone, whether or not it says so
+  const mixed = streams[0]?.kind === 'combined' || (recorded && streams.length > 1 && !streams[0].kind);
+  const others = mixed ? streams.slice(1) : streams;
+  const alone = others.length > 1 ? others : [];
+  const separate = alone.length > 0 && !!clip.tracks && (clip.tracks.length !== 1 || clip.tracks[0].index !== 0);
   const volumeOf = (index: number) => clip.tracks?.find((x) => x.index === index)?.volume ?? (clip.tracks ? 0 : index === 0 ? 1 : 0);
   return (
     <div className='flex flex-col gap-1'>
@@ -208,6 +214,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
   const [wantExport, setWantExport] = useState(false);
   const [dragged, setDragged] = useState<string | null>(null);
   const [name, setName] = useState<string | null>(null);
+  const [known] = useState(() => new Map<string, AudioStream[]>());
   const [musicCode, setMusicCode] = useState<string | null>(null);
   const music = useMusic(doc?.music?.id);
 
@@ -404,7 +411,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
             </div>
           )}
           <fieldset disabled={locked} className='flex flex-wrap items-start gap-x-8 gap-y-1'>
-            {selected && there(selected) && <ClipSound key={selected.mediaId} clip={selected} onChange={(tracks, tag) => edit((list) => setClip(list, selected.key, { tracks }), tag ?? undefined)} />}
+            {selected && there(selected) && <ClipSound key={selected.mediaId} clip={selected} recorded={media?.get(selected.mediaId)?.origin !== 'imported'} known={known} onChange={(tracks, tag) => edit((list) => setClip(list, selected.key, { tracks }), tag ?? undefined)} />}
             {selected && (
               <Slider label={t('editorFade')} value={selected.fade} max={MAX_FADE_SEC} step={0.1} text={`${selected.fade.toFixed(1)} s`} disabled={preview.index === clips.length - 1}
                 onChange={(fade) => edit((list) => setClip(list, selected.key, { fade }), `fade:${selected.key}`)} />
