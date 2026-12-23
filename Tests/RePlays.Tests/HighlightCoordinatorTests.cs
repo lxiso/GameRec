@@ -1,3 +1,4 @@
+using RePlays.Capture;
 using RePlays.Highlights;
 using System;
 using System.Collections.Generic;
@@ -74,6 +75,15 @@ namespace RePlays.Tests {
         }
 
         public void DeleteClipFile(string path) => Deleted.Add(path);
+
+        // null: the cut fails, which is also how the tests that are not about it see the whole file
+        public Func<TrimPlan, Task<double?>> Trim { get; set; }
+        public List<(string Path, TrimPlan Cut)> Trims { get; } = new();
+
+        public Task<double?> TrimClipAsync(string path, TrimPlan cut) {
+            lock (Trims) Trims.Add((path, cut));
+            return Trim == null ? Task.FromResult<double?>(null) : Trim(cut);
+        }
 
         public void PublishClip(string path, IReadOnlyList<ClipMarker> markers, AutoClipInfo info) {
             lock (Published) Published.Add((path, markers, info));
