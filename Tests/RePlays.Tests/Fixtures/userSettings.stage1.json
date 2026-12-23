@@ -1,0 +1,9 @@
+{
+  "captureSettings": { "recordingMode": "automatic", "resolution": 1080, "frameRate": 60, "bitRate": 50, "encoder": "Hardware (NVENC)", "rateControl": "VBR", "useReplayBuffer": true, "replayBufferDuration": 60, "replayBufferSize": 800, "captureHdr": false },
+  "highlightSettings": { "autoClipsEnabled": true, "minClipSec": 7, "safetyMarginSec": 4, "games": { "Counter-Strike 2": { "enabled": true, "events": ["Kill"], "beforeSec": 8, "afterSec": 4 } } },
+  "generalSettings": { "launchStartup": true, "startMinimized": false, "closeToTray": true, "theme": "System", "update": "automatic", "updateChannel": "Stable", "language": "pt", "device": { "gpuManufacturer": "NVIDIA" } },
+  "clipSettings": { "reEncode": false, "renderHardware": "CPU", "renderQuality": 23, "renderCodec": "libx264" },
+  "storageSettings": { "videoSaveDir": "D:/Videos/Plays", "tempSaveDir": "C:/Temp/Plays", "extraVideoSaveDir": [], "autoManageSpace": true, "manageSpaceLimit": -1, "manageTimeLimit": -1 },
+  "detectionSettings": { "whitelist": [ { "gameExe": "d:\\games\\foo\\foo.exe", "gameName": "foo.exe" } ], "blacklist": [] },
+  "keybindSettings": { "CreateBookmark": { "disabled": false, "keys": ["F8"] }, "StartStopRecording": { "disabled": false, "keys": ["LeftControl", "F9"] } }
+}

@@ -1,3 +1,4 @@
+using RePlays.Highlights;
 using RePlays.Services;
 using System;
 using System.Collections.Generic;
@@ -5,46 +6,6 @@ using System.IO;
 using System.Text.Json.Serialization;
 
 namespace RePlays.Utils {
-    public class VideoList {
-        public string game { get; set; }
-        public List<string> games { get; set; }
-        public string sortBy { get; set; }
-        public List<Video> sessions { get; set; }
-        public long sessionsSize { get; set; }
-        public List<Video> clips { get; set; }
-        public long clipsSize { get; set; }
-        public List<Video> corrupted { get; set; }
-    }
-
-    public class Video {
-        public DateTime date { get; set; }
-        public long size { get; set; }
-        public string game { get; set; }
-        public string fileName { get; set; }
-        public string thumbnail { get; set; }
-        public string folder { get; set; }
-        public VideoMetadata metadata { get; set; }
-    }
-
-    public class VideoMetadata {
-        // where this metadata was loaded from; set by GetMetadata/GetOrCreateMetadata,
-        // not persisted into the file itself
-        [JsonIgnore]
-        public string filePath { get; set; }
-        public double duration { get; set; }
-        public double fps { get; set; }
-        public int kills { get; set; }
-        public int assists { get; set; }
-        public int deaths { get; set; }
-        public string champion { get; set; }
-        public bool? win { get; set; }
-        // the game's own id for the match this video holds (e.g. a Deadlock match id),
-        // so stats can be (re)fetched for the video long after it was recorded
-        public long? matchId { get; set; }
-        // bookmark times are in seconds from the start of the video
-        public List<Bookmark> bookmarks { get; set; } = new();
-    }
-
     public class VideoSortSettings {
         public string game { get; set; }
         public string sortBy { get; set; }
@@ -220,7 +181,7 @@ namespace RePlays.Utils {
         /// </summary>
         public List<FileFormat> fileFormatsCache { get { return _fileFormatCache; } set { _fileFormatCache = value; } }
 
-        private FileFormat _fileFormat = new FileFormat("fragmented_mp4", "Fragmented MP4 (.mp4)", true);
+        private FileFormat _fileFormat = new FileFormat("fragmented_mp4", "Fragmented MP4 (.mp4)", false);
         public FileFormat fileFormat { get { return _fileFormat; } set { _fileFormat = value; } }
 
         private bool _useReplayBuffer = false;
@@ -239,6 +200,29 @@ namespace RePlays.Utils {
 
         private bool _captureHdr = false;
         public bool captureHdr { get { return _captureHdr; } set { _captureHdr = value; } }
+
+        // stage 2. Every default below reproduces what the recorder did before the field existed
+
+        // game (what it always was), window or monitor; what can be chosen is decided by the platform
+        public string sourceMode { get; set; } = "game";
+        // off, or desktop: capture the primary monitor when the app starts and no game is running
+        public string idleCapture { get; set; } = "off";
+        // a game that starts while the desktop is captured takes over without restarting the output
+        public bool transitionToGame { get; set; } = true;
+        // keep (what it always did) or monitor
+        public string focusLossPolicy { get; set; } = "keep";
+        // include the overlays of other programs (Steam, Discord) in the game capture, where the
+        // source has the property to do it
+        public bool captureOverlays { get; set; } = true;
+        // manual keeps replayBufferSize as it is; auto sizes the buffer to hold the longest shortcut
+        public string replayBufferSizeMode { get; set; } = "manual";
+        // ram. disk is only accepted once its measurement is approved (see ReplayBackendGate)
+        public string bufferBackend { get; set; } = "ram";
+        // F8 also saves a clip (what it always did); false leaves only the marker of the session
+        public bool bookmarkSavesClip { get; set; } = true;
+        // features that exist but were not run against real hardware by the people who wrote them.
+        // Names: windowCapture, sceneSwitch, screenshot. Nothing here is offered in the interface
+        public List<string> experimental { get; set; } = new();
     }
 
     public class ClipSettings {
@@ -275,7 +259,7 @@ namespace RePlays.Utils {
     }
 
     public class StorageSettings {
-        private string _videoSaveDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Plays");
+        private string _videoSaveDir = Functions.DefaultPlaysFolder();
         public string videoSaveDir { get { return _videoSaveDir; } set { _videoSaveDir = value; } }
         private string _tempSaveDir = Path.Join(Path.GetTempPath(), "Plays");
         public string tempSaveDir { get { return _tempSaveDir; } set { _tempSaveDir = value; } }
@@ -288,6 +272,9 @@ namespace RePlays.Utils {
         public int manageSpaceLimit { get { return _manageSpaceLimit; } set { _manageSpaceLimit = value; } }
         public int _manageTimeLimit = -1;
         public int manageTimeLimit { get { return _manageTimeLimit; } set { _manageTimeLimit = value; } }
+
+        // the library of stage 3: its roots, its trash, its retention and its import. The storage page does not know it
+        public RePlays.Library.LibrarySettings library { get; set; } = new();
     }
 
     public class UploadSettings {

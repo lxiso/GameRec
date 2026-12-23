@@ -1,7 +1,10 @@
-﻿using RePlays.Services;
+﻿using RePlays.Highlights;
+using RePlays.Services;
 using RePlays.Utils;
 using System;
+using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -12,29 +15,28 @@ using System.Threading.Tasks;
 namespace RePlays.Integrations {
     internal class CS2Integration : Integration {
 
-        private State oldState;
+        // the identity of the match and the events, from the updates in order (see Cs2MatchTracker)
+        private Cs2MatchTracker tracker = new();
         private SemaphoreSlim semaphore = new SemaphoreSlim(1, 1);
         private HttpListener listener = new HttpListener();
 
-        private Task EnsureConfigFileIsInstalledAsync() {
-            string installationPath = GetInstallationPath();
-            if (!File.Exists(installationPath)) {
-                File.Copy(Functions.GetResourcesFolder() + "cs2.cfg", installationPath);
+        // the game reads the file when it starts. Not being able to put it there is no reason not to listen: it may be
+        // there under another name, or the game may be running from a folder that cannot be told from its path
+        private static void EnsureConfigFileIsInstalled() {
+            string exe = RecordingService.GetCurrentSession()?.Exe;
+            string target = Cs2ConfigPath.From(exe);
+            if (target == null) {
+                Logger.WriteLine($"Could not tell the CS2 folder from '{exe}', its config file was not installed");
+                return;
             }
-
-            return Task.CompletedTask;
-        }
-
-        private string GetInstallationPath() {
-            const string searchPath = "\\bin\\win64\\cs2.exe";
-            const string replacePath = "\\csgo\\cfg\\gamestate_integration_replays.cfg";
-
-            var currentSession = RecordingService.GetCurrentSession();
-            if (currentSession == null || string.IsNullOrEmpty(currentSession.Exe)) {
-                throw new Exception("Could not get CS2 path, Session path: " + currentSession.Exe);
+            try {
+                if (File.Exists(target)) return;
+                File.Copy(Functions.GetResourcesFolder() + "cs2.cfg", target);
+                Logger.WriteLine("Installed the CS2 config file. The game reports its state from its next start on");
             }
-
-            return currentSession.Exe.Replace(searchPath, replacePath);
+            catch (Exception ex) {
+                Logger.WriteLine($"Could not install the CS2 config file: {ex.Message}");
+            }
         }
 
         private async Task HandleRequest(HttpListenerContext context) {
@@ -42,42 +44,82 @@ namespace RePlays.Integrations {
             HttpListenerResponse response = context.Response;
 
             if (request.HttpMethod == "POST") {
-                var body = await ReadRequestBodyAsync(request);
-                State newState = DeserializeState(body);
-
-                // If there is a new kill and the match is live
-                if (hasMatchStarted(newState, oldState)) {
-                    if (newState.Player.MatchStats.Kills > oldState?.Player?.MatchStats?.Kills) {
-                        BookmarkService.AddBookmark(new Bookmark { type = Bookmark.BookmarkType.Kill });
-                    }
-                    if (newState.Player.MatchStats.Assists > oldState?.Player?.MatchStats?.Assists) {
-                        BookmarkService.AddBookmark(new Bookmark { type = Bookmark.BookmarkType.Assist });
-                    }
-                    if (newState.Player.MatchStats.Deaths > oldState?.Player?.MatchStats?.Deaths) {
-                        BookmarkService.AddBookmark(new Bookmark { type = Bookmark.BookmarkType.Death });
-                    }
-                    oldState = newState;
+                // a post that cannot be read or lacks parts of the state is skipped: it must
+                // never end the loop that keeps the listener running
+                try {
+                    var body = await ReadRequestBodyAsync(request);
+                    ProcessState(DeserializeState(body), DateTime.Now);
+                }
+                catch (Exception ex) {
+                    Logger.WriteLine($"Ignored a CS2 game state update that could not be used: {ex.Message}");
                 }
 
-                // Reset stats
-                if (HasPhaseChanged(newState, oldState)) {
-                    oldState = newState;
+                try {
+                    await WriteResponseAsync(response);
                 }
-
-                await WriteResponseAsync(response);
+                catch (Exception ex) {
+                    Logger.WriteLine($"Could not answer the CS2 game state update: {ex.Message}");
+                }
             }
 
             response.Close();
         }
 
+        // the stats count only when the player themself is the one the state is about (not
+        // when spectating) and the match is live; the tracker decides the rest
+        private void ProcessState(State state, DateTime observedAt) {
+            string phase = state?.Map?.Phase;
+            Cs2Stats? stats = null;
+            if (phase == "live" && state.Player?.MatchStats != null && state.Provider?.SteamId != null &&
+                state.Player.SteamId == state.Provider.SteamId) {
+                stats = ToStats(state.Player.MatchStats);
+            }
+
+            var observation = tracker.Observe(phase, stats);
+            if (observation.Ignored) return;
+            foreach (var anomaly in observation.Anomalies) Logger.WriteLine("CS2 game state anomaly: " + anomaly);
+
+            // a group of auto highlights does not take events of the next phase or match
+            if (observation.PhaseChanged || observation.NewMatch) HighlightService.SealOpenGroup();
+            if (observation.Current == null) return;
+
+            ReportEvents(observation, observedAt);
+        }
+
+        // an event of a game with auto highlights turned on goes to the HighlightService, one event
+        // per point the counter went up. Everything else keeps being a single plain bookmark
+        private void ReportEvents(Cs2Observation observation, DateTime observedAt) {
+            var stats = observation.Current.Value;
+            var previous = observation.Previous;
+            string game = RecordingService.GetCurrentSession().GameTitle;
+
+            ReportType(HighlightEventTypes.Kill, Bookmark.BookmarkType.Kill, stats.Kills > previous?.Kills, game, observation, observedAt);
+            ReportType(HighlightEventTypes.Assist, Bookmark.BookmarkType.Assist, stats.Assists > previous?.Assists, game, observation, observedAt);
+            ReportType(HighlightEventTypes.Death, Bookmark.BookmarkType.Death, stats.Deaths > previous?.Deaths, game, observation, observedAt);
+        }
+
+        private void ReportType(string type, Bookmark.BookmarkType bookmarkType, bool increased, string game, Cs2Observation observation, DateTime observedAt) {
+            if (!increased) return;
+            if (HighlightService.IsEnabledFor(game, type)) {
+                foreach (var ev in observation.Events.Where(e => e.Type == type)) {
+                    HighlightService.TryHandleEvent(game, type, Cs2StatDiff.EventId(observation.MatchSeq, type, ev.Counter), observedAt);
+                }
+                return;
+            }
+            BookmarkService.AddBookmark(new Bookmark { type = bookmarkType });
+        }
+
+        private static Cs2Stats ToStats(MatchStats stats) {
+            return new Cs2Stats(stats.Kills, stats.Assists, stats.Deaths);
+        }
+
         private void InitializeListener() {
             Logger.WriteLine("Starting CS2 integration");
-            oldState = new State();
+            tracker = new Cs2MatchTracker();
             listener.Prefixes.Add("http://127.0.0.1:1337/");
             listener.Start();
             Logger.WriteLine("Listening at http://127.0.0.1:1337/");
         }
-
         private async Task<string> ReadRequestBodyAsync(HttpListenerRequest request) {
             using var reader = new StreamReader(request.InputStream, Encoding.UTF8);
             return await reader.ReadToEndAsync();
@@ -93,16 +135,6 @@ namespace RePlays.Integrations {
             using (Stream output = response.OutputStream) {
                 await output.WriteAsync(buffer, 0, buffer.Length);
             }
-        }
-
-        private bool hasMatchStarted(State newState, State oldState) {
-            return newState?.Player?.MatchStats != null &&
-                   newState.Player.SteamId == newState.Provider.SteamId &&
-                   newState.Map.Phase == "live";
-        }
-
-        private static bool HasPhaseChanged(State newState, State oldState) {
-            return newState?.Map?.Phase != oldState?.Map?.Phase;
         }
 
         private class MatchStats {
@@ -143,7 +175,7 @@ namespace RePlays.Integrations {
         }
 
         public override async Task Start() {
-            await EnsureConfigFileIsInstalledAsync();
+            EnsureConfigFileIsInstalled();
             InitializeListener();
 
             while (listener.IsListening) {

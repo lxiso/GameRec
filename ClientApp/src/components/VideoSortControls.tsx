@@ -4,7 +4,8 @@ import React from 'react';
 import { formatBytes } from '../helpers/utils';
 import Button from './Button';
 import DropDownMenu from './DropDownMenu';
-import { postMessage } from '../helpers/messenger';
+import { requestVideos } from '../helpers/retrieveVideos';
+import { gameLabel } from '../helpers/libraryImport';
 
 interface Props {
   gameList: string[];
@@ -28,15 +29,15 @@ export const VideoSortControls: React.FC<Props> = ({
       {
         name: t('componentVideoSortControlsItem01'),
         onClick: () => {
-          postMessage('RetrieveVideos', { game: 'All Games', sortBy: sortBy });
+          requestVideos({ game: 'All Games', sortBy });
         },
       },
     ];
     gameList.forEach((game) => {
       items.push({
-        name: game,
+        name: gameLabel(t, game),
         onClick: () => {
-          postMessage('RetrieveVideos', { game: game, sortBy: sortBy });
+          requestVideos({ game, sortBy });
         },
       });
     });
@@ -46,7 +47,7 @@ export const VideoSortControls: React.FC<Props> = ({
   return (
     <div className='pt-2 grid grid-flow-col gap-4'>
       <DropDownMenu
-        text={game}
+        text={gameLabel(t, game)}
         items={getGamesDDM()}
         zIndex={100}
       />
@@ -57,25 +58,25 @@ export const VideoSortControls: React.FC<Props> = ({
           {
             name: t('componentVideoSortControlsItem02'),
             onClick: () => {
-              postMessage('RetrieveVideos', { game: game, sortBy: 'Latest' });
+              requestVideos({ game, sortBy: 'Latest' });
             },
           },
           {
             name: t('componentVideoSortControlsItem03'),
             onClick: () => {
-              postMessage('RetrieveVideos', { game: game, sortBy: 'Oldest' });
+              requestVideos({ game, sortBy: 'Oldest' });
             },
           },
           {
             name: t('componentVideoSortControlsItem04'),
             onClick: () => {
-              postMessage('RetrieveVideos', { game: game, sortBy: 'Smallest' });
+              requestVideos({ game, sortBy: 'Smallest' });
             },
           },
           {
             name: t('componentVideoSortControlsItem05'),
             onClick: () => {
-              postMessage('RetrieveVideos', { game: game, sortBy: 'Largest' });
+              requestVideos({ game, sortBy: 'Largest' });
             },
           },
         ]}

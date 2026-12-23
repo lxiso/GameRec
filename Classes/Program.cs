@@ -31,6 +31,9 @@ namespace RePlays {
         [Obsolete]
         static void Main(string[] args) {
             Functions.SetProgramArgs(args);
+#if !WINDOWS
+            LinuxLibraries.Register();
+#endif
             // redirect console output to parent process;
             // must be before any calls to Console.WriteLine()
             if (args.Any("--debug".Contains)) {
@@ -46,6 +49,13 @@ namespace RePlays {
             // log current culture and set culture to en-US
             Logger.WriteLine($"System Culture: {CultureInfo.CurrentCulture.Name}");
             CultureInfo.DefaultThreadCurrentCulture = new("en-US");
+
+            // the measurement harness: a process of its own, with no window, tray or single instance
+            // check, that writes its report and leaves
+            if (args.Contains("--bench-replay")) {
+                Environment.ExitCode = BenchCli.Run(args);
+                return;
+            }
 
             // log all exceptions
             AppDomain.CurrentDomain.UnhandledException += (sender, eventArgs) => {
@@ -119,8 +129,11 @@ namespace RePlays {
             SettingsService.UpdateGpuManufacturer();
             SettingsService.SaveSettings();
             StorageService.ManageStorage();
+            // the folders outside the library: scanned in the background, one thing at a time, and not while recording
+            StartLibraryWatch();
             KeybindService.Start();
             PurgeTempVideos();
+            PurgeStaging();
             Updater.RemoveSquirrelLeftovers();
             Updater.CheckForUpdates();
 
@@ -153,6 +166,9 @@ namespace RePlays {
             Directory.SetCurrentDirectory(AppContext.BaseDirectory); //Necessary for libobs in debug(?)
             SettingsService.LoadSettings();
             SettingsService.SaveSettings();
+            // on Windows the page shown while the interface loads asks for this. Without it no device is chosen and the recordings
+            // have no sound
+            GetAudioDevices();
             // Serve video files/thumbnails to allow the frontend to use them
             WebServer.Start();
             Thread uiThread = new(LinuxInterface.Create);

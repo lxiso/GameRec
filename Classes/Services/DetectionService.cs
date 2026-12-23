@@ -1,4 +1,5 @@
-﻿using RePlays.Utils;
+using RePlays.Capture;
+using RePlays.Utils;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -45,7 +46,11 @@ namespace RePlays.Services {
         }
 
         public static void WindowCreation(IntPtr hwnd, int processId = 0, [CallerMemberName] string memberName = "") {
-            if (RecordingService.IsRecording)
+            // a window that opens while a recording runs is not started on, but a game among them is
+            // remembered for the shortcut that switches the capture to it (and, while only the desktop is
+            // being captured, it takes the recording over)
+            bool candidateOnly = RecordingService.IsRecording;
+            if (candidateOnly && !SourceSwitchService.WantsCandidates)
                 return;
 
             if (processId == 0 && hwnd != 0)
@@ -60,7 +65,7 @@ namespace RePlays.Services {
                     return;                                                             // we can assume it is not a game
                 }
             }
-            if (processId != 0 && AutoDetectGame(processId, executablePath, hwnd)) {
+            if (processId != 0 && AutoDetectGame(processId, executablePath, hwnd, candidateOnly: candidateOnly)) {
                 Logger.WriteLine($"WindowCreation: [{processId}][{hwnd}][{executablePath}]", memberName: memberName);
             }
         }
@@ -150,7 +155,7 @@ namespace RePlays.Services {
         /// <para>3. contains any graphics dll modules (directx, opengl)</para>
         /// <para>If 2 and 3 are true, we will also assume it is a "game"</para>
         /// </summary>
-        public static bool AutoDetectGame(int processId, string executablePath, nint windowHandle = 0, bool autoRecord = true) {
+        public static bool AutoDetectGame(int processId, string executablePath, nint windowHandle = 0, bool autoRecord = true, bool candidateOnly = false) {
 #if !WINDOWS
             // If process is launching as a wine executable
             if (processId != 0 && Regex.IsMatch(executablePath, @".*(?:/wine64-preloader|/wine-preloader)$")) {
@@ -172,9 +177,13 @@ namespace RePlays.Services {
 #endif
                 return false;
             }
-            var gameDetection = IsMatchedGame(executablePath);
+            // the game is known before the mode is: the detections are searched whatever the global mode says,
+            // because the profile of the game that is found may have a mode of its own
+            var gameDetection = MatchGame(executablePath, out bool userListed, honorGlobalWhitelist: false);
+            string fileName = Path.GetFileNameWithoutExtension(executablePath);
+            string recordingMode = ModeFor(gameDetection.gameTitle, fileName);
 
-            if (!gameDetection.isGame && SettingsService.Settings.captureSettings.recordingMode == "whitelist") { return false; }
+            if (!RecordingModePolicy.Admits(recordingMode, userListed)) { return false; }
 
             // If the windowHandle we captured is problematic, just return nothing
             // Problematic handles are created if the application for example,
@@ -184,7 +193,6 @@ namespace RePlays.Services {
             if (windowHandle <= 0) windowHandle = WindowService.GetWindowHandleByProcessId(processId, true);
             var className = WindowService.GetClassName(windowHandle);
             string gameTitle = gameDetection.gameTitle;
-            string fileName = Path.GetFileNameWithoutExtension(executablePath);
             var detailedWindowStr = $"[{processId}][{windowHandle}][{className}][{executablePath}]";
             try {
                 if (Path.Exists(executablePath)) {
@@ -240,7 +248,7 @@ namespace RePlays.Services {
                 if (!isValidAspectRatio) {
                     // ignore bad window size if game is user whitelisted
                     bool isUserWhitelisted = SettingsService.Settings.detectionSettings.whitelist.Any(
-                        game => string.Equals(game.gameExe.ToLower(), executablePath.ToLower())
+                        game => ExecutableMatcher.Matches(game.gameExe, executablePath)
                     );
                     UserWhitelisted = isUserWhitelisted;
 #if !WINDOWS
@@ -258,7 +266,6 @@ namespace RePlays.Services {
                     );
                     if (!isWhitelistedClass && !isUserWhitelisted) return false;
                 }
-                bool allowed = SettingsService.Settings.captureSettings.recordingMode is "automatic" or "whitelist";
                 // Set game title to executable. Better than Game Unknown
                 if (gameDetection.gameTitle == "Game Unknown" && !string.IsNullOrWhiteSpace(fileName)) {
                     gameTitle = fileName;
@@ -279,6 +286,13 @@ namespace RePlays.Services {
                         Logger.WriteLine($"Game title set to window title: {gameTitle}");
                     }
                 }
+                if (candidateOnly) {
+                    SourceSwitchService.AddCandidate(new CaptureTarget(CaptureSourceKind.Game, processId, executablePath, WindowService.GetWindowTitle(windowHandle), className, GameName: gameTitle), windowHandle);
+                    return true;
+                }
+                // the title is final now: the profile the session will start with decides if it starts by itself
+                recordingMode = ModeFor(gameTitle, gameDetection.gameTitle, fileName);
+                bool allowed = RecordingModePolicy.StartsByItself(recordingMode) && RecordingModePolicy.Admits(recordingMode, userListed);
                 Logger.WriteLine($"{(allowed ? "Starting capture for" : "Ready to capture")} application: {detailedWindowStr}");
                 RecordingService.SetCurrentSession(processId, windowHandle, gameTitle, executablePath, gameDetection.forceDisplayCapture);
                 if (allowed) RecordingService.StartRecording(false);
@@ -293,11 +307,24 @@ namespace RePlays.Services {
             return windowHandle == IntPtr.Zero;
         }
 
-        public static (bool isGame, bool forceDisplayCapture, string gameTitle) IsMatchedGame(string exeFile) {
+        // the recording mode of the game: its profile's override when it has one, the global mode otherwise
+        private static string ModeFor(params string[] names) =>
+            RecordingModePolicy.Effective(SettingsService.Settings.captureSettings.recordingMode, ProfileService.OverridesFor, names);
+
+        public static (bool isGame, bool forceDisplayCapture, string gameTitle) IsMatchedGame(string exeFile) =>
+            MatchGame(exeFile, out _, honorGlobalWhitelist: true);
+
+        // honorGlobalWhitelist: in the global whitelist mode only the games the user listed match (what the
+        // other recorder asks); the auto start asks for every match and decides by the mode of the game
+        private static (bool isGame, bool forceDisplayCapture, string gameTitle) MatchGame(string exeFile, out bool userWhitelisted, bool honorGlobalWhitelist) {
+            userWhitelisted = false;
             foreach (var game in SettingsService.Settings.detectionSettings.whitelist) {
-                if (string.Equals(game.gameExe.ToLower(), exeFile.ToLower())) return (true, false, game.gameName);
+                if (ExecutableMatcher.Matches(game.gameExe, exeFile)) {
+                    userWhitelisted = true;
+                    return (true, false, game.gameName);
+                }
             }
-            if (SettingsService.Settings.captureSettings.recordingMode == "whitelist") return (false, false, "Whitelist Mode");
+            if (honorGlobalWhitelist && SettingsService.Settings.captureSettings.recordingMode == "whitelist") return (false, false, "Whitelist Mode");
 
             try {
                 for (int x = 0; x < gameDetectionsJson.Length; x++) {
@@ -365,15 +392,17 @@ namespace RePlays.Services {
 
             // if this exe is in the user whitelist, then it should not be a non-game
             foreach (var game in SettingsService.Settings.detectionSettings.whitelist) {
-                // we are only checking for fileName here, which is a bad idea
-                // TODO: do proper full path check (also fix IsMatchedGame() to do the same)
-                if (game.gameExe.ToLower() == Path.GetFileName(executablePath)) return false;
+                // the same comparison as IsMatchedGame: the full path of an entry that has one, the
+                // file name of one that is only a name
+                if (ExecutableMatcher.Matches(game.gameExe, executablePath)) return false;
             }
 
             foreach (var path in SettingsService.Settings.detectionSettings.blacklist) {
                 float result = CalculateStringSimilarity(path.ToLower(), executablePath);
                 if (result > 0.75) return true;
             }
+
+            if (KnownNonGames.Contains(executablePath)) return true;
 
             if (nonGameDetectionsCache.Contains(Path.GetFileName(executablePath))) {
                 return true;

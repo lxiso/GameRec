@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tests for the rules of the auto highlights and of the capture stage. The sources under
+       Classes/Highlights and Classes/Capture have no dependency on the rest of the app (no libobs, no
+       WebView, no Velopack), so they are compiled into the test assembly directly instead of referencing
+       the self-contained WinExe project -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>disable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\Classes\Highlights\*.cs" LinkBase="Highlights" />
+    <Compile Include="..\..\Classes\Capture\*.cs" LinkBase="Capture" />
+    <!-- stage 5: the rules of the game integrations (no network, no disk, no clock) -->
+    <Compile Include="..\..\Classes\Integrations\Core\*.cs" LinkBase="Integrations" />
+    <Compile Include="..\..\Classes\Integrations\Integration.cs" LinkBase="Integrations" />
+    <!-- stage 4: the editing plan, the export arguments, progress and verification (pure, no process) -->
+    <Compile Include="..\..\Classes\Editing\*.cs" LinkBase="Editing" />
+    <!-- stage 3: the guard of the paths that come from the interface, the sidecar and ffmpeg argument rules, and the
+         gate of the local web server (the latter is the only one that needs ASP.NET, hence the framework reference) -->
+    <Compile Include="..\..\Classes\Library\*.cs" LinkBase="Library" />
+    <Compile Include="..\..\Classes\Web\*.cs" LinkBase="Web" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <!-- settings files as older versions wrote them, for the migration tests -->
+  <ItemGroup>
+    <None Include="Fixtures\*.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+</Project>

@@ -1,3 +1,6 @@
+using RePlays.Capture;
+using RePlays.Editing;
+using RePlays.Library;
 using RePlays.Recorders;
 using RePlays.Services;
 using System;
@@ -67,12 +70,26 @@ namespace RePlays.Utils {
         public static string GetRePlaysURI() {
 #if DEBUG 
             if (GetProgramArgs().Any("--use-build-ui".Contains)) {
-                return "file://" + GetSolutionPath() + "/ClientApp/build/index.html";
+                return "file://" + GetSolutionPath() + "/ClientApp/build/index.html" + WebSocketTokenQuery();
             }
-            return "http://localhost:3000/#/";
+            return "http://localhost:3000/" + WebSocketTokenQuery() + "#/";
 #else
-            return "file://" + GetStartupPath() + "/ClientApp/build/index.html";
+            return "file://" + GetStartupPath() + "/ClientApp/build/index.html" + WebSocketTokenQuery();
 #endif
+        }
+
+        // the interface that talks through the local web socket gets the token of the run in the address it is loaded
+        // from, and keeps it in memory. The Windows release talks through the native messages and has no use for it
+        static string WebSocketTokenQuery() {
+#if WINDOWS && !DEBUG
+            return "";
+#else
+            return "?t=" + RePlays.Classes.Utils.WebServer.Token;
+#endif
+        }
+
+        static void AddArguments(ProcessStartInfo startInfo, IEnumerable<string> arguments) {
+            foreach (string argument in arguments) startInfo.ArgumentList.Add(argument);
         }
 
         public static string GetPlaysLtcFolder() {
@@ -81,10 +98,18 @@ namespace RePlays.Utils {
             return path;
         }
 
+        // a Linux account without a videos folder gives no answer for it, and "Plays" alone would be inside the folder the app
+        // was started from
+        public static string DefaultPlaysFolder() {
+            string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+            if (string.IsNullOrEmpty(videos)) videos = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
+            return Path.Join(videos, "Plays");
+        }
+
         public static string GetPlaysFolder() {
             var videoSaveDir = SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
             if (!DriveInfo.GetDrives().Where(drive => drive.Name.StartsWith(videoSaveDir[..1])).Any()) {
-                SettingsService.Settings.storageSettings.videoSaveDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Plays");
+                SettingsService.Settings.storageSettings.videoSaveDir = DefaultPlaysFolder();
                 SettingsService.SaveSettings();
 #if WINDOWS
                 if (WindowsInterface.webView2 == null) {
@@ -173,7 +198,11 @@ namespace RePlays.Utils {
 
         public static string GetFFmpegFolder() {
 #if !WINDOWS
+#if DEBUG
             string ffmpegFolder = Path.Join(GetSolutionPath(), @"ClientApp/node_modules/ffmpeg-ffprobe-static/");
+#else
+            string ffmpegFolder = GetStartupPath();
+#endif
             if (File.Exists(Path.Join(ffmpegFolder, "ffmpeg")) && File.Exists(Path.Join(ffmpegFolder, "ffprobe"))) {
 #else
             string ffmpegFolder = GetStartupPath();
@@ -264,111 +293,271 @@ namespace RePlays.Utils {
             return JsonSerializer.Serialize(webMessage);
         }
 
-        public static string GetAllVideos(string game, string sortBy, bool isRePlaysWebView = false) {
+        public static string GetAllVideos(string game, string sortBy, bool isRePlaysWebView = false) => GetAllVideos(game, sortBy, isRePlaysWebView, null);
+
+        // The answer to a RetrieveVideos of the interface carries the id of the request, so that an old answer that arrives after a
+        // newer one can be told apart; the lists the host pushes by itself carry none and are always taken
+        public static string GetAllVideos(string game, string sortBy, bool isRePlaysWebView, string requestId) {
             VideoList videoList = GetAllVideos(game, sortBy, true, isRePlaysWebView);
             if (videoList == null) return "{}";
             WebMessage webMessage = new() {
                 message = "RetrieveVideos",
-                data = JsonSerializer.Serialize(videoList)
+                data = videoList.ToJson(requestId)
             };
             return JsonSerializer.Serialize(webMessage);
         }
 
+        // the lists of the interface, read from the library index. When the index cannot be used the listing is made
+        // as it always was (GetAllVideosLegacy), so that a problem in the index shows up in the log and not as an empty library
         public static VideoList GetAllVideos(string game, string sortBy, bool isVideoList, bool isRePlaysWebView = false) {
-            var videoExtensions = new[] { ".mp4", ".mkv", ".mov", ".flv" };
-            List<FileInfo> allfiles = [];
-            switch (sortBy) {
-                case "Latest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderByDescending(file => file.CreationTime)
-                        .ToList();
-                    break;
-                case "Oldest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderBy(file => file.CreationTime)
-                        .ToList();
-                    break;
-                case "Smallest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderBy(file => file.Length)
-                        .ToList();
-                    break;
-                case "Largest":
-                    allfiles = new DirectoryInfo(GetPlaysFolder())
-                        .EnumerateFiles("*.*", SearchOption.AllDirectories)
-                        .Where(file => videoExtensions.Any(file.Extension.Equals))
-                        .OrderByDescending(file => file.Length)
-                        .ToList();
-                    break;
-                default:
-                    return null;
+            if (UseLibraryIndex) {
+                try {
+                    return GetLibraryFacade().Build(game, sortBy, isRePlaysWebView);
+                }
+                catch (Exception e) {
+                    Logger.WriteLine($"The library index could not be used, listing from the disk: {e}");
+                }
             }
+            return GetAllVideosLegacy(game, sortBy, isVideoList, isRePlaysWebView);
+        }
 
-            VideoList videoList = new() {
-                game = game,
-                games = [],
-                sortBy = sortBy,
-                sessions = [],
-                clips = [],
-                corrupted = []
-            };
+        // the way back: the listing made by walking the disk on every call
+        public static bool UseLibraryIndex = true;
 
-            Logger.WriteLine($"Found '{allfiles.Count}' video files in {GetPlaysFolder()}");
+        public static VideoList GetAllVideosLegacy(string game, string sortBy, bool isVideoList, bool isRePlaysWebView = false) {
+            // numbered before the disk is read (this way has no lock): the number never says "later" of a list read earlier
+            long revision = VideoList.NextRevision();
+            var list = LegacyListing.Build(GetListingServices(), game, sortBy, isRePlaysWebView);
+            if (list != null) list.revision = revision;
+            return list;
+        }
 
-            foreach (FileInfo file in allfiles) {
-                var fileWithoutExt = Path.GetFileNameWithoutExtension(file.FullName);
-                if (!(fileWithoutExt.EndsWith("-ses") || fileWithoutExt.EndsWith("-man") || fileWithoutExt.EndsWith("-clp")) || !file.Exists) continue;
-                if (RecordingService.IsRecording && RecordingService.GetCurrentSession().VideoSavePath.Equals(file.FullName)) continue;
+        sealed class RealProbe : IMediaProbe {
+            public double Duration(string videoPath) => GetVideoDuration(videoPath);
+            public double Fps(string videoPath) => GetVideoFps(videoPath);
+        }
 
-                Video video = new() {
-                    size = file.Length,
-                    metadata = GetOrCreateMetadata(file.FullName),
-                    date = file.CreationTime,
-                    fileName = Path.GetFileName(file.FullName),
-                    game = Path.GetFileName(Path.GetDirectoryName(file.FullName)),
+        sealed class RealThumbnails : IThumbnailMaker {
+            public string VideoThumbnail(string videoPath, double duration) => GetOrCreateThumbnail(videoPath, duration);
+            public string ScreenshotThumbnail(string imagePath) => GetOrCreateScreenshotThumbnail(imagePath);
+        }
+
+        static readonly object listingLock = new();
+        static ListingServices listingServices;
+        static LibraryFacade libraryFacade;
+
+        static MediaMetadataService Metadata {
+            get {
+                GetListingServices();
+                return listingServices.Metadata;
+            }
+        }
+
+        static ListingServices GetListingServices() {
+            lock (listingLock) {
+                return listingServices ??= new ListingServices {
+                    PlaysFolder = GetPlaysFolder,
+                    IsBeingRecorded = IsBeingRecorded,
+                    IsRecording = () => RecordingService.IsRecording,
+                    Metadata = new MediaMetadataService(GetPlaysFolder, new RealProbe(), IsBeingRecorded, DiskFileOps.Instance, line => Logger.WriteLine(line)),
+                    Thumbnails = new RealThumbnails(),
+                    FolderUrl = FolderUrlOf,
+                    Log = line => Logger.WriteLine(line),
+                    // the files the library keeps outside the recordings folder: fetched by id from the local server (or, when the
+                    // user chose it and the host allows it, by file://), with the pictures made in the cfg folder
+                    ExternalLinks = new ExternalMediaLinks(() => RePlays.Classes.Utils.WebServer.MediaBaseUrl, () => ExternalMediaPolicy.FileUriAllowed(OperatingSystem.IsWindows(), IsReleaseBuild, SettingsService.Settings?.storageSettings?.library?.import?.externalMediaUri)),
+                    ExternalThumbnails = new ExternalThumbnails(ExternalThumbnailFolder, new ProcessToolRunner(), () => Path.Join(GetFFmpegFolder(), "ffmpeg"), line => Logger.WriteLine(line)),
                 };
+            }
+        }
 
-#if DEBUG && WINDOWS
-                video.folder = "http://localhost:3001/"; // if not using web server: https://videos.replays.app/
+        static LibraryService libraryService;
+
+#if RELEASE
+        const bool IsReleaseBuild = true;
 #else
-                if (isRePlaysWebView)
-                    video.folder = "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(file.FullName), "..")).Replace("\\", "/");
-                else
-                    video.folder = "http://localhost:3001/";
+        const bool IsReleaseBuild = false;
 #endif
 
-                if (!videoList.games.Contains(video.game)) videoList.games.Add(video.game);
+        // where the pictures of the references are kept: never next to the file they are of
+        static string ExternalThumbnailFolder() => Path.Combine(GetCfgFolder(), "library", "thumbs");
 
-                if (!game.Equals(Path.GetFileName(Path.GetDirectoryName(file.FullName))) && !game.Equals("All Games")) continue;
+        // what the local web server asks to find a reference by its id
+        public static ExternalMediaResolver GetExternalMediaResolver() => new(GetLibraryFacade().Store, ExternalThumbnailFolder);
 
-                var thumb = GetOrCreateThumbnail(file.FullName, video.metadata.duration);
-                if (!File.Exists(thumb)) continue;
-                video.thumbnail = Path.GetFileName(thumb);
-
-                if (fileWithoutExt.EndsWith("-ses") || fileWithoutExt.EndsWith("-man")) {
-                    videoList.sessions.Add(video);
-                    videoList.sessionsSize += video.size;
-                }
-                else {
-                    videoList.clips.Add(video);
-                    videoList.clipsSize += video.size;
-                }
-
-                if (video.metadata.duration == 0) {
-                    videoList.corrupted.Add(video);
-                }
+        // what the interface asks of the library (queries, and the operations of the next steps)
+        public static LibraryService GetLibraryService() {
+            lock (listingLock) {
+                return libraryService ??= new LibraryService(GetLibraryFacade(), GetListingServices()) {
+                    // read when the cleanup runs: the user changes these while the application is open
+                    PolicyProvider = () => RetentionPolicyFactory.From(SettingsService.Settings.storageSettings.autoManageSpace, SettingsService.Settings.storageSettings.manageSpaceLimit, SettingsService.Settings.storageSettings.manageTimeLimit, SettingsService.Settings.storageSettings.library),
+                    // the videos a project of the editor uses are left out of the cleanup
+                    References = GetProjectStore(),
+                    Import = new ImportService(GetLibraryFacade().Store, new ImportServices {
+                        Probe = new FfprobeImportProbe(new ProcessToolRunner(), () => Path.Join(GetFFmpegFolder(), "ffprobe")),
+                        LibraryFolder = GetPlaysFolder,
+                        Settings = () => SettingsService.Settings.storageSettings.library?.import ?? new ImportSettings(),
+                        IsRecording = () => RecordingService.IsRecording,
+                        IsBeingRecorded = IsBeingRecorded,
+                        Log = line => Logger.WriteLine(line),
+                    }),
+                };
             }
-            Logger.WriteLine($"Parsed '{videoList.sessions.Count + videoList.clips.Count}' video files. Sessions: {videoList.sessions.Count}, Clips: {videoList.clips.Count}, Corrupted: {videoList.corrupted.Count}.");
+        }
 
-            videoList.games.Sort();
+        static ImportCoordinator importCoordinator;
 
-            return videoList;
+        // the import the interface drives: one job at a time, the plan of the last preview. The dialog exists on Windows
+        // only; elsewhere the interface offers the typed path (the picker for Linux waits for spike S5)
+        public static ImportCoordinator GetImportCoordinator() {
+            lock (listingLock) {
+                return importCoordinator ??= new ImportCoordinator(
+                    GetLibraryService().Import,
+                    (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
+                    NativeImportPicker.Available ? NativeImportPicker.Pick : null,
+                    () => SettingsService.Settings.storageSettings.library?.import?.defaultMode,
+                    log: line => Logger.WriteLine(line));
+            }
+        }
+
+        static RelinkCoordinator relinkCoordinator;
+
+        // "Locate..." for a video that is missing. The dialog exists on Windows only; elsewhere the interface sends a typed path.
+        // When it works, the list and the interface are told that the library changed
+        public static RelinkCoordinator GetRelinkCoordinator() {
+            lock (listingLock) {
+                return relinkCoordinator ??= new RelinkCoordinator(
+                    (mediaId, path) => GetLibraryService().Import.Relink(mediaId, path),
+                    (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
+                    NativeImportPicker.Available ? NativeImportPicker.PickOne : null,
+                    mediaId => GetLibraryService().Import.FolderOf(mediaId),
+                    () => {
+                        GetLibraryService().Changed();
+                        WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = "LibraryChanged", data = LibraryService.Serialize(new { revision = GetLibraryFacade().Store.Revision }) }));
+                    },
+                    line => Logger.WriteLine(line),
+                    suggestRemux: mediaId => GetLibraryService().Import.SuggestRemux(mediaId),
+                    acceptRemux: (mediaId, path, stamp) => GetLibraryService().Import.AcceptRemux(mediaId, path, stamp),
+                    itemRemoved: id => GetListingServices().ExternalThumbnails?.Delete(id));
+            }
+        }
+
+        static WatchService watchService;
+        static readonly object settingsWriteLock = new();
+
+        // the folders outside the library that are watched for new videos: the periodic scan, the watchers that make it come
+        // sooner, the import of what is new. Built on first use; the host starts it (StartLibraryWatch). It reads the folders and
+        // the interval from storageSettings.library, stops while a recording goes on, and writes only the settings and the index
+        public static WatchService GetWatchService() {
+            lock (listingLock) {
+                return watchService ??= new WatchService(new WatchServiceOptions {
+                    Store = GetLibraryFacade().Store,
+                    Import = GetLibraryService().Import,
+                    // what a listing does first: the store is loaded and the recordings folder is brought in line with the disk
+                    Prepare = () => GetLibraryFacade().Refresh(),
+                    ReadSettings = () => SettingsService.Settings.storageSettings.library ??= new LibrarySettings(),
+                    UpdateSettings = change => {
+                        lock (settingsWriteLock) {
+                            var library = SettingsService.Settings.storageSettings.library ??= new LibrarySettings();
+                            string before = JsonSerializer.Serialize(library);
+                            change(library);
+                            if (SettingsService.SaveSettings()) return true;
+                            // not in the file: the folders go back to what they were, so that what the interface is told ("not saved")
+                            // is what stays, and the watching is set again from them
+                            SettingsService.Settings.storageSettings.library = JsonSerializer.Deserialize<LibrarySettings>(before);
+                            try {
+                                ReloadLibraryWatch();
+                            }
+                            catch (Exception e) {
+                                Logger.WriteLine("Could not reload the watched folders after a settings write that failed: " + e.Message);
+                            }
+                            return false;
+                        }
+                    },
+                    LibraryFolder = GetPlaysFolder,
+                    // the folder of the settings and of the library's own files is not one to be watched
+                    ReservedFolders = () => [GetCfgFolder()],
+                    IsRecording = () => RecordingService.IsRecording,
+                    IsBeingRecorded = IsBeingRecorded,
+                    LibraryChanged = () => GetLibraryService().Changed(),
+                    Send = (message, data) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = message, data = data })),
+                    Log = line => Logger.WriteLine(line),
+                    PickFolder = NativeImportPicker.FolderAvailable ? NativeImportPicker.PickFolder : null,
+                    // a reference taken out of the library leaves no picture of ours behind (the file itself is never touched)
+                    ItemsForgotten = ids => {
+                        var thumbnails = GetListingServices().ExternalThumbnails;
+                        foreach (string id in ids) thumbnails?.Delete(id);
+                    },
+                });
+            }
+        }
+
+        // starts the watching of the folders (once, and only if the library works): it does not hold the caller
+        public static void StartLibraryWatch() {
+            try {
+                GetWatchService().Start();
+            }
+            catch (Exception e) {
+                Logger.WriteLine($"The watching of folders could not start: {e}");
+            }
+        }
+
+        // what the interface is told about the monitoring of folders: true only while it runs. Does not start anything
+        public static bool LibraryWatchFunctional {
+            get {
+                WatchService service;
+                lock (listingLock) service = watchService;
+                return service != null && service.IsFunctional;
+            }
+        }
+
+        // the settings were saved: the folders and the interval are read again at the next turn (and only if it was ever started)
+        public static void ReloadLibraryWatch() {
+            WatchService service;
+            lock (listingLock) service = watchService;
+            service?.Reconfigure();
+        }
+
+        public static LibraryPage QueryLibrary(LibraryQuery query, bool isRePlaysWebView) => GetLibraryService().Query(query, isRePlaysWebView);
+
+        internal static LibraryFacade GetLibraryFacade() {
+            lock (listingLock) {
+                if (libraryFacade != null) return libraryFacade;
+                libraryFacade = new LibraryFacade(new JsonJournalStore(Path.Combine(GetCfgFolder(), "library"), DiskFileOps.Instance, null, line => Logger.WriteLine(line)), GetListingServices());
+                // the interface is told when the background work has made something it can show (and when it waits for a
+                // recording to end); a process that ends takes the queue down with it, after the job in hand
+                libraryFacade.Probes.Progress = progress => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage {
+                    message = "LibraryProbeProgress",
+                    data = LibraryService.Serialize(new { pending = progress.Pending, paused = progress.Paused, updated = progress.Updated }),
+                }));
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => ShutdownLibrary();
+                return libraryFacade;
+            }
+        }
+
+        // stops the background work of the library: what is waiting is dropped, the job in hand is told to stop. Safe to call
+        // more than once, and when the library was never used
+        public static void ShutdownLibrary() {
+            LibraryFacade facade;
+            WatchService watch;
+            lock (listingLock) {
+                facade = libraryFacade;
+                watch = watchService;
+            }
+            watch?.Stop(TimeSpan.FromSeconds(3));
+            facade?.Probes.Dispose(TimeSpan.FromSeconds(3));
+        }
+
+        // where the interface fetches the files of a video from: the web server, or the files themselves when the
+        // interface is the webview of the application
+        static string FolderUrlOf(string fileFullName, bool isRePlaysWebView) {
+#if DEBUG && WINDOWS
+            return RePlays.Classes.Utils.WebServer.MediaBaseUrl;
+#else
+            return isRePlaysWebView
+                ? "file://" + Path.GetFullPath(Path.Combine(Path.GetDirectoryName(fileFullName), "..")).Replace("\\", "/")
+                : RePlays.Classes.Utils.WebServer.MediaBaseUrl;
+#endif
         }
 
         public static double GetVideoDuration(string videoPath) {
@@ -378,8 +567,8 @@ namespace RePlays.Utils {
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-                Arguments = string.Format("-i \"{0}\" -show_entries format=duration -v quiet -of csv=\"p = 0\"", videoPath),
             };
+            AddArguments(startInfo, FfmpegArgs.Duration(videoPath));
 
             var process = new Process {
                 StartInfo = startInfo
@@ -395,7 +584,7 @@ namespace RePlays.Utils {
             catch (Exception e) {
                 // if exception happens, usually means video is not valid?
                 Logger.WriteLine($"Issue retrieving duration of video? exception: '{e.Message}'");
-                Logger.WriteLine($"arguments: {startInfo.Arguments}");
+                Logger.WriteLine($"arguments: {string.Join(' ', startInfo.ArgumentList)}");
                 Logger.WriteLine($"reason: {stdout + stderr}");
                 duration = 0;
             }
@@ -412,8 +601,8 @@ namespace RePlays.Utils {
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-                Arguments = string.Format("-i \"{0}\" -select_streams v:0 -show_entries stream=avg_frame_rate -v quiet -of csv=\"p = 0\"", videoPath),
             };
+            AddArguments(startInfo, FfmpegArgs.Fps(videoPath));
 
             var process = new Process {
                 StartInfo = startInfo
@@ -432,7 +621,7 @@ namespace RePlays.Utils {
             }
             catch (Exception e) {
                 Logger.WriteLine($"Issue retrieving fps of video? exception: '{e.Message}'");
-                Logger.WriteLine($"arguments: {startInfo.Arguments}");
+                Logger.WriteLine($"arguments: {string.Join(' ', startInfo.ArgumentList)}");
                 Logger.WriteLine($"reason: {stdout + stderr}");
                 fps = 0;
             }
@@ -451,7 +640,8 @@ namespace RePlays.Utils {
 
             if (thumbnailPath != null) return thumbnailPath;
             else thumbnailPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(videoPath) + ".jpg");
-            if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
+            // .thumbs may be a link to a folder outside the recordings: nothing is created or written through it
+            if (!GuardedSidecar.EnsureDirectory(GetPlaysFolder(), thumbsDir, line => Logger.WriteLine(line))) return thumbnailPath;
 
             if (duration == 0) {
                 if (!File.Exists(metadataPath)) {
@@ -469,9 +659,9 @@ namespace RePlays.Utils {
                 RedirectStandardError = true,
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffmpeg"),
-                Arguments = string.Format("-ss {0} -y -i \"{1}\" -vframes 1 -s 1024x576 \"{2}\"",
-                    (duration / 2).ToString(CultureInfo.InvariantCulture), videoPath, thumbnailPath),
             };
+            AddArguments(startInfo, FfmpegArgs.Thumbnail(videoPath, duration / 2, thumbnailPath));
+            if (!GuardedSidecar.TryResolve(GetPlaysFolder(), thumbnailPath, out _, line => Logger.WriteLine(line))) return thumbnailPath;
 
             var process = new Process {
                 StartInfo = startInfo
@@ -480,7 +670,7 @@ namespace RePlays.Utils {
             var details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
 
             if (!File.Exists(thumbnailPath)) {
-                Logger.WriteLine(startInfo.Arguments);
+                Logger.WriteLine(string.Join(' ', startInfo.ArgumentList));
                 Logger.WriteLine($"Failed to create thumbnail {thumbnailPath}, details: {details}");
             }
             else Logger.WriteLine($"Created new thumbnail: {thumbnailPath}");
@@ -491,28 +681,8 @@ namespace RePlays.Utils {
             return thumbnailPath;
         }
 
-        private static readonly object _metafileLock = new();
-
-        public static VideoMetadata GetMetadata(string videoPath) {
-            lock (_metafileLock) {
-                string thumbsDir = Path.Combine(Path.GetDirectoryName(videoPath), ".thumbs/");
-                string metadataPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(videoPath) + ".metadata");
-
-                if (File.Exists(metadataPath)) {
-                    try {
-                        var metadata = JsonSerializer.Deserialize<VideoMetadata>(File.ReadAllText(metadataPath));
-                        metadata.filePath = metadataPath;
-                        return metadata;
-                    }
-                    catch (Exception ex) {
-                        Logger.WriteLine($"Error deserializing video metadata for '{Path.GetFileName(videoPath)}': {ex.Message}");
-                        File.Delete(metadataPath);
-                        return null;
-                    }
-                }
-                return null;
-            }
-        }
+        // the .metadata of a video: see MediaMetadataService, which holds the rules (and is tested on its own)
+        public static VideoMetadata GetMetadata(string videoPath) => Metadata.Get(videoPath);
 
         // Probing the file the recorder is still writing yields no duration (mp4 has
         // no moov atom yet) or a partial one, so it must wait until the recording stops.
@@ -521,67 +691,21 @@ namespace RePlays.Utils {
                 string.Equals(RecordingService.GetCurrentSession()?.VideoSavePath, videoPath, StringComparison.OrdinalIgnoreCase);
         }
 
-        public static VideoMetadata GetOrCreateMetadata(string videoPath) {
-            lock (_metafileLock) {
-                string thumbsDir = Path.Combine(Path.GetDirectoryName(videoPath), ".thumbs/");
-                string metadataPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(videoPath) + ".metadata");
-                var metadata = GetMetadata(videoPath);
+        public static VideoMetadata GetOrCreateMetadata(string videoPath) => Metadata.GetOrCreate(videoPath);
 
-                if (metadata != null) {
-                    // a metadata created while its video was still recording has no
-                    // duration yet, and one created before fps was tracked has no fps -
-                    // fill them in once the file is finished
-                    if ((metadata.duration == 0 || metadata.fps == 0) && !IsBeingRecorded(videoPath)) {
-                        var probedDuration = metadata.duration > 0 ? metadata.duration : GetVideoDuration(videoPath);
-                        var probedFps = probedDuration > 0 ? GetVideoFps(videoPath) : 0;
-                        if (probedDuration != metadata.duration || probedFps != metadata.fps) {
-                            metadata.duration = probedDuration;
-                            metadata.fps = probedFps;
-                            File.WriteAllText(metadataPath, JsonSerializer.Serialize(metadata));
-                        }
-                    }
-                    return metadata;
-                }
+        // screenshots keep their metadata like the videos do (.thumbs/<name>.metadata) but are never probed:
+        // an image has no duration or frame rate to read
+        public static VideoMetadata GetOrCreateScreenshotMetadata(string imagePath) => Metadata.GetOrCreateScreenshot(imagePath);
 
-                metadata = new VideoMetadata();
+        public static void UpdateScreenshotMetadata(string imagePath, ScreenshotInfo info) => Metadata.UpdateScreenshot(imagePath, info);
 
-                if (!Directory.Exists(thumbsDir)) Directory.CreateDirectory(thumbsDir);
-
-                metadata.duration = IsBeingRecorded(videoPath) ? 0 : GetVideoDuration(videoPath);
-                metadata.fps = metadata.duration > 0 ? GetVideoFps(videoPath) : 0;
-                metadata.filePath = metadataPath;
-
-                Logger.WriteLine($"Created video metadata for '{Path.GetFileName(videoPath)}'");
-                File.WriteAllText(metadataPath, JsonSerializer.Serialize(metadata));
-                return metadata;
-            }
-        }
-
-        public static VideoMetadata UpdateMetadata(string videoPath, Action<VideoMetadata> update) {
-            lock (_metafileLock) {
-                var metadata = GetOrCreateMetadata(videoPath);
-                update(metadata);
-                File.WriteAllText(metadata.filePath, JsonSerializer.Serialize(metadata));
-                return metadata;
-            }
-        }
-
-        public static void DeleteVideo(string filePath) {
-            var metaPath = Path.Join(Path.GetDirectoryName(filePath), ".thumbs/");
-            string[] metaFileExtensions = new string[] { ".png", ".jpg", ".webp", ".metadata" };
-            IEnumerable<string> metaFilesToDelete = metaFileExtensions.SelectMany(ext => Directory.GetFiles(metaPath, Path.GetFileNameWithoutExtension(filePath) + ext));
-
-            Logger.WriteLine($"Deleting file: {filePath}");
-            File.Delete(filePath);
-            foreach (string metaFile in metaFilesToDelete) {
-                Logger.WriteLine($"Deleting file: {metaFile}");
-                File.Delete(metaFile);
-            }
-        }
-
-        public static string CreateClip(string game, string videoPath, ClipSegment[] clipSegments, int index = 0, int progress = 0, string uuid = null) {
-            string inputFile = Path.Join(GetPlaysFolder(), videoPath).Replace("\\", "/");
-            string outputFile = Path.Combine(Path.GetDirectoryName(inputFile), DateTime.Now.ToString("yyyy_MM_dd_HH_mm_ss") + "-clp.mp4");
+        // a small jpg next to the metadata, so the library does not decode full size pictures for its grid
+        public static string GetOrCreateScreenshotThumbnail(string imagePath) {
+            string thumbsDir = Path.Combine(Path.GetDirectoryName(imagePath), ".thumbs/");
+            string thumbnailPath = Path.Combine(thumbsDir, Path.GetFileNameWithoutExtension(imagePath) + ".jpg");
+            if (File.Exists(thumbnailPath)) return thumbnailPath;
+            if (!GuardedSidecar.EnsureDirectory(GetPlaysFolder(), thumbsDir, line => Logger.WriteLine(line))) return thumbnailPath;
+            if (!GuardedSidecar.TryResolve(GetPlaysFolder(), thumbnailPath, out _, line => Logger.WriteLine(line))) return thumbnailPath;
 
             var startInfo = new ProcessStartInfo {
                 CreateNoWindow = true,
@@ -590,114 +714,211 @@ namespace RePlays.Utils {
                 UseShellExecute = false,
                 FileName = Path.Join(GetFFmpegFolder(), "ffmpeg"),
             };
-
-            if (clipSegments.Length > 1 && index != clipSegments.Length) {
-                if (index == 0) File.Delete(Path.Join(GetTempFolder(), "list.txt"));
-                outputFile = Path.Join(GetTempFolder(), "temp" + index + ".mp4").Replace("\\", "/");
-                File.AppendAllLines(Path.Join(GetTempFolder(), "list.txt"), new[] { "file 'temp" + index + ".mp4'" });
-            }
-
-            string codecArgs = "";
-            if (SettingsService.Settings.clipSettings.reEncode) {
-                codecArgs = $"-c:v {SettingsService.Settings.clipSettings.renderCodec}";
-                if (SettingsService.Settings.clipSettings.renderHardware == "GPU") {
-                    codecArgs += $" -cq:v {SettingsService.Settings.clipSettings.renderQuality}";
-                }
-                else {
-                    codecArgs += $" -crf {SettingsService.Settings.clipSettings.renderQuality}";
-                }
-
-                if (SettingsService.Settings.clipSettings.renderCustomFps.HasValue) {
-                    codecArgs += $" -r {SettingsService.Settings.clipSettings.renderCustomFps.Value}";
-                }
-            }
-            else {
-                codecArgs = "-c:v copy -c:a copy";
-            }
-
-            if (clipSegments.Length > 1 && index == clipSegments.Length) {
-                startInfo.Arguments =
-                "-v warning -hide_banner -stats " +
-                "-f concat -safe 0 " +
-                $"-i \"{Path.Join(GetTempFolder(), "list.txt").Replace("\\", "/")}\" " +
-                $"{codecArgs} " +
-                $"\"{outputFile}\"";
-                Logger.WriteLine(startInfo.Arguments);
-            }
-            else {
-                startInfo.Arguments =
-                "-v warning -hide_banner -stats " +
-                "-ss " + clipSegments[index].start.ToString(CultureInfo.InvariantCulture) + " " +
-                "-i \"" + inputFile + "\" " +
-                "-t " + clipSegments[index].duration.ToString(CultureInfo.InvariantCulture) + " " +
-                $"{codecArgs} " +
-                "-avoid_negative_ts make_zero -fflags +genpts -y " +
-                $"\"{outputFile}\"";
-                Logger.WriteLine(startInfo.Arguments);
-            }
-
-            var process = new Process {
-                StartInfo = startInfo
-            };
-
-            uuid ??= Guid.NewGuid().ToString();
-
-            long totalRenderTime = (long)(clipSegments.Sum(segment => segment.duration) * (clipSegments.Length > 1 ? 2 : 1));
-            process.OutputDataReceived += new DataReceivedEventHandler((s, e) => {
-                Logger.WriteLine("O: " + e.Data);
-            });
-            process.ErrorDataReceived += new DataReceivedEventHandler((s, e) => {
-                if (e.Data != null && e.Data.Contains("frame=") && e.Data.Contains("speed=") && !e.Data.Contains("Lsize=")) {
-                    var match = Regex.Match(e.Data, @"time=(\d{2}:\d{2}:\d{2}(?:\.\d+)?)");
-                    if (!match.Success) {
-                        return;
-                    }
-                    string timeString = match.Groups[1].Value;
-                    if (TimeSpan.TryParse(timeString, out TimeSpan parsedTime)) {
-                        WebMessage.DisplayToast(uuid, game, "Creating clip", "none", Convert.ToInt32(parsedTime.TotalSeconds) + progress, totalRenderTime);
-                    }
-                }
-                Logger.WriteLine("E: " + e.Data);
-            });
-
-            process.Start();
-            process.BeginOutputReadLine();
-            process.BeginErrorReadLine();
+            foreach (string a in new[] { "-v", "error", "-y", "-i", imagePath, "-vf", "scale=640:-2", "-frames:v", "1", thumbnailPath }) startInfo.ArgumentList.Add(a);
+            using var process = Process.Start(startInfo);
+            string details = process.StandardOutput.ReadToEnd() + process.StandardError.ReadToEnd();
             process.WaitForExit();
-            process.Close();
+            if (!File.Exists(thumbnailPath)) Logger.WriteLine($"Failed to create the thumbnail of {imagePath}, details: {details}");
+            return thumbnailPath;
+        }
 
-            var verifyClip = new ProcessStartInfo {
-                CreateNoWindow = true,
-                RedirectStandardError = true,
-                RedirectStandardOutput = true,
-                UseShellExecute = false,
-                FileName = Path.Join(GetFFmpegFolder(), "ffprobe"),
-                Arguments = $"-v error -i \"{outputFile}\""
+        public static VideoMetadata UpdateMetadata(string videoPath, Action<VideoMetadata> update) => Metadata.Update(videoPath, update);
+
+        // a video and its thumbnail and metadata. Only what is inside the recording folder, with no link on the way
+        // to it, is deleted: anything else throws a MediaPathException and nothing is touched
+        public static void DeleteVideo(string filePath) {
+            DeleteVideo(MediaPathGuard.ResolveFull(GetPlaysFolder(), filePath));
+        }
+
+        public static void DeleteVideo(GuardedPath media) {
+            MediaDeleter.Delete(media, DiskFileOps.Instance, line => Logger.WriteLine(line));
+        }
+
+        static ClipExporter clipExporter;
+
+        // what CreateClips runs: the job of the editing code, the destination is the library's Exports folder, the encoder is
+        // the clip settings. Built once; what depends on the settings and on the library folder is asked for at every export
+        public static ClipExporter GetClipExporter() {
+            lock (listingLock) {
+                return clipExporter ??= new ClipExporter(
+                    BuildClipExportServices,
+                    () => {
+                        var clip = SettingsService.Settings.clipSettings;
+                        return new ClipEncoderPreference(clip.reEncode, clip.renderCodec, clip.renderHardware, clip.renderQuality, clip.renderCustomFps);
+                    },
+                    (finalPath, sourcePath) => {
+                        string libraryRoot = Path.GetFullPath(GetPlaysFolder()).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+                        string relative = Path.GetRelativePath(libraryRoot, sourcePath).Replace('\\', '/');
+                        string rootName = Path.GetFileName(libraryRoot);
+                        var comparison = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+                        var source = GetLibraryFacade().Store.Items.FirstOrDefault(item =>
+                            item.RootId == LibraryIndexer.MainRootId && string.Equals(item.Rel, relative, comparison));
+                        string game = source?.Game ?? MediaKinds.GameOf(relative, rootName);
+                        AnnotateEditedClip(finalPath, Path.GetFileName(sourcePath), game);
+                    },
+                    log: line => Logger.WriteLine(line));
+            }
+        }
+
+        // the sidecar of a clip made by an export: where it came from (the file name only) and the game of its source
+        static void AnnotateEditedClip(string finalPath, string parentFileName, string game, string title = null) {
+            UpdateMetadata(finalPath, metadata => {
+                metadata.title = title;
+                metadata.parentFile = parentFileName;
+                metadata.source = ClipExporter.SourceKind;
+                if (game != null) metadata.game = GameNames.Sanitize(game);
+            });
+        }
+
+        static ExportCoordinator exportCoordinator;
+        static ExportMessages exportMessages;
+
+        // what the export messages of the interface run (ExportStart, ExportCancel, MediaStreams...): the media is found by its
+        // id (the library for a recording, the external resolver for a reference), the job is the one CreateClips uses and the
+        // destination is the library's Exports folder (there is no picker of other destinations yet)
+        public static ExportMessages GetExportMessages() {
+            GetExportCoordinator();
+            return exportMessages;
+        }
+
+        static ExportCoordinator GetExportCoordinator() {
+            lock (listingLock) {
+                if (exportCoordinator != null) return exportCoordinator;
+                var facade = GetLibraryFacade();
+                // the index is read before the first message: the resolver only looks records up, and nothing else may have loaded it yet
+                facade.EnsureStoreLoaded();
+                var coordinator = new ExportCoordinator(
+                    new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
+                    BuildClipExportServices,
+                    () => {
+                        var clip = SettingsService.Settings.clipSettings;
+                        return new ClipEncoderPreference(clip.reEncode, clip.renderCodec, clip.renderHardware, clip.renderQuality, clip.renderCustomFps);
+                    },
+                    (finalPath, source) => AnnotateEditedClip(finalPath, source.FileName, source.Game, source.Title),
+                    progress => exportMessages?.SendProgress(progress),
+                    result => exportMessages?.SendResult(result),
+                    log: line => Logger.WriteLine(line),
+                    // a reference has no metadata of the application next to it
+                    trackMap: source => source.External ? null : GetMetadata(source.Path)?.trackMap);
+                exportCoordinator = coordinator;
+                exportMessages = new ExportMessages(coordinator,
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    line => Logger.WriteLine(line),
+                    () => RePlays.Classes.Utils.WebServer.MediaBaseUrl);
+                // a job in hand is told to stop when the application closes: its working folder is cleaned and nothing half made is published
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => coordinator.CancelAll();
+                return coordinator;
+            }
+        }
+
+        static AudioPreviewService audioPreviewService;
+        static AudioPreviewMessages audioPreviewMessages;
+
+        // the short audio previews of one track of a media, for the player. Made in a folder of the application (the cache of
+        // the configuration folder), apart from the library, the references and the Exports; the interface only asks by media id
+        // and track index, and the file is served under the media address of the web server, by the id of the preview
+        public static AudioPreviewService GetAudioPreviewService() {
+            lock (listingLock) {
+                if (audioPreviewService != null) return audioPreviewService;
+                var facade = GetLibraryFacade();
+                facade.EnsureStoreLoaded();
+                var tools = new FfmpegTools(Path.Join(GetFFmpegFolder(), "ffmpeg"), Path.Join(GetFFmpegFolder(), "ffprobe"));
+                var store = new AudioPreviewStore(new AudioPreviewStoreOptions {
+                    Root = Path.Combine(GetCfgFolder(), "preview-cache"),
+                    // never in (or around) the recordings folder or a folder the library only reads
+                    Forbidden = () => new[] { GetPlaysFolder() }.Concat(GetLibraryFacade().Store.Roots.Select(root => root.Path)).Where(path => !string.IsNullOrWhiteSpace(path)).ToList(),
+                });
+                var service = new AudioPreviewService(
+                    new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
+                    store,
+                    new FfmpegProcessRunner(tools, new ProcessLimits { Timeout = TimeSpan.FromMinutes(2) }),
+                    new FfmpegExportProbe(tools, measureVideoSpan: false),
+                    log: line => Logger.WriteLine(line));
+                // what an earlier run left behind (a crash) goes now; what this run makes goes when the application closes
+                service.SweepOrphans();
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => {
+                    audioPreviewMessages?.CancelAll();
+                    service.Shutdown(TimeSpan.FromSeconds(3));
+                };
+                return audioPreviewService = service;
+            }
+        }
+
+        public static AudioPreviewMessages GetAudioPreviewMessages() {
+            var service = GetAudioPreviewService();
+            lock (listingLock) {
+                return audioPreviewMessages ??= new AudioPreviewMessages(service,
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    () => RePlays.Classes.Utils.WebServer.MediaBaseUrl,
+                    line => Logger.WriteLine(line));
+            }
+        }
+
+        static EditDraftMessages editDraftMessages;
+
+        static MontageProjectStore projectStore;
+        static MontageProjectMessages projectMessages;
+
+        // the projects of the editor, kept with the settings
+        static MontageProjectStore GetProjectStore() {
+            lock (listingLock) return projectStore ??= new MontageProjectStore(() => Path.Combine(GetCfgFolder(), "projects"), log: line => Logger.WriteLine(line));
+        }
+
+        public static MontageProjectMessages GetProjectMessages() {
+            lock (listingLock) {
+                return projectMessages ??= new MontageProjectMessages(GetProjectStore(),
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    line => Logger.WriteLine(line),
+                    (project, title, reply) => GetExportCoordinator().StartMontage(project, reply, _ => WebMessage.SendMessage(
+#if RELEASE && WINDOWS
+                        GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, true)
+#else
+                        GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy)
+#endif
+                    ), GetProjectMusic().PathOf(project.Music?.Id), title));
+            }
+        }
+
+        static MontageMusicFiles projectMusic;
+
+        static MontageMusicFiles GetProjectMusic() {
+            lock (listingLock) return projectMusic ??= new MontageMusicFiles(() => Path.Combine(GetCfgFolder(), "projects", "music.list"), log: line => Logger.WriteLine(line));
+        }
+
+        // pick: asks the user for a file, null when none was chosen. The page plays the file only where it is itself opened from one
+        public static MontageMusicMessages GetProjectMusicMessages(Func<string> pick, bool isRePlaysWebView) =>
+            new(GetProjectMusic(), pick, path => isRePlaysWebView ? new Uri(path).AbsoluteUri : null,
+                (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                line => Logger.WriteLine(line));
+
+        // what EditDraftGet and EditDraftSave run: the media is found by its id like the exports do (the index is loaded first),
+        // and the draft lives in the .metadata of the recording
+        public static EditDraftMessages GetEditDraftMessages() {
+            lock (listingLock) {
+                if (editDraftMessages != null) return editDraftMessages;
+                var facade = GetLibraryFacade();
+                facade.EnsureStoreLoaded();
+                var service = new EditDraftService(
+                    new LibraryExportMediaResolver(facade.Store, GetPlaysFolder, id => facade.ExternalResolver.ResolveVideo(id)),
+                    Metadata,
+                    log: line => Logger.WriteLine(line),
+                    legacyNames: new StoreLegacyNameIndex(facade.Store));
+                return editDraftMessages = new EditDraftMessages(service,
+                    (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                    line => Logger.WriteLine(line));
+            }
+        }
+
+        static ExportJobServices BuildClipExportServices() {
+            var tools = new FfmpegTools(Path.Join(GetFFmpegFolder(), "ffmpeg"), Path.Join(GetFFmpegFolder(), "ffprobe"));
+            return new ExportJobServices {
+                Destinations = new ExportDestinations(GetPlaysFolder(), () => [], () => GetLibraryFacade().Store.Roots),
+                Probe = new FfmpegExportProbe(tools),
+                SourceProbe = new FfmpegExportProbe(tools, measureVideoSpan: false),
+                Runner = new FfmpegProcessRunner(tools),
+                // the same policy as the library's own work: a re-encode does not start beside a recording
+                ReencodeBlocked = () => (SettingsService.Settings.storageSettings.library?.import?.pauseWhileRecording ?? true) && RecordingService.IsRecording,
             };
-
-            using var verifyClipProcess = Process.Start(verifyClip);
-            string output = verifyClipProcess.StandardOutput.ReadToEnd();
-            Logger.WriteLine("Output: " + output);
-            verifyClipProcess.WaitForExit();
-
-            if (!File.Exists(outputFile) || !string.IsNullOrWhiteSpace(output)) {
-                WebMessage.DestroyToast(uuid);
-                Logger.WriteLine(string.Format("FFMPEG error. Failed to create clip: {0}", outputFile));
-                File.Delete(outputFile);
-                return null;
-            }
-
-            if (clipSegments.Length > 1 && index != clipSegments.Length) return CreateClip(game, videoPath, clipSegments, index + 1, (int)(progress + clipSegments[index].duration), uuid);
-            else if (clipSegments.Length > 1 && index == clipSegments.Length) {
-                WebMessage.DestroyToast(uuid);
-                Logger.WriteLine(string.Format("Created new multiclip: {0}", outputFile));
-            }
-            else {
-                WebMessage.DestroyToast(uuid);
-                Logger.WriteLine(string.Format("Created new clip: {0}", outputFile));
-            }
-
-            return outputFile;
         }
 
         public static void DirectoryCopy(string sourceDirName, string destDirName, bool copySubDirs) {
@@ -728,6 +949,26 @@ namespace RePlays.Utils {
                     string tempPath = Path.Combine(destDirName, subdir.Name);
                     DirectoryCopy(subdir.FullName, tempPath, copySubDirs);
                 }
+            }
+        }
+
+        // the replays that were saved to be cut and never were (the app closed or crashed in between).
+        // At startup nothing is recording, so nothing in the staging folder is still needed
+        public static void PurgeStaging() {
+            try {
+                string staging = Path.Combine(GetPlaysFolder(), RePlays.Recorders.LibObsRecorder.StagingFolder);
+                if (!Directory.Exists(staging)) return;
+                foreach (string file in Directory.GetFiles(staging)) {
+                    try {
+                        File.Delete(file);
+                    }
+                    catch (Exception e) {
+                        Logger.WriteLine($"Failed to delete staged replay {file} : {e.Message}");
+                    }
+                }
+            }
+            catch (Exception e) {
+                Logger.WriteLine("Failed to purge the staging folder: " + e.Message);
             }
         }
 
@@ -862,33 +1103,34 @@ namespace RePlays.Utils {
 
         public static string? GetGpuManufacturer() {
 #if !WINDOWS
-                try {
-                    ProcessStartInfo psi = new ProcessStartInfo {
-                        FileName = "lspci",
-                        Arguments = "-nn | grep VGA",
-                        RedirectStandardOutput = true,
-                        UseShellExecute = false,
-                        CreateNoWindow = true
-                    };
-                    using (Process proc = new Process { StartInfo = psi }) {
-                        proc.Start();
-                        string output = proc.StandardOutput.ReadToEnd();
-                        proc.WaitForExit();
-                        if (output.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) {
-                            return "NVIDIA";
-                        }
-                        else if (output.Contains("AMD", StringComparison.OrdinalIgnoreCase) || output.Contains("ATI", StringComparison.OrdinalIgnoreCase)) {
-                            return "AMD";
-                        }
-                        else if (output.Contains("Intel", StringComparison.OrdinalIgnoreCase)) {
-                            return "Intel";
-                        }
+            try {
+                ProcessStartInfo psi = new ProcessStartInfo {
+                    FileName = "lspci",
+                    Arguments = "-nn",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using (Process proc = new Process { StartInfo = psi }) {
+                    proc.Start();
+                    string output = proc.StandardOutput.ReadToEnd();
+                    proc.WaitForExit();
+                    foreach (string line in output.Split('\n')) {
+                        if (!line.Contains("VGA", StringComparison.OrdinalIgnoreCase)
+                            && !line.Contains("3D controller", StringComparison.OrdinalIgnoreCase)
+                            && !line.Contains("Display controller", StringComparison.OrdinalIgnoreCase)) continue;
+                        if (line.Contains("NVIDIA", StringComparison.OrdinalIgnoreCase)) return "NVIDIA";
+                        if (line.Contains("AMD", StringComparison.OrdinalIgnoreCase)
+                            || line.Contains("Advanced Micro Devices", StringComparison.OrdinalIgnoreCase)
+                            || line.Contains("ATI", StringComparison.OrdinalIgnoreCase)) return "AMD";
+                        if (line.Contains("Intel", StringComparison.OrdinalIgnoreCase)) return "Intel";
                     }
                 }
-                catch (Exception ex) {
-                    Logger.WriteLine($"Error detecting GPU type on Linux: {ex.Message}");
-                }
-                return null;
+            }
+            catch (Exception ex) {
+                Logger.WriteLine($"Error detecting GPU type on Linux: {ex.Message}");
+            }
+            return null;
 #else
             try {
                 using (var searcher = new ManagementObjectSearcher("SELECT * FROM Win32_VideoController")) {

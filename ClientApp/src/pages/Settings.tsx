@@ -11,6 +11,8 @@ import Detection from './Settings/Detection';
 import KeyBind from './Settings/Keybind';
 import { postMessage } from '../helpers/messenger';
 import { Clip } from './Settings/Clip';
+import Highlights from './Settings/Highlights';
+import ProfilePanel from '../components/ProfilePanel';
 
 type SettingsParams = {
   page: string;
@@ -59,6 +61,12 @@ export const Settings: React.FC<Props> = ({ userSettings, setUserSettings }) => 
               {t('settingsItem09')}
             </Link>
             <Link
+              to='/settings/Highlights'
+              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+            >
+              {t('settingsItem10')}
+            </Link>
+            <Link
               to='/settings/Detection'
               className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
             >
@@ -102,9 +110,13 @@ export const Settings: React.FC<Props> = ({ userSettings, setUserSettings }) => 
               </Route>
               <Route exact path='/settings/capture'>
                 <Capture updateSettings={updateSettings} settings={userSettings?.captureSettings} device={userSettings?.generalSettings?.device} />
+                <ProfilePanel userSettings={userSettings} updateSettings={updateSettings} />
               </Route>
               <Route exact path='/settings/clip'>
                 <Clip updateSettings={updateSettings} settings={userSettings?.clipSettings} device={userSettings?.generalSettings?.device}/>
+              </Route>
+              <Route exact path='/settings/highlights'>
+                <Highlights updateSettings={updateSettings} settings={userSettings?.highlightSettings} captureSettings={userSettings?.captureSettings} />
               </Route>
               <Route exact path='/settings/detection'>
                 <Detection
@@ -113,7 +125,7 @@ export const Settings: React.FC<Props> = ({ userSettings, setUserSettings }) => 
                 />
               </Route>
               <Route exact path='/settings/keybinds'>
-                <KeyBind updateSettings={updateSettings} settings={userSettings?.keybindSettings} />
+                <KeyBind updateSettings={updateSettings} userSettings={userSettings} />
               </Route>
               <Route exact path='/settings/upload'>
                 <Upload updateSettings={updateSettings} settings={userSettings?.uploadSettings} />

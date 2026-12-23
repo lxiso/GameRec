@@ -1,4 +1,5 @@
-﻿using RePlays.Recorders;
+using RePlays.Highlights;
+using RePlays.Recorders;
 using RePlays.Utils;
 using System;
 using System.IO;
@@ -34,6 +35,8 @@ namespace RePlays.Services {
             public string GameTitle { get; internal set; } = gameTitle;
             public string Exe { get; internal set; } = exe;
             public bool ForceDisplayCapture { get; internal set; } = forceDisplayCapture;
+            // only the desktop is being captured: no game, no process, no window
+            public bool IsIdle { get; internal set; }
             private string _videoSavePath = "";
             public string VideoSavePath {
                 get => Path.GetFullPath(_videoSavePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -56,6 +59,37 @@ namespace RePlays.Services {
             //Update user settings
             WebMessage.SendMessage(GetUserSettings());
             await Task.Run(() => DetectionService.CheckTopLevelWindows());
+            // after the games that are already running had their chance: with none of them, the desktop
+            if (!IsRecording && !IsPreRecording) await StartIdleDesktopAsync();
+        }
+
+        // captures the primary monitor while no game is running, when the user asked for it. It is a real
+        // session (it uses the encoder and the buffer like any other), so it only starts in the modes that
+        // record by themselves. Experimental: the flag idleDesktop in captureSettings.experimental
+        public static async Task StartIdleDesktopAsync() {
+            var settings = SettingsService.Settings.captureSettings;
+            if (!ProfileService.HasExperimental("idleDesktop") || settings.idleCapture != "desktop") return;
+            // the monitor source of the desktop is the Windows one; on Linux its id is not verified
+            if (!ProfileService.IsWindows) return;
+            if (settings.recordingMode is not ("automatic" or "whitelist")) return;
+            if (IsRecording || IsPreRecording) return;
+            currentSession = new Session(0, 0, "Desktop", null, forceDisplayCapture: true) { IsIdle = true };
+            Logger.WriteLine("Starting the desktop capture, no game is running");
+            StartRecording(false);
+            await Task.Delay(0);
+        }
+
+        // the game on screen changed while the recording goes on (the source was switched in place). The
+        // recording keeps its file or its buffer and its start time, so the markers and the clips already
+        // planned stay valid; only who the session is for changes
+        public static void SwitchSession(int pid, nint windowHandle, string gameTitle, string exeFile) {
+            currentSession.Pid = pid;
+            currentSession.WindowHandle = windowHandle;
+            currentSession.GameTitle = gameTitle;
+            currentSession.Exe = exeFile;
+            currentSession.IsIdle = false;
+            currentSession.ForceDisplayCapture = false;
+            Logger.WriteLine($"Session switched to [{pid}][{gameTitle}]");
         }
 
         public static void SetCurrentSession(int pid, nint windowHandle, string gameTitle, string exeFile, bool forceDisplayCapture = false) {
@@ -71,6 +105,8 @@ namespace RePlays.Services {
         }
 
         private static async Task<bool> GetGoodWindowHandle() {
+            // the desktop has no window to wait for
+            if (currentSession.IsIdle) return true;
             int retryAttempt = 0;
             while ((DetectionService.HasBadWordInClassName(currentSession.WindowHandle) || currentSession.WindowHandle == IntPtr.Zero) && retryAttempt < maxRetryAttempts) {
                 Logger.WriteLine($"Waiting to retrieve process handle... retry attempt #{retryAttempt}");
@@ -135,6 +171,9 @@ namespace RePlays.Services {
                 Logger.WriteLine("Current Session PID: " + currentSession.Pid);
 
                 startTime = DateTime.Now;
+                HighlightService.ResetSession();
+                ClipRequestService.Reset();
+                SourceSwitchService.OnSessionStarted();
                 recordingTimer.Elapsed += OnTimedEvent;
                 recordingTimer.Start();
 
@@ -165,12 +204,20 @@ namespace RePlays.Services {
         }
 
         public static async void StopRecording(bool user = false) {
+            await StopRecordingAsync(user);
+        }
+
+        public static async Task StopRecordingAsync(bool user = false) {
             RestartPending = false;
             if (!IsRecording) {
                 Logger.WriteLine($"Cannot stop recording, no recording in progress");
                 return;
             }
             IsStopping = true;
+
+            // a replay buffer recording writes no file when it stops, so the auto clips that are
+            // still waiting for their window (the game closed, or the user stopped) are saved first
+            await HighlightService.FlushAsync(user ? FlushReason.Stopped : FlushReason.GameClosed);
 
             bool error = await ActiveRecorder.StopRecording();
 
@@ -190,6 +237,8 @@ namespace RePlays.Services {
                 WebMessage.DestroyToast("Recording");
                 IsRecording = false;
                 IsStopping = false;
+                SourceSwitchService.OnSessionEnded();
+                HighlightService.EndSession();
                 StorageService.ManageStorage();
             }
         }
@@ -202,6 +251,9 @@ namespace RePlays.Services {
             IsRestarting = true;
             RestartPending = false;
 
+            // the new file measures its time from a new startTime, so what is waiting is saved before
+            await HighlightService.FlushAsync(FlushReason.Restart);
+
             bool stopResultError = await ActiveRecorder.StopRecording();
             bool newSession = SetSessionDetails();
             bool startResult = false;
@@ -211,6 +263,7 @@ namespace RePlays.Services {
                 // The restart writes to a new video file, so timestamps (bookmarks, toast
                 // timer) must be measured from now - not from the original session start.
                 startTime = DateTime.Now;
+                HighlightService.ResetSession();
                 Logger.WriteLine("Recording restart successful");
             }
             else {

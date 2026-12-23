@@ -2,7 +2,13 @@ if (
   window.external?.receiveMessage == undefined ||
   window.chrome?.webview?.postMessage == undefined
 ) {
-  const socket = new WebSocket('ws://localhost:3001/ws');
+  // the host puts the token of this run of the app in the address it loads the interface from (?t=...), and the
+  // local server refuses a socket without it. It is only read here, in memory: it is not stored anywhere
+  const accessToken = new URLSearchParams(window.location.search).get('t');
+  if (accessToken == null) {
+    console.error('No access token in the address: the local server will not accept the connection.');
+  }
+  const socket = new WebSocket(`ws://localhost:3001/ws?t=${encodeURIComponent(accessToken ?? '')}`);
   // Connection opened
   socket.addEventListener('open', (event) => {
     // @ts-ignore

@@ -4,6 +4,8 @@ import Button from '../../components/Button';
 import DirectoryBrowser from '../../components/DirectoryBrowser';
 import { postMessage } from '../../helpers/messenger';
 import React, {KeyboardEvent, ChangeEvent} from 'react';
+import StoragePanel from '../../components/StoragePanel';
+import RootsPanel from '../../components/RootsPanel';
 
 interface Props {
   updateSettings: () => void;
@@ -12,6 +14,9 @@ interface Props {
 
 export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
   const { t } = useTranslation();
+
+  // The saved settings can arrive or change after this page has mounted.
+  const importMode = settings?.library?.import?.defaultMode === 'copy' ? 'copy' : 'reference';
 
   const validate = (e: ChangeEvent<HTMLInputElement>) => {
     let value: number | string = parseInt(e.target.value);
@@ -32,6 +37,17 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
       (settings[field] as number) = value;
       updateSettings();
     }
+  };
+
+  // the settings of the library are written as they are read: absent means the defaults, which the host fills in
+  const setLibrary = (change: (library: NonNullable<StorageSettings['library']>) => void) => {
+    if (!settings) return;
+    settings.library ??= {
+      trash: { enabled: true, retentionDays: 14, maxSizeGb: -1 },
+      retention: { protectAlbumItems: false, includeAutoClips: false, writeGuardMinutes: 10 },
+    };
+    change(settings.library);
+    updateSettings();
   };
 
   const handleOnChange = (e: ChangeEvent<HTMLInputElement>) => {
@@ -142,6 +158,63 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
           {t('settingsStorageItem11')}
         </span>
       </div>
+      <h1 className='font-semibold text-2xl'>{t('storageTrashTitle')}</h1>
+      <label className='inline-flex items-center'>
+        <input
+          type='checkbox'
+          className='form-checkbox h-4 w-4 text-gray-600'
+          defaultChecked={settings?.library?.trash.enabled ?? true}
+          onChange={(e) => setLibrary((library) => (library.trash.enabled = e.target.checked))}
+        />
+        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageTrashSettings')}</span>
+      </label>
+      <label className='inline-flex items-center text-gray-700 dark:text-gray-400'>
+        {t('storageTrashDays')}
+        <input
+          type='number'
+          min={1}
+          className='ml-2 w-20 px-2 py-1 rounded border border-gray-400 bg-transparent'
+          defaultValue={settings?.library?.trash.retentionDays ?? 14}
+          onBlur={(e) => setLibrary((library) => (library.trash.retentionDays = Math.max(1, parseInt(e.target.value) || 14)))}
+        />
+      </label>
+      <label className='inline-flex items-center'>
+        <input
+          type='checkbox'
+          className='form-checkbox h-4 w-4 text-gray-600'
+          defaultChecked={settings?.library?.retention.protectAlbumItems ?? false}
+          onChange={(e) => setLibrary((library) => (library.retention.protectAlbumItems = e.target.checked))}
+        />
+        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageProtectAlbums')}</span>
+      </label>
+      <label className='inline-flex items-center'>
+        <input
+          type='checkbox'
+          className='form-checkbox h-4 w-4 text-gray-600'
+          defaultChecked={settings?.library?.retention.includeAutoClips ?? false}
+          onChange={(e) => setLibrary((library) => (library.retention.includeAutoClips = e.target.checked))}
+        />
+        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageIncludeAutoClips')}</span>
+      </label>
+      <label className='inline-flex items-center text-gray-700 dark:text-gray-400'>
+        {t('storageImportDefaultMode')}
+        <select
+          className='ml-2 px-2 py-1 rounded border border-gray-400 bg-transparent'
+          aria-label={t('storageImportDefaultMode')}
+          value={importMode}
+          onChange={(e) => {
+            if (!settings) return;
+            const mode = e.target.value === 'copy' ? 'copy' : 'reference';
+            setLibrary((library) => ((library.import ??= { defaultMode: 'reference' }).defaultMode = mode));
+          }}
+        >
+          <option value='reference'>{t('storageImportModeReference')}</option>
+          <option value='copy'>{t('storageImportModeCopy')}</option>
+        </select>
+      </label>
+      <span className='font-normal text-sm'>{t('storageImportDefaultModeHint')}</span>
+      <RootsPanel />
+      <StoragePanel />
     </div>
   );
 };

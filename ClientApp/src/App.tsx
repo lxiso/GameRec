@@ -3,8 +3,9 @@ import { useTranslation } from 'react-i18next';
 import Logo from './logo.svg?react';
 import Player from './pages/Player';
 import VideosPage from './pages/VideosPage';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { HashRouter as Router, Route, Switch, Link } from 'react-router-dom';
+import { Editor, EditorProjects } from './pages/Editor';
 import { postMessage, addEventListener, removeEventListener } from './helpers/messenger';
 import ContextMenu from './components/ContextMenu';
 import { useRef } from 'react';
@@ -13,6 +14,9 @@ import Modal from './components/Modal';
 import Toast from './components/Toast';
 import i18n from './internationalization/i18n';
 import { ContextMenuContext, ModalContext } from './Contexts';
+import { useLibraryProbe } from './helpers/libraryProbe';
+import { useLibraryChanged } from './helpers/libraryChanged';
+import { acceptVideos, requestVideos } from './helpers/retrieveVideos';
 
 function App() {
   const { t } = useTranslation();
@@ -45,7 +49,37 @@ function App() {
   const [sessions, setSessions] = useState<Video[]>(null);
   const [sessionTotal, setSessionTotal] = useState(0);
   const [sessionScroll, setSessionScroll] = useState(0);
+  // screenshots of the library: only shown once there is one, since taking them is an experimental feature
+  // @ts-ignore
+  const [screenshots, setScreenshots] = useState<Video[]>(null);
+  const [screenshotTotal, setScreenshotTotal] = useState(0);
+  const [screenshotScroll, setScreenshotScroll] = useState(0);
   const [userSettings, setUserSettings] = useState<UserSettings>();
+  // the probes and pictures the library makes behind the lists; when it has made something the lists are asked for again
+  const probe = useLibraryProbe({ game, sortBy });
+  // the items of the library changed (a watched folder brought something in, a file went missing or a folder came back): the lists
+  // are asked for again wherever the user is, and the open list asks the library again
+  const libraryRevision = useLibraryChanged({ game, sortBy });
+  // a toast the application makes itself (not one the host sends): shown for a while, and replaced by one with the same id
+  const toastTimers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const notify = useCallback((toast: ModalData) => {
+    setToastList((arr) => {
+      const next = [...arr];
+      const at = next.findIndex((x) => x.id === toast.id);
+      if (at === -1) next.push(toast);
+      else next[at] = toast;
+      return next;
+    });
+    const id = toast.id ?? '';
+    clearTimeout(toastTimers.current[id]);
+    toastTimers.current[id] = setTimeout(() => {
+      delete toastTimers.current[id];
+      setToastList((arr) => arr.filter((x) => x.id !== id));
+    }, 8000);
+  }, []);
+  useEffect(() => () => Object.values(toastTimers.current).forEach(clearTimeout), []);
+  // the damaged videos the user was told about: told again only when they are others (the lists are asked for again as the pictures come)
+  const shownCorrupted = useRef('');
 
   useEffect(() => {
     if (userSettings?.generalSettings.language) {
@@ -63,19 +97,26 @@ function App() {
 
     switch (message) {
       case 'RetrieveVideos':
+        // an answer to a request that is not the latest one is old: a newer one is on its way (or already shown); so is a push
+        // that was read before the list shown, or for another game or order than the one asked for last
+        if (!acceptVideos(data)) break;
         setGameSort(data.game);
         setTypeSort(data.sortBy);
         setGameList(data.games);
 
         setClips(data.clips);
         setSessions(data.sessions);
+        setScreenshots(data.screenshots ?? []);
+        setScreenshotTotal(data.screenshotsSize ?? 0);
 
         migrateLocalStorageBookmarks(data.sessions.concat(data.clips), data.game, data.sortBy);
 
         setClipTotal(data.clipsSize);
         setSessionTotal(data.sessionsSize);
 
-        if (data.corrupted.length !== 0) {
+        const corruptedKey = data.corrupted.map((v: Video) => `${v.game}/${v.fileName}`).sort().join('|');
+        if (data.corrupted.length !== 0 && corruptedKey !== shownCorrupted.current) {
+          shownCorrupted.current = corruptedKey;
           setModalData({
             title: t('componentCorruptedVideoItem01').replace('$n', data.corrupted.length),
             context: (
@@ -101,6 +142,8 @@ function App() {
           });
           setModalConfirm(() => () => {});
           setModalOpen(true);
+        } else if (data.corrupted.length === 0) {
+          shownCorrupted.current = '';
         }
         break;
       case 'DisplayModal':
@@ -181,7 +224,7 @@ function App() {
     }
     localStorage.removeItem('videoMetadataBookmarks');
     // refresh so the video list carries the migrated bookmarks
-    if (migrated) postMessage('RetrieveVideos', { game, sortBy });
+    if (migrated) requestVideos({ game, sortBy });
   }
 
   function handleMouseDown(e: MouseEvent) {
@@ -201,7 +244,7 @@ function App() {
       }
       setTimeout(function () {
         postMessage('Initialize');
-        postMessage('RetrieveVideos', { game: 'All Games', sortBy: 'Latest' });
+        requestVideos({ game: 'All Games', sortBy: 'Latest' });
 
         addEventListener('message', handleWebViewMessages);
         document.body.appendChild(document.createElement('initialized'));
@@ -327,6 +370,40 @@ function App() {
                     </svg>
                     {t('menuItem02')}
                   </Link>
+                  {screenshots != null && screenshots.length > 0 && (
+                    <Link
+                      to='/screenshots'
+                      className='flex items-center py-2.5 px-4 rounded transition duration-200 hover:bg-gray-700 hover:text-white'
+                      onClick={() => {
+                        sideBarEle.current!.classList.toggle('-translate-x-full');
+                      }}
+                    >
+                      <svg
+                        className='w-10 h-10 pr-4'
+                        xmlns='http://www.w3.org/2000/svg'
+                        width='16'
+                        height='16'
+                        fill='currentColor'
+                        viewBox='0 0 16 16'
+                      >
+                        <path d='M6.002 5.5a1.5 1.5 0 1 1-3 0 1.5 1.5 0 0 1 3 0z' />
+                        <path d='M2.002 1a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V3a2 2 0 0 0-2-2h-12zm12 1a1 1 0 0 1 1 1v6.5l-3.777-1.947a.5.5 0 0 0-.577.093l-3.71 3.71-2.66-1.772a.5.5 0 0 0-.63.062L1.002 12V3a1 1 0 0 1 1-1h12z' />
+                      </svg>
+                      {t('menuItemScreenshots')}
+                    </Link>
+                  )}
+                  <Link
+                    to='/editor'
+                    className='flex items-center py-2.5 px-4 rounded transition duration-200 hover:bg-gray-700 hover:text-white'
+                    onClick={() => {
+                      sideBarEle.current!.classList.toggle('-translate-x-full');
+                    }}
+                  >
+                    <svg className='w-10 h-10 pr-4' xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='currentColor' viewBox='0 0 16 16'>
+                      <path d='M1 2h14v2H1V2zm0 4h6v4H1V6zm8 0h6v4H9V6zm-8 6h10v2H1v-2zm12 0h2v2h-2v-2z' />
+                    </svg>
+                    {t('menuItemEditor')}
+                  </Link>
                 </div>
                 {/* Toast Container */}
                 <div className='mt-auto flex relative w-full space-2 px-2'>
@@ -445,6 +522,9 @@ function App() {
                       {' '}
                       <VideosPage
                         key={'Sessions'}
+                        probe={probe}
+                        revision={libraryRevision}
+                        notify={notify}
                         videoType={'Sessions'}
                         gameList={gameList}
                         game={game}
@@ -459,6 +539,9 @@ function App() {
                       {' '}
                       <VideosPage
                         key={'Clips'}
+                        probe={probe}
+                        revision={libraryRevision}
+                        notify={notify}
                         videoType={'Clips'}
                         gameList={gameList}
                         game={game}
@@ -469,11 +552,32 @@ function App() {
                         setScrollPos={setClipScroll}
                       />
                     </Route>
+                    <Route exact path='/screenshots'>
+                      {' '}
+                      <VideosPage
+                        key={'Screenshots'}
+                        probe={probe}
+                        revision={libraryRevision}
+                        notify={notify}
+                        videoType={'Screenshots'}
+                        gameList={gameList}
+                        game={game}
+                        sortBy={sortBy}
+                        videos={screenshots}
+                        size={screenshotTotal}
+                        scrollPos={screenshotScroll}
+                        setScrollPos={setScreenshotScroll}
+                      />
+                    </Route>
                     {/* <Route exact path="/uploads">  <VideosPage key={"Uploads"} videoType={"Uploads"} gameList={gameList} game={game} sortBy={sortBy} videos={clips} size={clipTotal}/></Route> */}
                     <Route exact path='/settings/:page'>
                       {' '}
                       <Settings userSettings={userSettings} setUserSettings={setUserSettings} />
                     </Route>
+                    <Route exact path='/editor'>
+                      <EditorProjects />
+                    </Route>
+                    <Route exact path='/editor/:id' render={({ match }) => <Editor key={match.params.id} revision={libraryRevision} />} />
                     <Route exact path='/player/:game/:video/:videoType'>
                       <Player videos={sessions != null ? sessions.concat(clips) : []} />
                     </Route>

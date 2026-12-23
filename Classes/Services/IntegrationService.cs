@@ -1,54 +1,31 @@
 ﻿using RePlays.Integrations;
 using RePlays.Utils;
+using System.Threading.Tasks;
 
 namespace RePlays.Services {
     public static class IntegrationService {
-        private const string LEAGUE_OF_LEGENDS = "League of Legends";
+        private const string LEAGUE_OF_LEGENDS = RePlays.Highlights.HighlightGames.LeagueOfLegends;
         private const string PUBG = "PLAYERUNKNOWN'S BATTLEGROUNDS";
-        private const string CS2 = "Counter-Strike 2";
+        private const string CS2 = RePlays.Highlights.HighlightGames.CounterStrike2;
         private const string CSGO = "Counter-Strike Global Offensive";
         private const string RAINBOW_SIX = "Tom Clancy's Rainbow Six Siege";
         private const string DEADLOCK = "Deadlock";
-        private static Integration activeGameIntegration;
-        public static Integration ActiveGameIntegration { get { return activeGameIntegration; } }
-        public static async void Start(string gameName) {
-            if (activeGameIntegration != null) {
-                Logger.WriteLine("Active game integration already exists! Shutting down before starting");
-                await ActiveGameIntegration.Shutdown();
-            }
-            switch (gameName) {
-                case LEAGUE_OF_LEGENDS:
-                    activeGameIntegration = new LeagueOfLegendsIntegration();
-                    break;
-                case PUBG:
-                    activeGameIntegration = new PubgIntegration();
-                    break;
-                case RAINBOW_SIX:
-                    activeGameIntegration = new RainbowSixIntegration();
-                    break;
-                case CSGO:
-                case CS2:
-                    activeGameIntegration = new CS2Integration();
-                    break;
-                case DEADLOCK:
-                    activeGameIntegration = new DeadlockIntegration();
-                    break;
-                default:
-                    activeGameIntegration = null;
-                    break;
-            }
+        private static readonly IntegrationRunner runner = new(line => Logger.WriteLine(line));
 
-            if (ActiveGameIntegration == null) return;
-            Logger.WriteLine("Starting game integration");
-            await ActiveGameIntegration.Start();
+        // returns at once: the recording does not wait for an integration to be ready
+        public static void Start(string gameName) {
+            _ = runner.StartAsync(() => gameName switch {
+                LEAGUE_OF_LEGENDS => new LeagueOfLegendsIntegration(),
+                PUBG => new PubgIntegration(),
+                RAINBOW_SIX => new RainbowSixIntegration(),
+                CSGO or CS2 => new CS2Integration(),
+                DEADLOCK => new DeadlockIntegration(),
+                _ => null,
+            });
         }
 
-        public static async void Shutdown() {
-            if (ActiveGameIntegration == null)
-                return;
-            Logger.WriteLine("Shutting down game integration");
-            await ActiveGameIntegration.Shutdown();
-            activeGameIntegration = null;
-        }
+        // the one that was running, stopped: some only know what happened (and add their bookmarks) when they stop, so this
+        // comes before the bookmarks of the recording are saved
+        public static Task<Integration> StopAsync() => runner.StopAsync();
     }
 }

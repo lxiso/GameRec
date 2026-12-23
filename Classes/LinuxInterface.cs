@@ -12,6 +12,8 @@ namespace RePlays {
     public static class LinuxInterface {
 #if DEBUG
         static readonly string icon = Path.Join(GetSolutionPath(), "/Resources/logo.svg");
+#else
+        static readonly string icon = Path.Join(GetStartupPath(), "Resources/logo.svg");
 #endif
         static IntPtr window;
         public static void Create() {

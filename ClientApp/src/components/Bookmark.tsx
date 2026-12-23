@@ -1,18 +1,39 @@
 import { forwardRef } from 'react';
+import { BookmarkType } from '../helpers/bookmarkType';
 
 interface Props {
   id: number;
   time?: number;
   type?: BookmarkType;
+  // placed by the automatic highlights instead of the user
+  auto?: boolean;
+  label?: string;
+  selected?: boolean;
+  onFocus?: () => void;
+  // arrow keys on the focused marker: seconds to move it by (negative is earlier)
+  onNudge?: (seconds: number) => void;
 }
 
 export const Bookmark = forwardRef<HTMLDivElement, Props>(
-  ({ id, time = 0, type = BookmarkType.Manual }, ref) => {
-    let className = 'grid grid-flow-col absolute rounded-lg h-full bg-yellow-400 bookmark';
+  ({ id, time = 0, type = BookmarkType.Manual, auto = false, label, selected = false, onFocus, onNudge }, ref) => {
+    let className = `grid grid-flow-col absolute rounded-lg h-full ${auto ? 'bg-blue-400' : 'bg-yellow-400'} ${selected ? 'ring-2 ring-white' : ''} bookmark`;
     return (
       <div
         ref={ref}
+        title={auto ? 'Auto' : undefined}
         data-index={id}
+        data-bookmark-id={id}
+        role='button'
+        tabIndex={0}
+        aria-label={label || (auto ? 'Auto' : 'Marker')}
+        aria-pressed={selected}
+        onFocus={onFocus}
+        onKeyDown={(e) => {
+          if (!onNudge || (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight')) return;
+          e.preventDefault();
+          e.stopPropagation();
+          onNudge((e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 1 : 0.1));
+        }}
         style={{ zIndex: 1, width: `5px`, left: `${time}%` }}
         className={className}
         onContextMenu={(e) => {

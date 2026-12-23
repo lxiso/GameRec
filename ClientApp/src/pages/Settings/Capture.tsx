@@ -1,9 +1,11 @@
-﻿import { useTranslation } from 'react-i18next';
+import { useTranslation } from 'react-i18next';
 
 import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
 import DropDownMenu from '../../components/DropDownMenu';
 import AudioDevice from '../../components/AudioDevice';
+import AudioApplications from '../../components/AudioApplications';
 import HelpSymbol from '../../components/HelpSymbol';
+import { optionLabel, useCapabilities, visibleOptions } from '../../helpers/capabilities';
 
 interface Props {
   updateSettings: () => void;
@@ -19,6 +21,10 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
   const [availableEncoders, setAvailableEncoders] = useState<any[]>();
   const [availableRateControls, setAvailableRateControls] = useState<any[]>();
   const [availableFileFormats, setAvailableFileFormats] = useState<any[]>();
+  // what this machine can offer (resolutions, frame rates, presets, source modes, the buffer capacity). The
+  // settings object is changed in place, so the key says when to ask again
+  const capabilitiesKey = [settings?.encoder, settings?.useReplayBuffer, settings?.replayBufferDuration, settings?.replayBufferSize, settings?.replayBufferSizeMode, settings?.bitRate, settings?.rateControl, settings?.resolution, settings?.frameRate].join('|');
+  const capabilities = useCapabilities('global', capabilitiesKey);
 
   useEffect(() => {
     if (settings == null) return;
@@ -191,37 +197,24 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
     return;
   }, [setAvailableFileFormats, updateSettings]);
 
-  function getQualityPresetName(
-    settings: CaptureSettings | undefined,
-  ): 'low' | 'medium' | 'high' | 'ultra' | 'custom' {
-    if (settings?.resolution === 480 && settings.frameRate === 15 && settings.bitRate === 5) {
-      return 'low';
-    } else if (
-      settings?.resolution === 720 &&
-      settings.frameRate === 30 &&
-      settings.bitRate === 25
-    ) {
-      return 'medium';
-    } else if (
-      settings?.resolution === 1080 &&
-      settings.frameRate === 60 &&
-      settings.bitRate === 35
-    ) {
-      return 'high';
-    } else if (
-      settings?.maxScreenResolution &&
-      (settings?.maxScreenResolution >= 1440
-        ? settings?.resolution === 1440
-        : settings?.resolution === 1080) &&
-      settings?.frameRate === 60 &&
-      settings.bitRate === 50
-    ) {
-      return 'ultra';
-    } else {
-      return 'custom';
-    }
+  // the presets the page always had keep their names; the new ones come from the backend's list
+  function presetLabel(id: string) {
+    const known: { [id: string]: string } = {
+      low: 'settingsCaptureItem07',
+      medium: 'settingsCaptureItem08',
+      high: 'settingsCaptureItem09',
+      ultra: 'settingsCaptureItem10',
+    };
+    return known[id] ? t(known[id]) : id;
   }
 
+  function getQualityPresetName(settings: CaptureSettings | undefined): string {
+    if (!settings) return 'custom';
+    const found = (capabilities?.presets ?? []).find(
+      (p) => p.resolution === settings.resolution && p.fps === settings.frameRate && p.bitRate === settings.bitRate,
+    );
+    return found ? found.id : 'custom';
+  }
   var current_format: any = settings?.fileFormat?.format;
   var is_interupttable: boolean = (
     current_format === 'mkv' ||
@@ -406,89 +399,111 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
         }
       </div>
 
+      {settings?.useReplayBuffer && (
+        <div className='flex flex-col gap-1 text-sm font-normal' data-testid='replay-buffer-extra'>
+          <label className='inline-flex items-center'>
+            <input
+              type='checkbox'
+              className='form-checkbox h-4 w-4 text-gray-600'
+              checked={settings.replayBufferSizeMode === 'auto'}
+              onChange={(e) => {
+                settings.replayBufferSizeMode = e.target.checked ? 'auto' : 'manual';
+                updateSettings();
+              }}
+            />
+            <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2SizeAuto')}</span>
+          </label>
+          <label className='inline-flex items-center'>
+            <input
+              type='checkbox'
+              className='form-checkbox h-4 w-4 text-gray-600'
+              checked={settings.bookmarkSavesClip !== false}
+              onChange={(e) => {
+                settings.bookmarkSavesClip = e.target.checked;
+                updateSettings();
+              }}
+            />
+            <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2FieldBookmarkSavesClip')}</span>
+          </label>
+          {capabilities && (
+            <span className='text-gray-700 dark:text-gray-400' data-testid='global-buffer-capacity'>
+              {t('stage2BufferCapacity', { seconds: Math.floor(capabilities.buffer.capacitySec), size: capabilities.buffer.maxSizeMb })}
+              {capabilities.buffer.uncertain ? ' ' + t('stage2CapacityUncertain') : ''}
+              {capabilities.buffer.warnings.includes('size_limits_buffer') ? ' ' + t('stage2SizeLimitsBuffer') : ''}
+            </span>
+          )}
+        </div>
+      )}
+
+      {capabilities && capabilities.sourceModes.length > 0 && (
+        <div className='flex flex-col'>
+          <span>{t('stage2FieldSourceMode')}</span>
+          <select
+            aria-label={t('stage2FieldSourceMode')}
+            className='w-48 px-2 py-1 text-sm bg-white text-gray-700 border border-gray-500 rounded-md'
+            value={settings?.sourceMode ?? 'game'}
+            onChange={(e) => {
+              settings!.sourceMode = e.target.value;
+              updateSettings();
+            }}
+          >
+            {capabilities.sourceModes
+              .filter((m) => m.selectable || m.mode === (settings?.sourceMode ?? 'game'))
+              .map((m) => (
+                <option key={m.mode} value={m.mode} disabled={!m.selectable}>
+                  {m.mode}
+                  {m.selectable ? '' : ` (${t('stage2Unavailable')})`}
+                </option>
+              ))}
+          </select>
+        </div>
+      )}
+
+      {capabilities?.features.idleDesktop && (
+        <label className='inline-flex items-center text-sm'>
+          <input
+            type='checkbox'
+            className='form-checkbox h-4 w-4 text-gray-600'
+            checked={settings?.idleCapture === 'desktop'}
+            onChange={(e) => {
+              settings!.idleCapture = e.target.checked ? 'desktop' : 'off';
+              updateSettings();
+            }}
+          />
+          <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2IdleDesktop')}</span>
+        </label>
+      )}
+
       <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem06')}</h1>
       <div
-        className='flex gap-4'
+        className='flex gap-4 flex-wrap'
         onChange={(e) => {
-          let value = (e?.target as HTMLInputElement).value;
-          switch (value) {
-            case 'low':
-              settings!.resolution = 480;
-              settings!.frameRate = 15;
-              settings!.bitRate = 5;
-              break;
-            case 'medium':
-              settings!.resolution = 720;
-              settings!.frameRate = 30;
-              settings!.bitRate = 25;
-              break;
-            case 'high':
-              settings!.resolution = 1080;
-              settings!.frameRate = 60;
-              settings!.bitRate = 35;
-              break;
-            case 'ultra':
-              settings!.resolution =
-                settings!.maxScreenResolution && settings!.maxScreenResolution >= 1440
-                  ? 1440
-                  : 1080;
-              settings!.frameRate = 60;
-              settings!.bitRate = 50;
-              break;
-            default:
-              return;
-          }
+          const value = (e?.target as HTMLInputElement).value;
+          const preset = capabilities?.presets.find((p) => p.id === value);
+          if (!preset || !preset.selectable || !settings) return;
+          settings.resolution = preset.resolution;
+          settings.frameRate = preset.fps;
+          settings.bitRate = preset.bitRate;
           updateSettings();
         }}
       >
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='quality'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='low'
-            defaultChecked={getQualityPresetName(settings) === 'low'}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem07')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='quality'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='medium'
-            defaultChecked={getQualityPresetName(settings) === 'medium'}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem08')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='quality'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='high'
-            defaultChecked={getQualityPresetName(settings) === 'high'}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem09')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='quality'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='ultra'
-            defaultChecked={getQualityPresetName(settings) === 'ultra'}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem10')}
-          </span>
-        </label>
+        {(capabilities?.presets ?? []).map((preset) => (
+          <label key={preset.id} className='inline-flex items-center'>
+            <input
+              type='radio'
+              name='quality'
+              className='form-checkbox h-4 w-4 text-gray-600'
+              value={preset.id}
+              disabled={!preset.selectable}
+              defaultChecked={getQualityPresetName(settings) === preset.id}
+            />
+            <span className='px-2 text-gray-700 dark:text-gray-400'>
+              {presetLabel(preset.id)}
+              {preset.state === 'Unverified' && preset.id !== 'low' && preset.id !== 'medium' && preset.id !== 'high' && preset.id !== 'ultra' ? ` (${t('stage2NotVerified')})` : ''}
+              {preset.state === 'NeedsProbe' ? ` (${t('stage2NeedsTest')})` : ''}
+            </span>
+          </label>
+        ))}
         <label className='inline-flex items-center'>
           <input
             type='radio'
@@ -509,91 +524,30 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <DropDownMenu
             text={settings === undefined ? '1080p' : settings.resolution + 'p'}
             width={'auto'}
-            items={[
-              {
-                name: '480p',
-                onClick: () => {
-                  settings!.resolution = 480;
-                  customVideoQuality.current!.checked = true;
-                  updateSettings();
-                },
+            items={visibleOptions(capabilities?.resolutions, settings?.resolution ?? 1080).map((o) => ({
+              name: optionLabel(o, t) + 'p',
+              onClick: () => {
+                if (!o.selectable) return;
+                settings!.resolution = o.value;
+                if (customVideoQuality.current) customVideoQuality.current.checked = true;
+                updateSettings();
               },
-              {
-                name: '720p',
-                onClick: () => {
-                  settings!.resolution = 720;
-                  updateSettings();
-                },
-              },
-              {
-                name: '1080p',
-                onClick: () => {
-                  settings!.resolution = 1080;
-                  updateSettings();
-                },
-              },
-              ...(settings && settings.maxScreenResolution && settings.maxScreenResolution >= 1440
-                ? [
-                  {
-                    name: '1440p',
-                    onClick: () => {
-                      settings.resolution = 1440;
-                      updateSettings();
-                    },
-                  },
-                ]
-                : []),
-            ]}
-          />
+            }))}          />
         </div>
         <div className='flex flex-col'>
           {t('settingsCaptureItem13')}
           <DropDownMenu
             text={settings === undefined ? '60 FPS' : settings.frameRate + ' FPS'}
             width={'auto'}
-            items={[
-              {
-                name: '15 FPS',
-                onClick: () => {
-                  settings!.frameRate = 15;
-                  customVideoQuality.current!.checked = true;
-                  updateSettings();
-                },
+            items={visibleOptions(capabilities?.frameRates, settings?.frameRate ?? 60).map((o) => ({
+              name: optionLabel(o, t) + ' FPS',
+              onClick: () => {
+                if (!o.selectable) return;
+                settings!.frameRate = o.value;
+                if (customVideoQuality.current) customVideoQuality.current.checked = true;
+                updateSettings();
               },
-              {
-                name: '30 FPS',
-                onClick: () => {
-                  settings!.frameRate = 30;
-                  customVideoQuality.current!.checked = true;
-                  updateSettings();
-                },
-              },
-              {
-                name: '60 FPS',
-                onClick: () => {
-                  settings!.frameRate = 60;
-                  customVideoQuality.current!.checked = true;
-                  updateSettings();
-                },
-              },
-              {
-                name: '120 FPS',
-                onClick: () => {
-                  settings!.frameRate = 120;
-                  customVideoQuality.current!.checked = true;
-                  updateSettings();
-                },
-              },
-              {
-                name: '144 FPS',
-                onClick: () => {
-                  settings!.frameRate = 144;
-                  customVideoQuality.current!.checked = true;
-                  updateSettings();
-                },
-              },
-            ]}
-          />
+            }))}          />
         </div>
       </div>
 
@@ -821,6 +775,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
             groups={[t('settingsCaptureItem25'), t('settingsCaptureItem26')]}
           />
         </div>
+        {capabilities?.features.appAudio && <AudioApplications settings={settings} updateSettings={updateSettings} />}
         </>
       )}
       <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem27')}</h1>
