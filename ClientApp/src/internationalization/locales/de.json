@@ -190,6 +190,22 @@
     "cardMarks_one": "{{count}} Markierung",
     "cardMarks_other": "{{count}} Markierungen",
     "librarySelected_one": "{{count}} Video ausgewählt",
-    "librarySelected_other": "{{count}} Videos ausgewählt"
+    "librarySelected_other": "{{count}} Videos ausgewählt",
+    "playerBack": "Zurück zur Liste",
+    "playerSide": "Clip und Audio",
+    "playerCuts": "Schnitte",
+    "playerNewCut": "Neuer Schnitt",
+    "playerCutsHint": "Erstelle einen Schnitt, um nur den gewünschten Teil zu speichern.",
+    "playerPlayCuts": "Schnitte abspielen",
+    "playerCutRange": "{{start}} bis {{end}}",
+    "playerDeleteCut": "Schnitt {{n}} löschen",
+    "playerSelectedMarker": "Ausgewählte Markierung",
+    "playerMarkerAt": "{{name}} bei {{time}}",
+    "playerMark": "Markieren",
+    "playerCutTotal": "Fertiger Clip",
+    "playerExport": "Clip exportieren",
+    "playerOpenEditor": "Im Editor öffnen",
+    "playerAudio": "Audio des Clips",
+    "playerExtractOptions": "Optionen zum Extrahieren des Tons"
   }
 }

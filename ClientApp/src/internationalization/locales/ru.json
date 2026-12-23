@@ -200,6 +200,22 @@
     "librarySelected_one": "{{count}} видео выбрано",
     "librarySelected_few": "{{count}} видео выбрано",
     "librarySelected_many": "{{count}} видео выбрано",
-    "librarySelected_other": "{{count}} видео выбрано"
+    "librarySelected_other": "{{count}} видео выбрано",
+    "playerBack": "Назад к списку",
+    "playerSide": "Клип и звук",
+    "playerCuts": "Фрагменты",
+    "playerNewCut": "Новый фрагмент",
+    "playerCutsHint": "Создайте фрагмент, чтобы сохранить только нужную часть.",
+    "playerPlayCuts": "Воспроизвести фрагменты",
+    "playerCutRange": "{{start}} – {{end}}",
+    "playerDeleteCut": "Удалить фрагмент {{n}}",
+    "playerSelectedMarker": "Выбранная метка",
+    "playerMarkerAt": "{{name}} в {{time}}",
+    "playerMark": "Отметить",
+    "playerCutTotal": "Итоговый клип",
+    "playerExport": "Экспортировать клип",
+    "playerOpenEditor": "Открыть в редакторе",
+    "playerAudio": "Звук клипа",
+    "playerExtractOptions": "Параметры извлечения звука"
   }
 }

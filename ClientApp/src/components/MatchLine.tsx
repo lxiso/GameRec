@@ -4,7 +4,7 @@ import { BookmarkType } from '../helpers/bookmarkType';
 import type { Moment } from '../helpers/moments';
 
 // the shape says what it is, not only the color
-function Mark({ type }: { type: BookmarkType }) {
+export function Mark({ type }: { type: BookmarkType }) {
   switch (type) {
     case BookmarkType.Kill:
       return <path d='M6 .8L11.2 6 6 11.2.8 6z' className='fill-[#C98500] dark:fill-gold' />;

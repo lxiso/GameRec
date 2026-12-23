@@ -911,6 +911,22 @@
     "cardMarks_one": "{{count}} marker",
     "cardMarks_other": "{{count}} markers",
     "librarySelected_one": "{{count}} video selected",
-    "librarySelected_other": "{{count}} videos selected"
+    "librarySelected_other": "{{count}} videos selected",
+    "playerBack": "Back to the list",
+    "playerSide": "Clip and audio",
+    "playerCuts": "Cuts",
+    "playerNewCut": "New cut",
+    "playerCutsHint": "Make a cut to save only the part you want.",
+    "playerPlayCuts": "Play the cuts",
+    "playerCutRange": "{{start}} to {{end}}",
+    "playerDeleteCut": "Delete cut {{n}}",
+    "playerSelectedMarker": "Selected marker",
+    "playerMarkerAt": "{{name}} at {{time}}",
+    "playerMark": "Mark",
+    "playerCutTotal": "Final clip",
+    "playerExport": "Export clip",
+    "playerOpenEditor": "Open in the editor",
+    "playerAudio": "Clip audio",
+    "playerExtractOptions": "Audio extraction options"
   }
 }

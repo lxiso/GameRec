@@ -195,6 +195,22 @@
     "cardMarks_many": "{{count}} marqueurs",
     "librarySelected_one": "{{count}} vidéo sélectionnée",
     "librarySelected_other": "{{count}} vidéos sélectionnées",
-    "librarySelected_many": "{{count}} vidéos sélectionnées"
+    "librarySelected_many": "{{count}} vidéos sélectionnées",
+    "playerBack": "Retour à la liste",
+    "playerSide": "Clip et audio",
+    "playerCuts": "Coupes",
+    "playerNewCut": "Nouvelle coupe",
+    "playerCutsHint": "Créez une coupe pour n'enregistrer que la partie voulue.",
+    "playerPlayCuts": "Lire les coupes",
+    "playerCutRange": "{{start}} à {{end}}",
+    "playerDeleteCut": "Supprimer la coupe {{n}}",
+    "playerSelectedMarker": "Marqueur sélectionné",
+    "playerMarkerAt": "{{name}} à {{time}}",
+    "playerMark": "Marquer",
+    "playerCutTotal": "Clip final",
+    "playerExport": "Exporter le clip",
+    "playerOpenEditor": "Ouvrir dans l'éditeur",
+    "playerAudio": "Audio du clip",
+    "playerExtractOptions": "Options d'extraction de l'audio"
   }
 }

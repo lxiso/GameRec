@@ -1,7 +1,7 @@
 import { useTranslation } from 'react-i18next';
 
 import Clip from '../components/Clip';
-import { useLocation, useParams } from 'react-router-dom';
+import { Link, useLocation, useParams } from 'react-router-dom';
 import { secondsToHHMMSS } from '../helpers/utils';
 import { SyntheticEvent, useContext, useEffect, useRef, useState } from 'react';
 import { postMessage } from '../helpers/messenger';
@@ -11,8 +11,17 @@ import AudioTrackList from '../components/AudioTrackList';
 import { useAudioSelection, useMediaStreams } from '../helpers/libraryStreams';
 import { previewBase, useAudioPreview } from '../helpers/libraryPreview';
 import DraftStatus from '../components/DraftStatus';
-import CutToolbar from '../components/CutToolbar';
-import MarkerToolbar from '../components/MarkerToolbar';
+import CutList from '../components/CutList';
+import MarkerPanel from '../components/MarkerPanel';
+import TimeRuler from '../components/TimeRuler';
+import { Mark } from '../components/MatchLine';
+import { Icon, IconButton } from '../components/Icon';
+import { useLibraryMutations } from '../helpers/libraryMutate';
+import { gameLabel } from '../helpers/libraryImport';
+import { daysAgo } from '../helpers/libraryRows';
+import { makeClip } from '../helpers/montage';
+import { createProject } from '../helpers/montageSession';
+import { montageErrorKey } from './Editor';
 import { readLegacyClips, useEditDraft } from '../helpers/libraryDraft';
 import {
   Cut,
@@ -84,6 +93,16 @@ const EMPTY_EDITOR: Editor = { cuts: [], history: EMPTY_HISTORY };
 const COALESCE_MS = 800;
 let markerSerial = 0;
 
+const VOLUME_KEY = 'playerVolume';
+
+// what a marker of each kind is called
+const MARKER_NAMES: Record<BookmarkType, string> = {
+  [BookmarkType.Manual]: 'playerItem09',
+  [BookmarkType.Kill]: 'settingsHighlightsItem07',
+  [BookmarkType.Death]: 'settingsHighlightsItem09',
+  [BookmarkType.Assist]: 'settingsHighlightsItem08',
+};
+
 const isTextField = (el: EventTarget | null) => {
   const e = el as HTMLElement | null;
   return !!e && (e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT' || e.isContentEditable === true);
@@ -97,7 +116,7 @@ function formatPlaybackRate(rate: number) {
 }
 
 export const Player: React.FC<Props> = ({ videos }) => {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
 
   let { game, video, videoType } = useParams<PlayerParams>();
   // the video that was clicked: by its id when the card gave one (two files with one name in two folders are two videos), else by name
@@ -114,6 +133,13 @@ export const Player: React.FC<Props> = ({ videos }) => {
   const seekWindowElement = useRef<HTMLDivElement>(null);
   const seekBarElement = useRef<HTMLDivElement>(null);
   const targetSeekElement = useRef<HTMLDivElement>(null);
+  const sideElement = useRef<HTMLElement>(null);
+  const [paused, setPaused] = useState(true);
+  const mutations = useLibraryMutations();
+  // what the user chose here, until the list comes with it
+  const [favoritePick, setFavoritePick] = useState<{ id?: string; value: boolean } | null>(null);
+  const [opening, setOpening] = useState(false);
+  const [openError, setOpenError] = useState<string | null>(null);
 
   const [editor, setEditor] = useState<Editor>(EMPTY_EDITOR);
   const editorRef = useRef<Editor>(EMPTY_EDITOR);
@@ -390,7 +416,11 @@ export const Player: React.FC<Props> = ({ videos }) => {
           seekDragging = true;
         } else if (seekWindowElement.current?.contains(element)) {
           if (e.detail === 1) {
-            if (element === seekWindowElement.current) mouseSeek(e);
+            // from any free place of the timeline the time can be taken along
+            if (element === seekWindowElement.current) {
+              mouseSeek(e);
+              seekDragging = true;
+            }
           } else if (e.detail === 2) {
             mouseSeek(e);
           }
@@ -441,6 +471,8 @@ export const Player: React.FC<Props> = ({ videos }) => {
     }
 
     function handleWheelScroll(e: WheelEvent) {
+      // the panel at the side scrolls
+      if (sideElement.current?.contains(e.target as Node)) return;
       if (e.deltaY < 0) {
         if (currentZoom + 1 < ZOOMS.length) setZoom(currentZoom + 1);
       } else if (e.deltaY > 0) {
@@ -475,6 +507,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
     setSelectedBookmarkId(null);
     setBookmarks([]);
     setNotice(null);
+    setOpenError(null);
     lastEdit.current = null;
     apply(EMPTY_EDITOR);
   }, [current?.id]);
@@ -506,12 +539,9 @@ export const Player: React.FC<Props> = ({ videos }) => {
       (currentTime / videoElement.current!.duration) * 100
     }% - 3px)`;
     targetSeekElement.current!.style.left = seekBarElement.current!.offsetLeft + 6 + 'px';
-    targetSeekElement.current!.scrollIntoView({
-      behavior: 'auto',
-      block: 'center',
-      inline: 'center',
-    });
-    timelineElement.current!.scrollTop = 0;
+    // the current time stays in the middle; only the timeline scrolls, not the page
+    const view = timelineElement.current!;
+    view.scrollLeft = targetSeekElement.current!.offsetLeft - view.offsetLeft - view.clientWidth / 2;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentZoom]);
 
@@ -745,59 +775,378 @@ export const Player: React.FC<Props> = ({ videos }) => {
     seekBarElement.current!.style.left = `calc(${(time / durationNow()) * 100}% - 3px)`;
   }
 
+  function togglePlay() {
+    if (videoElement.current?.paused) videoElement.current.play();
+    else videoElement.current?.pause();
+  }
+
+  function selectCut(cut: Cut) {
+    setSelectedId(cut.id);
+    if (!videoElement.current) return;
+    videoElement.current.currentTime = cut.start;
+    setCurrentTime(cut.start);
+  }
+
+  // a project of the editor with the cuts, or with the whole video when there are none
+  function openInEditor() {
+    const id = current?.id;
+    if (!id || opening) return;
+    draft.flush();
+    const segments = cutsToSegments(editorRef.current.cuts, durationNow());
+    const whole = segments.length === 0 ? makeClip(id, durationNow()) : null;
+    const clips = whole ? [whole] : segments.map(({ start, end }) => ({ ...makeClip(id, end)!, start, end }));
+    if (clips.length === 0) return;
+    setOpening(true);
+    setOpenError(null);
+    createProject(t('editorNewName', { date: new Date().toLocaleDateString(i18n.language) }), clips, (project, code) => {
+      setOpening(false);
+      if (project) window.location.hash = `/editor/${project}`;
+      else setOpenError(t(montageErrorKey(code)));
+    });
+  }
+
+  const length = durationNow();
+  const back = videoType === 'Clips' ? '/clips' : '/';
+  const favorite = favoritePick && favoritePick.id === current?.id ? favoritePick.value : current?.favorite === true;
+  const markerName = (bookmark: BookmarkInterface) =>
+    bookmark.label || t(MARKER_NAMES[bookmark.type] ?? MARKER_NAMES[BookmarkType.Manual]);
+  const recorded = current ? new Date(current.date) : null;
+  const when = () => {
+    if (!recorded || isNaN(recorded.getTime())) return '';
+    const hour = recorded.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
+    const ago = daysAgo(recorded, new Date());
+    if (ago === 0) return t('libraryToday', { date: hour });
+    if (ago === 1) return t('libraryYesterday', { date: hour });
+    return `${recorded.toLocaleDateString(i18n.language)}, ${hour}`;
+  };
+  const { win, kills, deaths } = current?.metadata ?? {};
+  const score = [
+    win == null ? null : t(win ? 'cardWin' : 'cardLoss'),
+    kills != null && deaths != null ? `${kills}/${deaths}` : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const divider = <span aria-hidden className='mx-1 h-6 w-px flex-none bg-line' />;
+
   return (
-    // the video takes what the timeline, the controls and the tools leave, and never less than half: beyond that the page scrolls
-    <div className='h-full flex flex-col overflow-y-auto'>
-      <div
-        className='relative flex flex-1 w-full min-h-[55%] bg-black justify-center cursor-pointer'
-        onClick={() => {
-          videoElement.current?.paused
-            ? videoElement.current?.play()
-            : videoElement.current?.pause();
-        }}
-      >
-        <video
-          ref={videoElement}
-          className='absolute h-full'
-          src={current?.mediaUrl ?? `${folder}/${game}/${video}`}
-          onLoadedMetadata={handleVideoLoad}
-          onTimeUpdate={handleVideoPlaying}
-          onPause={() => setPlaybackClips(-1)}
-        />
+    // under the top bar, over the margins the other pages have. In a narrow window the panel goes below and the page scrolls
+    <div className='absolute inset-x-0 bottom-0 top-14 flex flex-col overflow-y-auto md:overflow-hidden'>
+      <div className='contents md:flex md:min-h-0 md:flex-1'>
+        <div
+          data-testid='player-video'
+          className='relative order-1 h-[45vh] min-w-0 flex-none cursor-pointer bg-black md:order-none md:h-auto md:flex-1'
+          onClick={togglePlay}
+        >
+          <video
+            ref={videoElement}
+            className='absolute inset-0 h-full w-full object-contain'
+            src={current?.mediaUrl ?? `${folder}/${game}/${video}`}
+            onLoadedMetadata={handleVideoLoad}
+            onTimeUpdate={handleVideoPlaying}
+            onPlay={() => setPaused(false)}
+            onPause={() => {
+              setPaused(true);
+              setPlaybackClips(-1);
+            }}
+          />
+        </div>
+
+        <aside
+          ref={sideElement}
+          data-testid='player-tools'
+          aria-label={t('playerSide')}
+          className='order-3 flex flex-none flex-col gap-5 bg-panel p-4 md:order-none md:w-[300px] md:overflow-y-auto xl:w-[340px]'
+        >
+          <header className='flex items-center'>
+            <Link
+              to={back}
+              aria-label={t('playerBack')}
+              title={t('playerBack')}
+              className='-ml-2 flex h-10 w-10 flex-none items-center justify-center rounded-lg hover:bg-raised'
+            >
+              <Icon name='back' />
+            </Link>
+            <div className='min-w-0 flex-1'>
+              <h1 className='truncate text-[17px] font-semibold leading-6'>{gameLabel(t, game)}</h1>
+              <p className='truncate text-[13px] text-muted'>{[when(), score].filter(Boolean).join('. ')}</p>
+            </div>
+            {hasId && (
+              <IconButton
+                icon='star'
+                filled={favorite}
+                className={favorite ? 'text-warn' : 'text-muted'}
+                label={t(favorite ? 'libraryUnfavorite' : 'libraryFavorite')}
+                aria-pressed={favorite}
+                onClick={() => {
+                  setFavoritePick({ id: current!.id, value: !favorite });
+                  mutations.mutate(favorite ? 'unfavorite' : 'favorite', [current!.id!]);
+                }}
+              />
+            )}
+            {current && (
+              <IconButton
+                icon='folder'
+                className='text-muted'
+                label={t('componentsCardItem02')}
+                onClick={() =>
+                  hasId
+                    ? postMessage('LibraryShowInFolder', { id: current.id })
+                    : postMessage('ShowInFolder', { filePath: `${game}/${video}` })
+                }
+              />
+            )}
+            {videoType === 'Clips' && !external && (
+              <IconButton icon='upload' className='text-muted' label={t('playerItem10')} onClick={() => handleUpload()} />
+            )}
+          </header>
+
+          <DraftStatus
+            status={draft.status}
+            saveState={draft.saveState}
+            conflict={draft.conflict != null}
+            onRetry={draft.retry}
+            onKeepMine={draft.keepMine}
+            onUseHost={draft.useHost}
+          />
+          <CutList
+            cuts={cuts}
+            selected={selectedCut}
+            duration={length}
+            notice={notice}
+            playing={playbackClips !== -1}
+            onPlay={handlePlayClips}
+            onAdd={addNow}
+            onSelect={selectCut}
+            onDelete={deleteNow}
+            onBounds={(start, end) => selectedId != null && boundsNow(selectedId, start, end)}
+          />
+          <MarkerPanel
+            selected={
+              selectedBookmark
+                ? { id: selectedBookmark.id, time: (selectedBookmark.time / 100) * length, label: selectedBookmark.label }
+                : null
+            }
+            duration={length}
+            editable={!external}
+            onChange={moveAndLabelMarker}
+            onJump={() => jumpToMarker(selectedBookmark)}
+            onCutAround={cutAroundMarker}
+            onDelete={() => {
+              if (!selectedBookmark || external) return;
+              saveBookmarks(bookmarks.filter((bookmark) => bookmark.id !== selectedBookmark.id));
+              setSelectedBookmarkId(null);
+            }}
+          />
+          <AudioTrackList
+            status={streams.status}
+            code={streams.code}
+            streams={streams.streams}
+            selected={audio.selected}
+            muted={audio.muted}
+            disabled={isActive(exporting.state)}
+            onToggle={audio.toggle}
+            onAll={audio.selectAll}
+            onNone={audio.selectNone}
+            onRetry={streams.retry}
+            format={audioFormat}
+            onFormat={setAudioFormat}
+            onExtract={handleExtractTrack}
+            cutCount={cuts.length}
+            preview={
+              current?.id && previewAddress
+                ? {
+                    track: previewTrack,
+                    status: preview.status,
+                    code: preview.code,
+                    onSelect: (track) => setPreviewPick({ mediaId: current.id, track }),
+                    onRetry: preview.retry,
+                  }
+                : undefined
+            }
+          />
+
+          <div className='-mx-4 -mb-4 mt-auto flex flex-col gap-2 border-t bg-panel p-4 md:sticky md:-bottom-4'>
+            <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
+            {cuts.length > 0 && (
+              <>
+                <div className='flex justify-between text-sm'>
+                  <span>{t('playerCutTotal')}</span>
+                  <span className='font-semibold'>{secondsToHHMMSS(totalLength(cuts))}</span>
+                </div>
+                <button
+                  type='button'
+                  title={t('playerItem08')}
+                  className='btn btn-accent h-11'
+                  disabled={isActive(exporting.state)}
+                  onClick={() => handleSaveClips()}
+                >
+                  {t('playerExport')}
+                </button>
+              </>
+            )}
+            {hasId && (
+              <button type='button' className='btn h-11' disabled={opening} onClick={openInEditor}>
+                {t('playerOpenEditor')}
+              </button>
+            )}
+            {openError && (
+              <span role='alert' className='text-[13px] text-danger'>
+                {openError}
+              </span>
+            )}
+          </div>
+        </aside>
       </div>
 
-      <div className='flex flex-none h-20 grid grid-flow-row'>
-        <div
-          ref={timelineElement}
-          className='w-full h-full overflow-x-scroll overflow-y-hidden bg-panel'
-        >
-          <div
-            style={{
-              height: '1.1rem',
-              width: `calc(${ZOOMS[currentZoom]}% - 12px)`,
+      <section aria-label={t('libraryTimeline')} className='order-2 flex flex-none flex-col gap-1 border-t px-4 pb-3 pt-2 md:order-none'>
+        <div data-testid='player-controls' className='flex flex-wrap items-center gap-x-1'>
+          <IconButton
+            icon={paused ? 'play' : 'pause'}
+            label={t(paused ? 'playerItem01' : 'playerItem02')}
+            onClick={togglePlay}
+          />
+          <IconButton
+            icon='rewind'
+            label={t('playerItem03')}
+            onClick={() => (videoElement.current!.currentTime -= 5)}
+          />
+          <span className='px-2 text-base'>
+            <span className='font-semibold'>{secondsToHHMMSS(currentTime || 0)}</span>
+            <span className='text-muted'> / {secondsToHHMMSS(length || 0)}</span>
+          </span>
+          <label className='flex items-center gap-2 px-1' title={t('playerItem05')}>
+            <Icon name='volume' />
+            <input
+              ref={volumeSliderElement}
+              type='range'
+              min='0'
+              max='100'
+              step='1'
+              className='w-20'
+              aria-label={t('playerItem05')}
+              defaultValue={localStorage.getItem(VOLUME_KEY) ?? 50}
+              onChange={(e) => {
+                localStorage.setItem(VOLUME_KEY, e.target.value);
+                if (videoElement.current) videoElement.current.volume = parseInt(e.target.value) / 100;
+              }}
+              // the keys go back to the video
+              onPointerUp={(e) => e.currentTarget.blur()}
+            />
+          </label>
+          <select
+            aria-label={t('playerItem04')}
+            title={t('playerItem04')}
+            className='h-10 cursor-pointer rounded-lg bg-ground !py-0 !pl-3 text-sm hover:bg-raised'
+            value={currentPlaybackRate}
+            onChange={(e) => {
+              handlePlaybackRate(Number(e.target.value));
+              e.target.blur();
             }}
-            className='inline-block mx-1.5 grid grid-flow-col bg-panel border-line border-l-2'
           >
-            <div className='border-line border-r-2'></div>
-            <div className='border-line border-r-2'></div>
-            <div className='border-line border-r-2'></div>
-            <div className='border-line border-r-2'></div>
-            <div className='border-line border-r-2'></div>
-            <div className='border-line border-r-2'></div>
+            {PLAYBACK_RATES.map((rate) => (
+              <option key={rate} value={rate} className='bg-panel'>
+                {formatPlaybackRate(rate)}
+              </option>
+            ))}
+          </select>
+          {divider}
+          <IconButton
+            icon='back'
+            label={t('markerPrevious')}
+            disabled={bookmarks.length === 0}
+            onClick={() => jumpRelativeMarker(-1)}
+          />
+          {selectedBookmark && (
+            <span className='flex min-w-0 items-center gap-2 px-1 text-sm'>
+              <svg aria-hidden width='14' height='14' viewBox='0 0 12 12' fill='none' className='flex-none'>
+                <Mark type={selectedBookmark.type} />
+              </svg>
+              <span className='max-w-[14rem] truncate'>
+                {t('playerMarkerAt', {
+                  name: markerName(selectedBookmark),
+                  time: secondsToHHMMSS((selectedBookmark.time / 100) * length || 0),
+                })}
+              </span>
+            </span>
+          )}
+          <IconButton
+            icon='next'
+            label={t('markerNext')}
+            disabled={bookmarks.length === 0}
+            onClick={() => jumpRelativeMarker(1)}
+          />
+          <div className='ml-auto flex flex-wrap items-center gap-x-1' role='toolbar' aria-label={t('cutToolbar')}>
+            <button
+              type='button'
+              title={t('playerItem09')}
+              className='btn btn-quiet h-10 px-3'
+              disabled={external}
+              onClick={() => handleAddBookmark()}
+            >
+              <Icon name='mark' size={18} />
+              {t('playerMark')}
+            </button>
+            <button type='button' title={t('playerItem07')} className='btn btn-quiet h-10 px-3' onClick={addNow}>
+              <Icon name='cut' size={18} />
+              {t('playerNewCut')}
+            </button>
+            {divider}
+            <IconButton
+              icon='split'
+              label={t('cutSplit')}
+              title={`${t('cutSplit')} (S)`}
+              aria-keyshortcuts='S'
+              disabled={
+                !editing() || cutAt(cuts, videoElement.current?.currentTime ?? currentTime, selectedId) == null
+              }
+              onClick={splitNow}
+            />
+            <IconButton
+              icon='undo'
+              label={t('cutUndo')}
+              title={`${t('cutUndo')} (Ctrl+Z)`}
+              aria-keyshortcuts='Control+Z'
+              disabled={!editing() || editor.history.past.length === 0}
+              onClick={undoNow}
+            />
+            <IconButton
+              icon='redo'
+              label={t('cutRedo')}
+              title={`${t('cutRedo')} (Ctrl+Shift+Z)`}
+              aria-keyshortcuts='Control+Shift+Z Control+Y'
+              disabled={!editing() || editor.history.future.length === 0}
+              onClick={redoNow}
+            />
+            {divider}
+            <IconButton
+              icon='minus'
+              label={t('playerItem11')}
+              disabled={currentZoom === 0}
+              onClick={() => setZoom(currentZoom - 1)}
+            />
+            <span className='w-14 text-center text-sm'>{`${ZOOMS[currentZoom]}%`}</span>
+            <IconButton
+              icon='plus'
+              label={t('playerItem12')}
+              disabled={currentZoom === ZOOMS.length - 1}
+              onClick={() => setZoom(currentZoom + 1)}
+            />
+          </div>
+        </div>
+
+        <div ref={timelineElement} className='overflow-x-auto overflow-y-hidden px-2.5 pb-1'>
+          <div style={{ width: `${ZOOMS[currentZoom]}%` }}>
+            <TimeRuler duration={length} zoom={ZOOMS[currentZoom]} />
           </div>
           <div
             ref={seekWindowElement}
-            style={{
-              height: '45px',
-              width: `calc(${ZOOMS[currentZoom]}% - 12px)`,
-            }}
-            className='inline-block mx-1.5 relative bg-ground'
+            style={{ width: `${ZOOMS[currentZoom]}%` }}
+            className='relative h-[84px] cursor-pointer'
           >
-            <div
-              ref={seekBarElement}
-              style={{ width: '6px', left: '-3px' }}
-              className='z-30 absolute bg-danger rounded-lg h-full cursor-ew-resize'
-            />
+            <div className='pointer-events-none absolute inset-x-0 bottom-0 top-7 rounded-md bg-panel ring-1 ring-inset ring-line/60' />
+            <div ref={seekBarElement} className='absolute z-30 h-full w-1.5 cursor-ew-resize' style={{ left: '-3px' }}>
+              <div className='pointer-events-none mx-auto h-full w-0.5 rounded-full bg-ink' />
+            </div>
             {duration > 0 &&
               shownCuts.map((cut, i) => {
                 const dragging = drag?.id === cut.id;
@@ -828,6 +1177,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                     type={bookmark.type}
                     auto={bookmark.source === 'auto'}
                     label={bookmark.label}
+                    name={t(MARKER_NAMES[bookmark.type] ?? MARKER_NAMES[BookmarkType.Manual])}
                     selected={bookmark.id === selectedBookmarkId}
                     onFocus={() => setSelectedBookmarkId(bookmark.id)}
                     onNudge={external ? undefined : (seconds) => nudgeMarker(bookmark, seconds)}
@@ -835,372 +1185,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 );
               })}
           </div>
-          <div
-            ref={targetSeekElement}
-            style={{ height: 'calc(100%)', width: '6px', left: '3px' }}
-            className='relative bg-good rounded-lg h-full cursor-ew-resize'
-          />
+          {/* follows the current time, for the timeline to scroll to it when the zoom changes */}
+          <div ref={targetSeekElement} aria-hidden className='relative h-px w-1.5' style={{ left: '3px' }} />
         </div>
-      </div>
-
-      <div data-testid='player-controls' className='flex flex-none grid grid-flow-col'>
-        <div className='flex justify-start'>
-          <div className='border-2 rounded-b-lg'>
-            <button
-              title={`${videoElement.current?.paused ? t('playerItem01') : t('playerItem02')}`}
-              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-              type='button'
-              onClick={() => {
-                videoElement.current?.paused
-                  ? videoElement.current?.play()
-                  : videoElement.current?.pause();
-              }}
-            >
-              {videoElement.current?.paused ? (
-                <svg
-                  xmlns='http://www.w3.org/2000/svg'
-                  width='16'
-                  height='16'
-                  fill='currentColor'
-                  className='align-bottom inline'
-                  viewBox='0 0 16 16'
-                >
-                  <path d='m11.596 8.697-6.363 3.692c-.54.313-1.233-.066-1.233-.697V4.308c0-.63.692-1.01 1.233-.696l6.363 3.692a.802.802 0 0 1 0 1.393z' />
-                </svg>
-              ) : (
-                <svg
-                  xmlns='http://www.w3.org/2000/svg'
-                  width='16'
-                  height='16'
-                  fill='currentColor'
-                  className='align-bottom inline'
-                  viewBox='0 0 16 16'
-                >
-                  <path d='M5.5 3.5A1.5 1.5 0 0 1 7 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5zm5 0A1.5 1.5 0 0 1 12 5v6a1.5 1.5 0 0 1-3 0V5a1.5 1.5 0 0 1 1.5-1.5z' />
-                </svg>
-              )}
-            </button>
-            <button
-              title={t('playerItem03')}
-              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-              type='button'
-              onClick={() => (videoElement.current!.currentTime -= 5)}
-            >
-              <svg
-                xmlns='http://www.w3.org/2000/svg'
-                width='16'
-                height='16'
-                fill='currentColor'
-                className='align-bottom inline'
-                viewBox='0 0 16 16'
-              >
-                <path
-                  fillRule='evenodd'
-                  d='M8 3a5 5 0 1 1-4.546 2.914.5.5 0 0 0-.908-.417A6 6 0 1 0 8 2v1z'
-                />
-                <path d='M8 4.466V.534a.25.25 0 0 0-.41-.192L5.23 2.308a.25.25 0 0 0 0 .384l2.36 1.966A.25.25 0 0 0 8 4.466z' />
-              </svg>
-            </button>
-            <div className='relative z-40 inline-block text-left dropdown'>
-              <button
-                title={t('playerItem04')}
-                className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-                type='button'
-                aria-haspopup='true'
-                aria-expanded='true'
-                aria-controls='headlessui-menu-items-117'
-              >
-                {formatPlaybackRate(currentPlaybackRate)}
-              </button>
-              <div className='absolute -top-1/3 opacity-0 invisible dropdown-menu transition-all duration-300 transform'>
-                <div
-                  className='absolute transform -translate-y-full left-0 w-auto origin-top-left menu'
-                  aria-labelledby='headlessui-menu-button-1'
-                  id='headlessui-menu-items-117'
-                  role='menu'
-                >
-                  {PLAYBACK_RATES.map((rate) => (
-                    <div
-                      key={rate}
-                      className='menu-item'
-                      onClick={() => handlePlaybackRate(rate)}
-                    >
-                      {formatPlaybackRate(rate)}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </div>
-            <div className='relative z-40 inline-block text-left dropdown'>
-              <button
-                title={t('playerItem05')}
-                className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-                type='button'
-                aria-haspopup='true'
-                aria-expanded='true'
-                aria-controls='headlessui-menu-items-117'
-              >
-                <svg
-                  xmlns='http://www.w3.org/2000/svg'
-                  width='16'
-                  height='16'
-                  fill='currentColor'
-                  className='align-bottom inline'
-                  viewBox='0 0 16 16'
-                >
-                  <path d='M11.536 14.01A8.473 8.473 0 0 0 14.026 8a8.473 8.473 0 0 0-2.49-6.01l-.708.707A7.476 7.476 0 0 1 13.025 8c0 2.071-.84 3.946-2.197 5.303l.708.707z' />
-                  <path d='M10.121 12.596A6.48 6.48 0 0 0 12.025 8a6.48 6.48 0 0 0-1.904-4.596l-.707.707A5.483 5.483 0 0 1 11.025 8a5.483 5.483 0 0 1-1.61 3.89l.706.706z' />
-                  <path d='M8.707 11.182A4.486 4.486 0 0 0 10.025 8a4.486 4.486 0 0 0-1.318-3.182L8 5.525A3.489 3.489 0 0 1 9.025 8 3.49 3.49 0 0 1 8 10.475l.707.707zM6.717 3.55A.5.5 0 0 1 7 4v8a.5.5 0 0 1-.812.39L3.825 10.5H1.5A.5.5 0 0 1 1 10V6a.5.5 0 0 1 .5-.5h2.325l2.363-1.89a.5.5 0 0 1 .529-.06z' />
-                </svg>
-              </button>
-              <div className='absolute -top-1/3 opacity-0 invisible dropdown-menu transition-all duration-300 transform'>
-                <div
-                  className='absolute transform -translate-y-full left-0 w-auto origin-top-left menu'
-                  aria-labelledby='headlessui-menu-button-1'
-                  id='headlessui-menu-items-117'
-                  role='menu'
-                >
-                  <div
-                    className='text-muted flex justify-between w-full px-4 py-2 text-sm leading-5 text-left'
-                    role='menuitem'
-                  >
-                    <input
-                      ref={volumeSliderElement}
-                      type='range'
-                      min='0'
-                      max='100'
-                      step='1'
-                      onChange={(e) => {
-                        if (videoElement.current) {
-                          videoElement.current.volume =
-                            parseInt((e.target as HTMLInputElement).value) / 100;
-                        }
-                      }}
-                    />
-                  </div>
-                </div>
-              </div>
-            </div>
-            <span className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'>
-              {`${secondsToHHMMSS(currentTime)} / ${secondsToHHMMSS(
-                videoElement.current?.duration || 0,
-              )}`}
-            </span>
-          </div>
-        </div>
-
-        <div className='flex justify-center'>
-          {cuts.length > 0 && (
-            <div className='border-2 rounded-b-lg'>
-              <span
-                title={`${playbackClips === -1 ? t('playerItem01') : t('playerItem06')} ${t(
-                  'playerItem07',
-                )}${cuts.length > 1 ? 's' : ''}`}
-                className='cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-                onClick={() => handlePlayClips()}
-              >
-                {playbackClips === -1 ? (
-                  <svg
-                    xmlns='http://www.w3.org/2000/svg'
-                    width='16'
-                    height='16'
-                    fill='currentColor'
-                    className='-mt-0.5 align-center mr-2 inline'
-                    viewBox='0 0 16 16'
-                  >
-                    <path d='M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z' />
-                    <path d='M6.271 5.055a.5.5 0 0 1 .52.038l3.5 2.5a.5.5 0 0 1 0 .814l-3.5 2.5A.5.5 0 0 1 6 10.5v-5a.5.5 0 0 1 .271-.445z' />
-                  </svg>
-                ) : (
-                  <svg
-                    xmlns='http://www.w3.org/2000/svg'
-                    width='16'
-                    height='16'
-                    fill='currentColor'
-                    className='-mt-0.5 align-center mr-2 inline'
-                    viewBox='0 0 16 16'
-                  >
-                    <path d='M8 15A7 7 0 1 1 8 1a7 7 0 0 1 0 14zm0 1A8 8 0 1 0 8 0a8 8 0 0 0 0 16z' />
-                    <path d='M5 6.5A1.5 1.5 0 0 1 6.5 5h3A1.5 1.5 0 0 1 11 6.5v3A1.5 1.5 0 0 1 9.5 11h-3A1.5 1.5 0 0 1 5 9.5v-3z' />
-                  </svg>
-                )}
-                {cuts.length} Clip{cuts.length > 1 && 's'}: {secondsToHHMMSS(totalLength(cuts))}
-              </span>
-              <button
-                title={`${t('playerItem08')}${cuts.length > 1 ? 's' : ''}`}
-                type='button'
-                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-                disabled={isActive(exporting.state)}
-                onClick={() => handleSaveClips()}
-              >
-                <svg
-                  xmlns='http://www.w3.org/2000/svg'
-                  width='16'
-                  height='16'
-                  fill='currentColor'
-                  className='align-bottom inline'
-                  viewBox='0 0 16 16'
-                >
-                  <path d='M2 1a1 1 0 0 0-1 1v12a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V2a1 1 0 0 0-1-1H9.5a1 1 0 0 0-1 1v4.5h2a.5.5 0 0 1 .354.854l-2.5 2.5a.5.5 0 0 1-.708 0l-2.5-2.5A.5.5 0 0 1 5.5 6.5h2V2a2 2 0 0 1 2-2H14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2V2a2 2 0 0 1 2-2h2.5a.5.5 0 0 1 0 1H2z' />
-                </svg>
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className='flex justify-end'>
-          <div className='border-2 rounded-b-lg bg-raised overflow-hidden flex items-center'>
-            <button
-              title={t('playerItem09')}
-              disabled={external}
-              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-              type='button'
-              onClick={() => handleAddBookmark()}
-            >
-              <svg
-                width='16px'
-                height='16px'
-                fill='currentColor'
-                viewBox='0 0 24 24'
-                id='magicoon-Filled'
-                xmlns='http://www.w3.org/2000/svg'
-              >
-                <defs></defs>
-                <title>{t('playerItem09')}</title>
-                <g id='bookmark-Filled'>
-                  <path
-                    id='bookmark-Filled-2'
-                    data-name='bookmark-Filled'
-                    d='M19.5,7V20a1.5,1.5,0,0,1-2.354,1.233l-4.863-3.367a.5.5,0,0,0-.57,0L6.854,21.231A1.5,1.5,0,0,1,4.5,20V7A4.505,4.505,0,0,1,9,2.5h6A4.505,4.505,0,0,1,19.5,7Z'
-                  />
-                </g>
-              </svg>
-            </button>
-
-            {videoType === 'Clips' && !external ? (
-              <button
-                title={t('playerItem10')}
-                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-on-accent transition duration-150 ease-in-out bg-accent hover:bg-accent-hover'
-                type='button'
-                onClick={() => handleUpload()}
-              >
-                <svg
-                  xmlns='http://www.w3.org/2000/svg'
-                  width='16'
-                  height='16'
-                  fill='currentColor'
-                  className='align-bottom inline'
-                  viewBox='0 0 16 16'
-                >
-                  <path d='M.5 9.9a.5.5 0 0 1 .5.5v2.5a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-2.5a.5.5 0 0 1 1 0v2.5a2 2 0 0 1-2 2H2a2 2 0 0 1-2-2v-2.5a.5.5 0 0 1 .5-.5z' />
-                  <path d='M7.646 1.146a.5.5 0 0 1 .708 0l3 3a.5.5 0 0 1-.708.708L8.5 2.707V11.5a.5.5 0 0 1-1 0V2.707L5.354 4.854a.5.5 0 1 1-.708-.708l3-3z' />
-                </svg>
-              </button>
-            ) : (
-              <button
-                title={t('playerItem07')}
-                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-                type='button'
-                onClick={addNow}
-              >
-                <svg
-                  xmlns='http://www.w3.org/2000/svg'
-                  width='16'
-                  height='16'
-                  fill='currentColor'
-                  className='align-bottom inline'
-                  viewBox='0 0 16 16'
-                >
-                  <path d='M3.5 3.5c-.614-.884-.074-1.962.858-2.5L8 7.226 11.642 1c.932.538 1.472 1.616.858 2.5L8.81 8.61l1.556 2.661a2.5 2.5 0 1 1-.794.637L8 9.73l-1.572 2.177a2.5 2.5 0 1 1-.794-.637L7.19 8.61 3.5 3.5zm2.5 10a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0zm7 0a1.5 1.5 0 1 0-3 0 1.5 1.5 0 0 0 3 0z' />
-                </svg>
-              </button>
-            )}
-            <span
-              title={t('playerItem11')}
-              className='text-center cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-12 h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-              onClick={() => {
-                if (currentZoom - 1 > -1) setZoom(currentZoom - 1);
-              }}
-            >
-              -
-            </span>
-            <span className='text-center w-auto h-full flex justify-center items-center px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'>
-              {`${ZOOMS[currentZoom]}%`}
-            </span>
-            <span
-              title={t('playerItem12')}
-              className='text-center cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-12 h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
-              onClick={() => {
-                if (currentZoom + 1 < ZOOMS.length) setZoom(currentZoom + 1);
-              }}
-            >
-              +
-            </span>
-          </div>
-        </div>
-      </div>
-
-      {/* one under the other, below the row of the controls: inside it each would be a column of its own */}
-      <div data-testid='player-tools' className='flex flex-none flex-col'>
-        <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
-        <CutToolbar
-          canUndo={editing() && editor.history.past.length > 0}
-          canRedo={editing() && editor.history.future.length > 0}
-          canSplit={editing() && cutAt(cuts, videoElement.current?.currentTime ?? currentTime, selectedId) != null}
-          selected={selectedCut}
-          duration={durationNow()}
-          notice={notice}
-          onUndo={undoNow}
-          onRedo={redoNow}
-          onSplit={splitNow}
-          onDelete={() => deleteNow(selectedId)}
-          onBounds={(start, end) => selectedId != null && boundsNow(selectedId, start, end)}
-        />
-        <MarkerToolbar
-          selected={selectedBookmark ? { id: selectedBookmark.id, time: (selectedBookmark.time / 100) * durationNow(), label: selectedBookmark.label } : null}
-          duration={durationNow()}
-          editable={!external}
-          onChange={moveAndLabelMarker}
-          onJump={() => jumpToMarker(selectedBookmark)}
-          onPrevious={() => jumpRelativeMarker(-1)}
-          onNext={() => jumpRelativeMarker(1)}
-          onCutAround={cutAroundMarker}
-          onDelete={() => {
-            if (!selectedBookmark || external) return;
-            saveBookmarks(bookmarks.filter((bookmark) => bookmark.id !== selectedBookmark.id));
-            setSelectedBookmarkId(null);
-          }}
-        />
-        <DraftStatus
-          status={draft.status}
-          saveState={draft.saveState}
-          conflict={draft.conflict != null}
-          onRetry={draft.retry}
-          onKeepMine={draft.keepMine}
-          onUseHost={draft.useHost}
-        />
-        <AudioTrackList
-          status={streams.status}
-          code={streams.code}
-          streams={streams.streams}
-          selected={audio.selected}
-          muted={audio.muted}
-          disabled={isActive(exporting.state)}
-          onToggle={audio.toggle}
-          onAll={audio.selectAll}
-          onNone={audio.selectNone}
-          onRetry={streams.retry}
-          format={audioFormat}
-          onFormat={setAudioFormat}
-          onExtract={handleExtractTrack}
-          cutCount={cuts.length}
-          preview={
-            current?.id && previewAddress
-              ? { track: previewTrack, status: preview.status, code: preview.code, onSelect: (track) => setPreviewPick({ mediaId: current.id, track }), onRetry: preview.retry }
-              : undefined
-          }
-        />
-      </div>
+      </section>
     </div>
   );
 };

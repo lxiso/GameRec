@@ -543,14 +543,13 @@ describe('the audio track preview in the Player', () => {
     expect(lastPrepare().mediaId).toBe('b');
   });
 
-  it('the tools are below the controls, not columns of their row (they once left no height to the video)', () => {
+  it('the tools are at the side of the video, which scrolls by itself, and not above or below it (they once left it no height)', () => {
     open();
-    const row = screen.getByTestId('player-controls');
-    expect(row.children.length).toBe(3);
     const tools = screen.getByTestId('player-tools');
     expect(tools.contains(screen.getByTestId('audio-tracks'))).toBe(true);
-    expect(tools.querySelectorAll('[role=toolbar]').length).toBe(2);
-    expect(tools.previousElementSibling).toBe(row);
+    expect(tools.previousElementSibling).toBe(screen.getByTestId('player-video'));
+    expect(tools.contains(screen.getByTestId('player-controls'))).toBe(false);
+    expect(screen.getByTestId('player-video').contains(videoEl)).toBe(true);
   });
 
   it('a video opened as a file is previewed from where the host says it serves its media, and not without it', () => {
