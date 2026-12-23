@@ -98,10 +98,18 @@ namespace RePlays.Utils {
             return path;
         }
 
+        // a Linux account without a videos folder gives no answer for it, and "Plays" alone would be inside the folder the app
+        // was started from
+        public static string DefaultPlaysFolder() {
+            string videos = Environment.GetFolderPath(Environment.SpecialFolder.MyVideos);
+            if (string.IsNullOrEmpty(videos)) videos = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Videos");
+            return Path.Join(videos, "Plays");
+        }
+
         public static string GetPlaysFolder() {
             var videoSaveDir = SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
             if (!DriveInfo.GetDrives().Where(drive => drive.Name.StartsWith(videoSaveDir[..1])).Any()) {
-                SettingsService.Settings.storageSettings.videoSaveDir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.MyVideos), "Plays");
+                SettingsService.Settings.storageSettings.videoSaveDir = DefaultPlaysFolder();
                 SettingsService.SaveSettings();
 #if WINDOWS
                 if (WindowsInterface.webView2 == null) {

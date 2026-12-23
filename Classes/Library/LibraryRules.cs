@@ -38,6 +38,14 @@ namespace RePlays.Library {
         }
     }
 
+    // what cannot be in the name of a file or folder. The same on every system: on Linux only '/' is refused by the system
+    // itself, but the recordings may be on a disk that Windows also reads, or be copied to one
+    public static class PortableNames {
+        const string Refused = "<>:\"/\\|?*";
+
+        public static bool IsRefused(char c) => char.IsControl(c) || Refused.Contains(c);
+    }
+
     public static class GameNames {
         public const int MaxLength = 100;
         static readonly string[] Reserved = ["CON", "PRN", "AUX", "NUL", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"];
@@ -48,7 +56,7 @@ namespace RePlays.Library {
             if (string.IsNullOrWhiteSpace(name)) return null;
             var text = new StringBuilder();
             foreach (char c in name.Trim()) {
-                if (Array.IndexOf(Path.GetInvalidFileNameChars(), c) >= 0 || c == ':' || char.IsControl(c)) continue;
+                if (PortableNames.IsRefused(c)) continue;
                 text.Append(c);
             }
             string result = text.ToString().Trim().TrimEnd('.', ' ');

@@ -142,6 +142,8 @@ namespace RePlays.Library {
             catch (Exception e) when (e is ArgumentException or NotSupportedException or PathTooLongException) {
                 return null;
             }
+            // "/" with its separator cut off: the check that follows refuses it for being too broad
+            if (canonical.Length == 0) return null;
             var same = store.Roots.FirstOrDefault(r => r.Kind == RootKind.External && !string.IsNullOrEmpty(r.Path) && ImportPaths.SameFolder(r.Path, canonical));
             return same?.Id ?? NewId(canonical);
         }
