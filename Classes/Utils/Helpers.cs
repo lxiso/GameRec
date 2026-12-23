@@ -1,5 +1,6 @@
 using RePlays.Capture;
 using RePlays.Editing;
+using RePlays.Identity;
 using RePlays.Library;
 using RePlays.Recorders;
 using RePlays.Services;
@@ -144,8 +145,9 @@ namespace RePlays.Utils {
 
         // settings, logs, detections and the webview profile. they used to live in the install
         // folder (cfg next to the current version), which velopack's setup wipes when it installs
-        // over an existing install. an installed RePlays keeps them in the roaming AppData folder
-        // (AppData/Roaming/RePlays) instead and moves what it finds in the old place there once.
+        // over an existing install. an installed GameRec keeps them in the roaming AppData folder
+        // (AppData/Roaming/GameRec) instead and moves what it finds in the old place there once.
+        // the data of an installed RePlays is copied there too, RePlays keeps its own (see DataFolderImport).
         // a development build is not installed and keeps using the cfg folder next to its output
         public static string GetCfgFolder() {
             lock (cfgFolderLock) {
@@ -156,7 +158,7 @@ namespace RePlays.Utils {
                     Directory.CreateDirectory(legacyDir);
                     return cfgFolder = legacyDir;
                 }
-                var dir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), @"RePlays/");
+                var dir = Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppIdentity.DataFolder + "/");
                 string moved = null;
                 if (!File.Exists(Path.Join(dir, "userSettings.json")) && File.Exists(Path.Join(legacyDir, "userSettings.json"))) {
                     try {
@@ -173,6 +175,7 @@ namespace RePlays.Utils {
                         moved = $"Could not move the cfg folder from {legacyDir} to {dir}: {exception.Message}";
                     }
                 }
+                moved ??= DataFolderImport.Run(Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppIdentity.RePlaysDataFolder), dir);
                 Directory.CreateDirectory(dir);
                 cfgFolder = dir;
                 if (moved != null) Logger.WriteLine(moved);

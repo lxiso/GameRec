@@ -3,7 +3,8 @@ using System;
 namespace RePlays.Integrations {
     // where the game reads the file that makes it report its state, from the path of its executable
     public static class Cs2ConfigPath {
-        const string FileName = "gamestate_integration_replays.cfg";
+        // the game reads every file of this kind, so the one of RePlays stays next to it
+        const string FileName = "gamestate_integration_gamerec.cfg";
 
         // null when the path is not one of a Counter-Strike installation
         public static string From(string exe) {

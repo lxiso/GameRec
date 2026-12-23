@@ -93,7 +93,7 @@ export const Card: React.FC<Props> = ({
 
     modalCtx?.setData({
       title: 'Upload',
-      context: <UploadModal video={video} game={game} thumb={thumb} makePublic={false} />,
+      context: <UploadModal video={video} game={game} thumb={thumb} />,
       cancel: true,
     });
     modalCtx?.setOpen(true);

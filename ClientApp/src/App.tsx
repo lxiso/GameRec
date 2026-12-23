@@ -329,7 +329,7 @@ function App() {
                     <path d="M1.5 14.5A1.5 1.5 0 0 1 0 13V6a1.5 1.5 0 0 1 1.5-1.5h13A1.5 1.5 0 0 1 16 6v7a1.5 1.5 0 0 1-1.5 1.5h-13zm13-1a.5.5 0 0 0 .5-.5V6a.5.5 0 0 0-.5-.5h-13A.5.5 0 0 0 1 6v7a.5.5 0 0 0 .5.5h13z"/>
                   </svg> */}
                     <Logo className='w-12 h-12 pr-4' />
-                    RePlays
+                    GameRec
                   </div>
 
                   <Link
@@ -491,7 +491,7 @@ function App() {
               <div className='flex flex-col h-screen w-full text-2xl font-semibold text-gray-900 dark:text-white'>
                 <div className='flex-initial'>
                   <div className='bg-gray-900 text-gray-100 flex justify-between lg:hidden'>
-                    <div className='block p-4 text-white font-semibold'>RePlays</div>
+                    <div className='block p-4 text-white font-semibold'>GameRec</div>
                     <button
                       className='p-4 focus:outline-none focus:bg-gray-700'
                       onClick={() => {

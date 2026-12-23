@@ -12,7 +12,7 @@ interface Props {
 }
 
 export const Upload: React.FC<Props> = ({ settings, updateSettings }) => {
-  const [subPage, setSubPage] = useState('RePlays');
+  const [subPage, setSubPage] = useState('Streamable');
 
   const { t } = useTranslation();
 
@@ -22,12 +22,6 @@ export const Upload: React.FC<Props> = ({ settings, updateSettings }) => {
         <div className='w-48 h-full pr-6 border-0 border-r'>
           <div className='inline-block text-base align-bottom pb-2 font-semibold'>
             {t('settingsUploadItem01')}
-          </div>
-          <div
-            onClick={() => setSubPage('RePlays')}
-            className='cursor-pointer flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-blue-700 hover:text-white text-base font-medium'
-          >
-            {t('settingsUploadItem02')}
           </div>
           <div
             onClick={() => setSubPage('Streamable')}
@@ -52,11 +46,6 @@ export const Upload: React.FC<Props> = ({ settings, updateSettings }) => {
           </div>
         </div>
         <div className='flex-auto overflow-auto h-full w-full p-7 pt-0'>
-          {subPage === 'RePlays' ? (
-            <RePlays settings={settings} updateSettings={updateSettings} />
-          ) : (
-            ''
-          )}
           {subPage === 'Streamable' ? (
             <Streamable settings={settings} updateSettings={updateSettings} />
           ) : (
@@ -74,65 +63,6 @@ export const Upload: React.FC<Props> = ({ settings, updateSettings }) => {
           )}
         </div>
       </div>
-    </div>
-  );
-};
-
-const RePlays: React.FC<Props> = ({ settings, updateSettings }) => {
-  const { t } = useTranslation();
-  return (
-    <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <div className='font-semibold'>{t('settingsUploadItem02')}</div>
-      <div className='flex flex-col'>
-        {t('settingsUploadItem06')}
-        <input
-          className={`inline-flex align-middle justify-center w-64 h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800`}
-          type='email'
-          defaultValue={settings === undefined ? '' : settings.rePlaysSettings.email}
-          onBlur={(e) => {
-            if (settings !== undefined) settings.rePlaysSettings.email = e.target.value;
-            updateSettings();
-          }}
-        />
-      </div>
-      <div className='flex flex-col'>
-        {t('settingsUploadItem07')}
-        <input
-          className={`inline-flex align-middle justify-center w-64 h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800`}
-          type='password'
-          defaultValue={settings === undefined ? '' : settings.rePlaysSettings.password}
-          onFocus={(e) => {
-            e.target.value = '';
-          }}
-          onBlur={(e) => {
-            if (settings !== undefined) settings.rePlaysSettings.password = e.target.value;
-            updateSettings();
-          }}
-        />
-      </div>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings === undefined ? false : settings.openAfterUpload}
-          onChange={(e) => {
-            settings!.openAfterUpload = e.target.checked;
-            updateSettings();
-          }}
-        />
-        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>
-          {t('settingsUploadItem20')}
-        </span>
-      </label>
-      <a
-        onClick={(e) => {
-          postMessage('OpenLink', 'https://replays.app');
-        }}
-        className='cursor-pointer'
-        style={{ color: '#17b2b0' }}
-      >
-        {t('settingsUploadItem08')}
-      </a>
     </div>
   );
 };

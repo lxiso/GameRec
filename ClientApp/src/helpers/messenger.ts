@@ -8,7 +8,7 @@ if (
   if (accessToken == null) {
     console.error('No access token in the address: the local server will not accept the connection.');
   }
-  const socket = new WebSocket(`ws://localhost:3001/ws?t=${encodeURIComponent(accessToken ?? '')}`);
+  const socket = new WebSocket(`ws://localhost:3011/ws?t=${encodeURIComponent(accessToken ?? '')}`);
   // Connection opened
   socket.addEventListener('open', (event) => {
     // @ts-ignore

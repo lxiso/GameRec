@@ -19,17 +19,7 @@ export const Help: React.FC<Props> = ({}) => {
         text={t('settingsHelpItem05')}
         width={'auto'}
         onClick={(e) => {
-          postMessage('ShowFolder', 'https://github.com/lulzsun/RePlays/issues');
-        }}
-      />
-
-      <span className='text-gray-700 dark:text-gray-400 mt-4'>{t('settingsHelpItem06')}</span>
-      <span className='font-normal text-sm'>{t('settingsHelpItem07')}</span>
-      <Button
-        text={t('settingsHelpItem08')}
-        width={'auto'}
-        onClick={(e) => {
-          postMessage('ShowFolder', 'https://discordapp.com/invite/Qj2BmZX');
+          postMessage('ShowFolder', 'https://github.com/lxiso/GameRec/issues');
         }}
       />
 

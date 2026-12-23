@@ -19,7 +19,7 @@ namespace RePlays.Classes.Utils {
         static IWebHost server;
         static bool isRunning;
         static List<WebSocket> activeSockets = [];
-        const int Port = 3001;
+        const int Port = RePlays.Identity.AppIdentity.WebServerPort;
 
         // made on every run and kept in memory only. The interface gets it when it is loaded (GetRePlaysURI), the web
         // socket and the media need it to be served (see LocalAccessGate)

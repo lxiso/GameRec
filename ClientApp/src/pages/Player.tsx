@@ -522,7 +522,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
 
     modalCtx?.setData({
       title: 'Upload',
-      context: <UploadModal video={video} game={game} thumb={thumb} makePublic={true} />,
+      context: <UploadModal video={video} game={game} thumb={thumb} />,
       cancel: true,
     });
     modalCtx?.setOpen(true);

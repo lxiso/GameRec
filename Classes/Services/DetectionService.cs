@@ -1,4 +1,5 @@
 using RePlays.Capture;
+using RePlays.Identity;
 using RePlays.Utils;
 using System;
 using System.Collections.Generic;
@@ -123,8 +124,8 @@ namespace RePlays.Services {
                 if (File.Exists(dlPath)) {
                     var hash = GetGitSHA1Hash(dlPath);
                     using var httpClient = new HttpClient();
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", "RePlays Client");
-                    var getTask = httpClient.GetAsync("https://api.github.com/repos/lulzsun/RePlays/contents/Resources/detections/" + file);
+                    httpClient.DefaultRequestHeaders.Add("User-Agent", AppIdentity.UserAgent);
+                    var getTask = httpClient.GetAsync(AppIdentity.DetectionsApiUrl(file));
                     getTask.Wait();
                     if (hash != "" && getTask.Result.Headers.ETag != null && getTask.Result.Headers.ETag.ToString().Contains(hash)) {
                         return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
@@ -132,7 +133,7 @@ namespace RePlays.Services {
                 }
                 // download detections and verify hash
                 using (var httpClient = new HttpClient()) {
-                    var getTask = httpClient.GetStringAsync("https://raw.githubusercontent.com/lulzsun/RePlays/main/Resources/detections/" + file);
+                    var getTask = httpClient.GetStringAsync(AppIdentity.DetectionsDownloadUrl(file));
                     getTask.Wait();
                     result = getTask.Result;
                 }

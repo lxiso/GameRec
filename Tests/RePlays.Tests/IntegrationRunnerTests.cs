@@ -86,9 +86,9 @@ namespace RePlays.Tests {
         }
 
         [Theory]
-        [InlineData(@"C:\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe", @"C:\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\gamestate_integration_replays.cfg")]
-        [InlineData("D:/Games/CS/game/Bin/Win64/CS2.exe", @"D:\Games\CS\game\csgo\cfg\gamestate_integration_replays.cfg")]
-        [InlineData(@"D:\CSGO\csgo.exe", @"D:\CSGO\csgo\cfg\gamestate_integration_replays.cfg")]
+        [InlineData(@"C:\Steam\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe", @"C:\Steam\steamapps\common\Counter-Strike Global Offensive\game\csgo\cfg\gamestate_integration_gamerec.cfg")]
+        [InlineData("D:/Games/CS/game/Bin/Win64/CS2.exe", @"D:\Games\CS\game\csgo\cfg\gamestate_integration_gamerec.cfg")]
+        [InlineData(@"D:\CSGO\csgo.exe", @"D:\CSGO\csgo\cfg\gamestate_integration_gamerec.cfg")]
         [InlineData(@"D:\other\game.exe", null)]
         [InlineData("", null)]
         [InlineData(null, null)]

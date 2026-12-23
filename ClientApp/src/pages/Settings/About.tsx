@@ -11,21 +11,7 @@ export const About: React.FC<Props> = ({}) => {
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
       <h1 className='font-semibold text-2xl'>{t('settingsAboutItem01')}</h1>
-      <div
-        className='cursor-pointer flex flex-row gap-2'
-        onClick={(e) => {
-          postMessage('ShowFolder', 'https://github.com/lulzsun/RePlays');
-        }}
-      >
-        <img
-          className='rounded-full'
-          alt='GitHub-Mark-120px-plus.png'
-          src='https://avatars.githubusercontent.com/u/28168454?v=4'
-          width='32'
-          height='32'
-        />
-        <span className='font-normal text-sm'>{t('settingsAboutItem02')}</span>
-      </div>
+      <span className='font-normal text-sm'>{t('settingsAboutItem02')}</span>
 
       <span className='text-gray-700 dark:text-gray-400 mt-2'>{t('settingsAboutItem03')}</span>
       <span className='font-normal text-sm'>
@@ -33,23 +19,23 @@ export const About: React.FC<Props> = ({}) => {
         <a
           className='cursor-pointer underline pl-2'
           onClick={(e) => {
-            postMessage('ShowFolder', 'https://github.com/lulzsun/RePlays');
+            postMessage('ShowFolder', 'https://github.com/lxiso/GameRec');
           }}
         >
-          https://github.com/lulzsun/RePlays
+          https://github.com/lxiso/GameRec
         </a>
       </span>
 
       <span className='text-gray-700 dark:text-gray-400 mt-2'>{t('settingsAboutItem05')}</span>
       <span className='font-normal text-sm'>
-        lulzsun:
+        RePlays:
         <a
           className='cursor-pointer underline pl-2'
           onClick={(e) => {
-            postMessage('ShowFolder', 'https://github.com/lulzsun');
+            postMessage('ShowFolder', 'https://github.com/lulzsun/RePlays');
           }}
         >
-          https://github.com/lulzsun
+          https://github.com/lulzsun/RePlays
         </a>
       </span>
       <span className='font-normal text-sm'>
