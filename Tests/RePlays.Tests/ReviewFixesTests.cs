@@ -338,6 +338,28 @@ namespace RePlays.Tests {
         }
 
         [Fact]
+        public void AFileThatAnotherProgramHoldsForAMomentIsStillSaved() {
+            string dir = Path.Combine(Path.GetTempPath(), "replays-settings-" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(dir);
+            try {
+                string file = Path.Combine(dir, "userSettings.json");
+                File.WriteAllText(file, "old");
+                var held = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.Read);
+                var release = Task.Run(async () => { await Task.Delay(100); held.Dispose(); });
+                var log = new List<string>();
+                Assert.True(SettingsFiles.WriteAtomic(DiskFileOps.Instance, file, "new", log.Add));
+                release.Wait();
+                Assert.Equal("new", File.ReadAllText(file));
+                Assert.Equal([file], Directory.GetFiles(dir));
+                // it was in the way: the first try did not work
+                if (OperatingSystem.IsWindows()) Assert.NotEmpty(log);
+            }
+            finally {
+                Directory.Delete(dir, true);
+            }
+        }
+
+        [Fact]
         public void UnreadableFileIsMovedAsideNotDeleted() {
             var fs = new MemoryFs();
             fs.Files[Path1] = "{ broken";
