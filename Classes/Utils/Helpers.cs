@@ -867,9 +867,21 @@ namespace RePlays.Utils {
 #else
                         GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy)
 #endif
-                    )));
+                    ), GetProjectMusic().PathOf(project.Music?.Id)));
             }
         }
+
+        static MontageMusicFiles projectMusic;
+
+        static MontageMusicFiles GetProjectMusic() {
+            lock (listingLock) return projectMusic ??= new MontageMusicFiles(() => Path.Combine(GetCfgFolder(), "projects", "music.list"), log: line => Logger.WriteLine(line));
+        }
+
+        // pick: asks the user for a file, null when none was chosen. The page plays the file only where it is itself opened from one
+        public static MontageMusicMessages GetProjectMusicMessages(Func<string> pick, bool isRePlaysWebView) =>
+            new(GetProjectMusic(), pick, path => isRePlaysWebView ? new Uri(path).AbsoluteUri : null,
+                (name, json) => WebMessage.SendMessage(JsonSerializer.Serialize(new WebMessage { message = name, data = json })),
+                line => Logger.WriteLine(line));
 
         // what EditDraftGet and EditDraftSave run: the media is found by its id like the exports do (the index is loaded first),
         // and the draft lives in the .metadata of the recording

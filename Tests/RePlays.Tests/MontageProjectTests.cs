@@ -35,10 +35,69 @@ namespace RePlays.Tests {
             var made = Open().Create("  My\tmontage ", 1440, Clips((b, 5, 9), (a, 1.23456, 3), (b, 5, 9), (b, 0, 2)));
             Assert.True(made.Ok);
             var read = Open().Get(made.Project.Id).Project;
-            Assert.Equal((1L, "My montage", 1440, 1), (read.Revision, read.Name, read.Height, read.Version));
+            Assert.Equal((1L, "My montage", 1440, MontageProjectStore.CurrentVersion), (read.Revision, read.Name, read.Height, read.Version));
             Assert.Equal([b, a, b, b], read.Clips.Select(x => x.MediaId));
             Assert.Equal(new MontageClip(b, 5, 9), read.Clips[2]);
             Assert.Equal(now, read.UpdatedAt);
+        }
+
+        [Fact]
+        public void The_volumes_the_dissolves_and_the_music_are_kept_and_one_out_of_range_is_refused() {
+            var store = Open();
+            var p = store.Create("p").Project;
+            string song = new('5', 32);
+            List<MontageClip> clips = [new(a, 0, 4, [new(1, 0.5), new(2, 2)], 1.5), new(b, 0, 2, [])];
+            Assert.True(store.Save(p.Id, 1, "p", null, clips, new MontageMusic(song, 0.3)).Ok);
+            var read = Open().Get(p.Id).Project;
+            Assert.Equal(new MontageMusic(song, 0.3), read.Music);
+            Assert.Equal([new(1, 0.5), new(2, 2)], read.Clips[0].Tracks);
+            Assert.Equal((1.5, 0), (read.Clips[0].Fade, read.Clips[1].Tracks.Count));
+            // the dissolve is held to half of the shorter excerpt
+            Assert.Equal(5, Assert.Single(Open().List()).TotalSec);
+            foreach (var bad in new MontageClip[] { new(a, 0, 4, [new(1, 2.1)]), new(a, 0, 4, [new(1, double.NaN)]), new(a, 0, 4, [new(-1, 1)]), new(a, 0, 4, [new(1, 1), new(1, 1)]), new(a, 0, 4, [null]), new(a, 0, 4, null, 3), new(a, 0, 4, null, double.NaN) })
+                Assert.Equal(MontageCodes.InvalidClips, store.Save(p.Id, 2, "p", null, [bad]).Code);
+            Assert.Equal(MontageCodes.InvalidRequest, store.Save(p.Id, 2, "p", null, clips, new MontageMusic("C:/x.mp3", 1)).Code);
+            Assert.True(store.Save(p.Id, 2, "p", null, clips).Ok);
+            Assert.Null(Open().Get(p.Id).Project.Music);
+        }
+
+        [Fact]
+        public void A_project_of_the_first_version_opens_and_becomes_of_this_one_when_it_is_saved() {
+            string id = new('7', 32);
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(FileOf(id), $$"""{"version":1,"id":"{{id}}","revision":3,"name":"old","createdAt":"2026-12-23T08:00:00Z","updatedAt":"2026-12-23T08:00:00Z","height":1080,"clips":[{"mediaId":"{{a}}","start":1,"end":2}]}""");
+            var store = Open();
+            var p = store.Get(id).Project;
+            Assert.Equal(new MontageClip(a, 1, 2), Assert.Single(p.Clips));
+            Assert.Equal(MontageProjectStore.CurrentVersion, store.Save(id, 3, "old", null, p.Clips).Project.Version);
+        }
+
+        [Fact]
+        public void The_page_gets_an_id_for_the_music_and_the_host_keeps_where_it_is() {
+            string file = Path.Combine(dir, "music.list"), song = Path.Combine(dir, "my song.mp3");
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(song, "x");
+            var sent = new List<JsonElement>();
+            string picked = song;
+            MontageMusicMessages Messages() => new(new MontageMusicFiles(() => file), () => picked, p => "url", (_, json) => sent.Add(JsonDocument.Parse(json).RootElement));
+            Messages().Handle("ProjectMusicPick", "{\"requestId\":\"r1\"}");
+            Messages().Handle("ProjectMusicPick", null);
+            string id = sent[0].GetProperty("music").GetProperty("id").GetString();
+            Assert.Equal(id, sent[1].GetProperty("music").GetProperty("id").GetString());
+            Assert.Equal("r1", sent[0].GetProperty("requestId").GetString());
+            Assert.DoesNotContain(dir.Replace("\\", "\\\\"), sent[0].GetRawText());
+            File.Delete(song);
+            Messages().Handle("ProjectMusicGet", $$"""{"musicId":"{{id}}"}""");
+            Assert.Equal(("missing", "my song.mp3"), (sent[^1].GetProperty("music").GetProperty("state").GetString(), sent[^1].GetProperty("music").GetProperty("name").GetString()));
+            Messages().Handle("ProjectMusicGet", "{\"musicId\":\"zz\"}");
+            Assert.Equal("unknown_music", sent[^1].GetProperty("code").GetString());
+            picked = null;
+            Messages().Handle("ProjectMusicPick", "{}");
+            Assert.Equal("cancelled", sent[^1].GetProperty("code").GetString());
+            picked = Path.Combine(dir, "setup.exe");
+            Messages().Handle("ProjectMusicPick", "{}");
+            Assert.Equal("invalid_music", sent[^1].GetProperty("code").GetString());
+            Assert.Empty(Open().List());
         }
 
         [Fact]
@@ -89,7 +148,7 @@ namespace RePlays.Tests {
         [InlineData("{}", "unreadable", MontageCodes.Unreadable)]
         [InlineData("{\"version\":1}", "unreadable", MontageCodes.Unreadable)]
         [InlineData("{\"version\":1,\"clips\":[null]}", "unreadable", MontageCodes.Unreadable)]
-        [InlineData("{\"version\":2,\"clips\":[]}", "newer", MontageCodes.NewerVersion)]
+        [InlineData("{\"version\":3,\"clips\":[]}", "newer", MontageCodes.NewerVersion)]
         public void What_cannot_be_read_is_listed_protects_everything_and_can_be_taken_out(string text, string state, string code) {
             Directory.CreateDirectory(dir);
             string id = Id('d');

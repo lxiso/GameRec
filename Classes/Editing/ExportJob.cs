@@ -232,13 +232,18 @@ namespace RePlays.Editing {
                 if (!TrustedSource(source, services.Workspace.Inspector, out string why)) return (null, Fail(ExportFailure.InvalidSource, why));
                 probes[source] = await (services.SourceProbe ?? services.Probe).ProbeAsync(source, cancel).ConfigureAwait(false);
             }
+            if (montage.MusicPath != null) {
+                if (!TrustedSource(montage.MusicPath, services.Workspace.Inspector, out string why)) return (null, Fail(ExportFailure.InvalidSource, why));
+                var music = await (services.SourceProbe ?? services.Probe).ProbeAsync(montage.MusicPath, cancel).ConfigureAwait(false);
+                if (music?.HasAudio != true) return (null, Fail(ExportFailure.InvalidSource, "the music has no sound that can be read"));
+            }
             var plan = MontagePlanner.Plan(montage.Clips, probes);
             if (!plan.Valid) return (null, Fail(ExportFailure.InvalidRequest, plan.Reason));
             var encoder = ExportRequestValidator.EncoderValid(input.Request.Encoder) ? input.Request.Encoder : null;
             // the length is exact by construction, so the joins get no tolerance of their own
             var expected = new ExportExpectation(ExportKind.Video, plan.TotalSec, 1, 1, [2]);
             return (new Work(null, true, expected, ExportNames.Sanitize(input.Request.DesiredName), ".mp4",
-                output => MontageArgs.Build(plan.Pieces, montage.Height, encoder, output, workspace.NewTempPath, services.WindowsPaths)), null);
+                output => MontageArgs.Build(plan.Pieces, montage.Height, encoder, output, workspace.NewTempPath, services.WindowsPaths, montage.MusicPath, montage.MusicVolume)), null);
         }
 
         async Task<Outcome> ExecuteAsync(CancellationToken cancel) {

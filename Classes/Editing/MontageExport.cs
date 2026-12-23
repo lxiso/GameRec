@@ -6,13 +6,17 @@ using RePlays.Capture;
 
 namespace RePlays.Editing {
     // one excerpt as the host resolved it: the file of the media, in seconds of it
-    public sealed record MontageSource(string Path, double Start, double End);
+    public sealed record MontageSource(string Path, double Start, double End, IReadOnlyList<MontageVolume> Tracks = null, double Fade = 0);
+
+    // an audio stream of a source and how loud it is heard
+    public sealed record MontageVolume(int Index, double Volume);
 
     // what the host hands to a job that joins excerpts of several videos, in the order of the montage
-    public sealed record MontageInput(IReadOnlyList<MontageSource> Clips, int Height);
+    public sealed record MontageInput(IReadOnlyList<MontageSource> Clips, int Height, string MusicPath = null, double MusicVolume = 1);
 
-    // an excerpt measured against its file, in frames of the output
-    public sealed record MontagePiece(string Path, double Start, int Frames, bool HasAudio);
+    // an excerpt measured against its file, in frames of the output. Tracks: what is heard of it (null: the first stream, as it is).
+    // Into: this piece dissolves, for all of its length, into that one
+    public sealed record MontagePiece(string Path, double Start, int Frames, bool HasAudio, IReadOnlyList<MontageVolume> Tracks = null, MontagePiece Into = null);
 
     public sealed record MontagePlan(bool Valid, string Reason, int BadIndex, IReadOnlyList<MontagePiece> Pieces) {
         public double TotalSec => (double)Pieces.Sum(p => (long)p.Frames) / MontageArgs.Fps;
@@ -38,9 +42,27 @@ namespace RePlays.Editing {
                 double end = Math.Min(clip.End, probe.FormatDuration);
                 int frames = (int)Math.Round((end - clip.Start) * MontageArgs.Fps, MidpointRounding.AwayFromZero);
                 if (!(clip.Start >= 0) || frames < 1) return Bad(MontageReasons.OutOfRange);
-                pieces.Add(new MontagePiece(clip.Path, clip.Start, frames, probe.HasAudio));
+                // a stream the file does not have is not heard
+                var tracks = clip.Tracks?.Where(t => probe.AudioStreams == null ? probe.HasAudio && t.Index == 0 : t.Index < probe.AudioStreams.Count).Where(t => t.Volume > 0).ToList();
+                pieces.Add(new MontagePiece(clip.Path, clip.Start, frames, probe.HasAudio && tracks is not { Count: 0 }, tracks));
             }
-            return new MontagePlan(true, null, -1, pieces);
+            return new MontagePlan(true, null, -1, Dissolve(pieces, clips.Select(c => c.Fade).ToList()));
+        }
+
+        // an excerpt that dissolves into the next gives up its end, and the next its beginning, to a piece of its own made of both.
+        // A dissolve takes no more than half of either excerpt
+        static List<MontagePiece> Dissolve(List<MontagePiece> whole, List<double> fades) {
+            var pieces = new List<MontagePiece>(whole.Count);
+            int head = 0;
+            for (int i = 0; i < whole.Count; i++) {
+                var piece = whole[i];
+                int tail = i + 1 == whole.Count ? 0 : Math.Min((int)Math.Round(fades[i] * MontageArgs.Fps), Math.Min(piece.Frames, whole[i + 1].Frames) / 2);
+                MontagePiece Part(int from, int frames) => piece with { Start = piece.Start + (double)from / MontageArgs.Fps, Frames = frames };
+                if (piece.Frames - head - tail > 0) pieces.Add(Part(head, piece.Frames - head - tail));
+                if (tail > 0) pieces.Add(Part(piece.Frames - tail, tail) with { Into = whole[i + 1] with { Frames = tail } });
+                head = tail;
+            }
+            return pieces;
         }
     }
 
@@ -54,25 +76,35 @@ namespace RePlays.Editing {
         const int SamplesPerFrame = SampleRate / Fps;
         // what the join weighs in the progress: it copies, so it takes far less than the encoding
         const double JoinWeight = 0.05;
+        const double MusicFadeSec = 2;
 
         static string N(double v) => v.ToString("0.######", CultureInfo.InvariantCulture);
         static List<string> Head() => ["-v", "error", "-hide_banner", "-nostdin", "-n", "-progress", "pipe:1", "-nostats"];
 
-        public static ExportCommands Build(IReadOnlyList<MontagePiece> pieces, int height, EncoderSettings encoder, string output, Func<string, string> tempPath, bool? windowsPaths = null) {
+        public static ExportCommands Build(IReadOnlyList<MontagePiece> pieces, int height, EncoderSettings encoder, string output, Func<string, string> tempPath, bool? windowsPaths = null, string musicPath = null, double musicVolume = 1) {
             if (pieces == null || pieces.Count == 0) return ExportCommands.Fail(ExportArgErrors.NoSegments);
             var steps = new List<ExportStep>();
             var files = new List<string>();
             for (int i = 0; i < pieces.Count; i++) {
                 string file = tempPath($"piece{i:D3}.mov");
-                if (!ExportArgs.SafePath(pieces[i].Path) || !ExportArgs.SafePath(file)) return ExportCommands.Fail(ExportArgErrors.UnsafePath);
+                if (!ExportArgs.SafePath(pieces[i].Path) || pieces[i].Into != null && !ExportArgs.SafePath(pieces[i].Into.Path) || !ExportArgs.SafePath(file)) return ExportCommands.Fail(ExportArgErrors.UnsafePath);
                 files.Add(file);
                 steps.Add(Piece($"piece{i}", pieces[i], height, encoder, file));
             }
+            if (musicPath != null && !ExportArgs.SafePath(musicPath)) return ExportCommands.Fail(ExportArgErrors.UnsafePath);
             string list = tempPath("concat.txt");
             if (!ExportArgs.SafePath(list) || !ExportArgs.SafePath(output)) return ExportCommands.Fail(ExportArgErrors.UnsafePath);
             double total = steps.Sum(s => s.ExpectedSec);
             var args = Head();
-            args.AddRange(["-f", "concat", "-safe", "0", "-i", list, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output]);
+            args.AddRange(["-f", "concat", "-safe", "0", "-i", list]);
+            if (musicPath != null) {
+                // again from its beginning for as long as the montage lasts, and gone by the end of it
+                double fade = Math.Min(MusicFadeSec, total / 2);
+                args.AddRange(["-stream_loop", "-1", "-i", musicPath, "-filter_complex",
+                    $"[1:a:0]aresample={SampleRate},aformat=sample_fmts=fltp:channel_layouts=stereo,volume={N(musicVolume)},atrim=end_sample={pieces.Sum(p => (long)p.Frames) * SamplesPerFrame},afade=t=out:st={N(total - fade)}:d={N(fade)},apad[m];" +
+                    $"[0:a:0]aformat=sample_fmts=fltp:channel_layouts=stereo[o];[o][m]{Mix(2, "first")}[a]"]);
+            }
+            args.AddRange(["-map", "0:v:0", "-map", musicPath == null ? "0:a:0" : "[a]", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", output]);
             steps.Add(new ExportStep("join", args, output, total * JoinWeight));
             return new ExportCommands(true, null, steps, list, ExportArgs.ConcatList(files, windowsPaths ?? OperatingSystem.IsWindows()), total * (1 + JoinWeight));
         }
@@ -82,19 +114,46 @@ namespace RePlays.Editing {
             var args = Head();
             // -ss before -i goes to the keyframe and decodes from there up to the moment asked for; the clock starts at 0 on it
             args.AddRange(["-ss", N(piece.Start), "-i", piece.Path]);
-            if (!piece.HasAudio) args.AddRange(["-f", "lavfi", "-i", $"anullsrc=r={SampleRate}:cl=stereo"]);
-            // what starts late or ends early is filled (the nearest frame, silence) up to the exact length
-            string video = $"[0:v:0]scale=trunc(iw*sar/2)*2:ih,fps={Fps}:start_time=0," +
-                $"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv," +
-                $"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={piece.Frames}[v]";
-            string audio = (piece.HasAudio ? $"[0:a:0]aresample={SampleRate}:async=1:first_pts=0," : "[1:a:0]") +
-                $"aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end_sample={(long)piece.Frames * SamplesPerFrame}[a]";
-            args.AddRange(["-filter_complex", video + ";" + audio, "-map", "[v]", "-map", "[a]"]);
+            if (piece.Into != null) args.AddRange(["-ss", N(piece.Into.Start), "-i", piece.Into.Path]);
+            string graph;
+            if (piece.Into == null) graph = Picture(0, piece, width, height, "v") + ";" + Sound(0, piece, "s") + $";[s]{Exact(piece)}[a]";
+            else {
+                string length = N((double)piece.Frames / Fps), samples = ((long)piece.Frames * SamplesPerFrame).ToString(CultureInfo.InvariantCulture);
+                graph = Picture(0, piece, width, height, "v0") + ";" + Picture(1, piece.Into, width, height, "v1") + ";" +
+                    $"[v0][v1]xfade=transition=fade:duration={length}:offset=0,format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={piece.Frames}[v];" +
+                    Sound(0, piece, "s0") + ";" + Sound(1, piece.Into, "s1") + ";" +
+                    // curves that keep the loudness of two sounds that have nothing to do with each other
+                    $"[s0]{Exact(piece)},aformat=sample_fmts=fltp,afade=t=out:ss=0:ns={samples}:curve=qsin[f0];[s1]{Exact(piece)},aformat=sample_fmts=fltp,afade=t=in:ss=0:ns={samples}:curve=qsin[f1];" +
+                    $"[f0][f1]{Mix(2, "longest")},{Exact(piece)}[a]";
+            }
+            args.AddRange(["-filter_complex", graph, "-map", "[v]", "-map", "[a]"]);
             args.AddRange(VideoCodec(encoder));
             args.AddRange(["-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-color_range", "tv",
                 "-video_track_timescale", (Fps * 1000).ToString(CultureInfo.InvariantCulture), "-c:a", "pcm_s16le", output]);
             return new ExportStep(name, args, output, (double)piece.Frames / Fps);
         }
+
+        // what starts late or ends early is filled (the nearest frame, silence) up to the exact length
+        static string Picture(int input, MontagePiece piece, int width, int height, string label) =>
+            $"[{input}:v:0]scale=trunc(iw*sar/2)*2:ih,fps={Fps}:start_time=0," +
+                $"scale={width}:{height}:force_original_aspect_ratio=decrease:force_divisible_by=2:out_color_matrix=bt709:out_range=tv," +
+                $"pad={width}:{height}:(ow-iw)/2:(oh-ih)/2,setsar=1,format=yuv420p,tpad=stop=-1:stop_mode=clone,trim=end_frame={piece.Frames}[{label}]";
+
+        static string Exact(MontagePiece piece) => $"aformat=sample_fmts=s16:channel_layouts=stereo,apad,atrim=end_sample={(long)piece.Frames * SamplesPerFrame}";
+
+        // the streams that are heard, each at its volume, as one stereo sound
+        static string Sound(int input, MontagePiece piece, string label) {
+            if (!piece.HasAudio) return $"anullsrc=r={SampleRate}:cl=stereo[{label}]";
+            var tracks = piece.Tracks ?? [new MontageVolume(0, 1)];
+            string One(MontageVolume t, string to) => $"[{input}:a:{t.Index}]aresample={SampleRate}:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,volume={N(t.Volume)}{(tracks.Count > 1 ? ",apad" : "")}[{to}]";
+            if (tracks.Count == 1) return One(tracks[0], label);
+            return string.Join(";", tracks.Select((t, i) => One(t, $"{label}t{i}"))) + ";" +
+                string.Concat(tracks.Select((_, i) => $"[{label}t{i}]")) + $"{Mix(tracks.Count, "longest")}[{label}]";
+        }
+
+        // amix divides each sound by how many there are, and by fewer once one ends: they are given back what they lose, and the
+        // sounds that go in never end before the mix does. (It has an option for this, that older versions of ffmpeg do not know)
+        static string Mix(int count, string duration) => $"amix=inputs={count}:duration={duration},volume={count}";
 
         // the user's choice of Settings > Clip when it is the CPU H.264 or the encoder of an NVIDIA card. For any other one, the
         // CPU H.264: it is in every ffmpeg the application ships with (libx265 is not) and takes the quality as written here

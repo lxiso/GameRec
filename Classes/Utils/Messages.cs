@@ -214,6 +214,17 @@ namespace RePlays.Utils {
             return true;
         }
 
+        // the file the user chooses as the music of a montage, or null
+        static string PickMusic() {
+#if WINDOWS
+            using var dialog = new System.Windows.Forms.OpenFileDialog();
+            dialog.Filter = "Audio|" + string.Join(";", MontageMusicFiles.Extensions.Select(e => "*" + e));
+            return dialog.ShowDialog() == System.Windows.Forms.DialogResult.OK ? dialog.FileName : null;
+#else
+            return null;
+#endif
+        }
+
         public static async Task<WebMessage> ReceiveMessage(string message) {
             if (message == null) return null;
             WebMessage webMessage = JsonSerializer.Deserialize<WebMessage>(message);
@@ -612,6 +623,10 @@ namespace RePlays.Utils {
                         var projects = GetProjectMessages();
                         await Task.Run(() => projects.Handle(webMessage.message, webMessage.data));
                     }
+                    break;
+                case "ProjectMusicPick":
+                case "ProjectMusicGet":
+                    GetProjectMusicMessages(PickMusic, isReplaysWebView).Handle(webMessage.message, webMessage.data);
                     break;
                 case "UploadVideo": {
                         UploadVideo data = JsonSerializer.Deserialize<UploadVideo>(webMessage.data);

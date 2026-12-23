@@ -204,6 +204,79 @@ namespace RePlays.Tests {
             Assert.Equal(3, Directory.GetFiles(dir).Length);
         }
 
+        [Fact]
+        public async Task Volumes_a_dissolve_and_the_music_are_what_the_project_says() {
+            if (tools == null) return;
+            async Task Run(params string[] args) {
+                var r = await tools.RunAsync(tools.Ffmpeg, ["-v", "error", .. args], TimeSpan.FromMinutes(1));
+                Assert.True(r.ExitCode == 0, r.StdErr);
+            }
+            string Grey(int level) => $"color=c=black:s=320x180:r=60:d=5,format=yuv420p,geq=lum={level}:cb=128:cr=128";
+            string Tone(int hz) => $"sine=frequency={hz}:sample_rate=48000:duration=5,pan=stereo|c0=c0|c1=c0";
+            string game = Path.Combine(dir, "game.mkv"), clip = Path.Combine(dir, "clip.mp4"), song = Path.Combine(dir, "song.wav");
+            await Task.WhenAll(
+                // the first stream is the two others together, as a recording of the application has it
+                Run("-f", "lavfi", "-i", Grey(40), "-f", "lavfi", "-i", Tone(3000), "-f", "lavfi", "-i", Tone(500), "-f", "lavfi", "-i", Tone(1500), "-map", "0:v", "-map", "1:a", "-map", "2:a", "-map", "3:a", "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", game),
+                Run("-f", "lavfi", "-i", Grey(200), "-f", "lavfi", "-i", Tone(900), "-c:v", "libx264", "-preset", "ultrafast", "-c:a", "aac", clip),
+                Run("-f", "lavfi", "-i", "sine=frequency=6000:sample_rate=44100:duration=1.3,pan=stereo|c0=c0|c1=c0", song));
+            var store = new FakeMediaResolver();
+            store.Items["game"] = new ExportMedia("game", game, "game.mkv", "G", false);
+            store.Items["clip"] = new ExportMedia("clip", clip, "clip.mp4", "G", false);
+            string library = Directory.CreateDirectory(Path.Combine(dir, "library")).FullName;
+            var gate = new ReencodeGate();
+            var results = new List<ExportResultEvent>();
+            var logs = new List<string>();
+            var coordinator = new ExportCoordinator(store, () => new ExportJobServices {
+                Destinations = new ExportDestinations(library, () => [], () => []),
+                Probe = new FfmpegExportProbe(tools), SourceProbe = new FfmpegExportProbe(tools, measureVideoSpan: false), Runner = new FfmpegProcessRunner(tools), Gate = gate,
+            }, () => null, null, null, results.Add, null, logs.Add);
+            var project = new MontageProject {
+                Id = "p", Name = "n", Height = 720, Music = new MontageMusic("m", 0.5),
+                Clips = [new("game", 1, 4, [new(1, 0.5), new(2, 0), new(7, 1)], 1), new("clip", 0, 3), new("clip", 1, 2, [])],
+            };
+            Assert.Equal(ExportStartCodes.MissingMusic, coordinator.StartMontage(project, musicPath: song + ".gone").Code);
+            Assert.True(coordinator.StartMontage(project, musicPath: song).Ok);
+            Assert.True(await coordinator.WhenIdleAsync(TimeSpan.FromMinutes(2)));
+            Assert.True(results[0].Ok, string.Join("\n", logs));
+
+            // 3 s and 3 s with one in common, and one more
+            string output = Assert.Single(Directory.GetFileSystemEntries(Path.Combine(library, "Exports")));
+            var luma = await Levels(output);
+            Assert.Equal(360, luma.Count);
+            Assert.Equal(MontageProjectStore.TotalSec(project.Clips), luma.Count / 60.0, 3);
+            Assert.InRange(luma[110], 36, 44);
+            Assert.InRange(luma[150], 105, 135);
+            Assert.InRange(luma[190], 194, 206);
+            for (int i = 121; i < 180; i++) Assert.True(luma[i] >= luma[i - 1] - 1, $"frame {i}");
+
+            string raw = Path.Combine(dir, "library", "mix.raw");
+            await Run("-i", output, "-vn", "-ac", "1", "-ar", "48000", "-f", "s16le", raw);
+            var bytes = File.ReadAllBytes(raw);
+            // how loud a tone is in the 0.2 s from a moment, against the tone of the sources (which is 1/8 of the full scale)
+            double Level(double at, int hz) {
+                double re = 0, im = 0;
+                int n = 9600, from = (int)(at * 48000);
+                for (int i = 0; i < n; i++) {
+                    double v = BitConverter.ToInt16(bytes, (from + i) * 2) / 32768.0;
+                    re += v * Math.Cos(2 * Math.PI * hz * i / 48000);
+                    im += v * Math.Sin(2 * Math.PI * hz * i / 48000);
+                }
+                return 2 * Math.Sqrt(re * re + im * im) / n * 8;
+            }
+            Assert.InRange(Level(1, 500), 0.45, 0.55);
+            Assert.True(Level(1, 1500) < 0.02);
+            Assert.True(Level(1, 3000) < 0.02);
+            // in the middle of the dissolve both are heard, each at 0.7 of its own
+            Assert.InRange(Level(2.4, 500), 0.3, 0.41);
+            Assert.InRange(Level(2.4, 900), 0.6, 0.82);
+            Assert.InRange(Level(4, 900), 0.93, 1.07);
+            Assert.True(Level(4, 500) < 0.02);
+            Assert.True(Level(5.4, 900) < 0.02);
+            // the song is 1.3 s long: it goes on, and is fading at the end
+            foreach (double at in new[] { 0.5, 1.5, 3.0, 3.7 }) Assert.InRange(Level(at, 6000), 0.42, 0.56);
+            Assert.InRange(Level(5.7, 6000), 0.02, 0.2);
+        }
+
         // the level of the middle of every frame (the bars of a video of another shape are left out)
         async Task<List<int>> Levels(string path) {
             string raw = Path.Combine(dir, "library", "luma.raw");

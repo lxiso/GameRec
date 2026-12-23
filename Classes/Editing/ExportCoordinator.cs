@@ -2,6 +2,7 @@ using RePlays.Capture;
 using RePlays.Library;
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -43,6 +44,8 @@ namespace RePlays.Editing {
         public const string InvalidRequest = "invalid_request";
         public const string UnknownMedia = "unknown_media";
         public const string MissingMedia = "missing_media";
+        // the file of the music of a montage is not where it was
+        public const string MissingMusic = "missing_music";
         public const string UnknownDestination = "unknown_destination";
         public const string UnknownJob = "unknown_job";
         public const string NotRunning = "not_running";
@@ -195,7 +198,8 @@ namespace RePlays.Editing {
         // A project of the editor as one video of the library. The excerpts come from the project the host keeps, and every media
         // must be there: a montage with a hole is not made, the answer says which ones are missing. The events of the job carry
         // the id of the project where those of a cut carry the id of the media
-        public ExportStartOutcome StartMontage(MontageProject project, Action<ExportStartOutcome> reply = null, Action<ExportResultEvent> afterSuccess = null) {
+        // musicPath: where the music of the project is, null when it is not known
+        public ExportStartOutcome StartMontage(MontageProject project, Action<ExportStartOutcome> reply = null, Action<ExportResultEvent> afterSuccess = null, string musicPath = null) {
             ExportStartOutcome Refuse(string code, IReadOnlyList<string> missing = null) {
                 var refused = new ExportStartOutcome(false, null, code, missing);
                 Notify(reply, refused);
@@ -217,16 +221,18 @@ namespace RePlays.Editing {
                 else found[id] = one;
             }
             if (missing.Count > 0) return Refuse(ExportStartCodes.MissingMedia, missing);
+            bool withMusic = project.Music is { Volume: > 0 };
+            if (withMusic && !File.Exists(musicPath)) return Refuse(ExportStartCodes.MissingMusic);
 
             try {
                 var jobServices = services();
                 string name = ClipExporter.ClipName(now(), candidate => ClipExporter.NameTaken(jobServices, ExportDestinations.LibraryId, null, candidate, ExportRequestValidator.DefaultVideoFormat));
                 var request = new ExportRequest(ExportKind.Video, null, VideoMode.Reencode, DesiredName: name, Encoder: UserEncoder());
-                var clips = project.Clips.Select(c => new MontageSource(found[c.MediaId].Path, c.Start, c.End)).ToList();
+                var clips = project.Clips.Select(c => new MontageSource(found[c.MediaId].Path, c.Start, c.End, c.Tracks?.Select(t => new MontageVolume(t.Index, t.Volume)).ToList(), c.Fade)).ToList();
                 // the video belongs to a game when all of it is of that game
                 var games = found.Values.Select(m => m.Game).Distinct(StringComparer.Ordinal).ToList();
                 var origin = new ExportMedia(project.Id, null, null, games.Count == 1 ? games[0] : null, false, project.Name);
-                return Launch(origin, new ExportJobInput(null, request, ExportDestinations.LibraryId, Montage: new MontageInput(clips, project.Height)), jobServices, reply, afterSuccess);
+                return Launch(origin, new ExportJobInput(null, request, ExportDestinations.LibraryId, Montage: new MontageInput(clips, project.Height, withMusic ? musicPath : null, project.Music?.Volume ?? 1)), jobServices, reply, afterSuccess);
             }
             catch (Exception e) {
                 log($"Export: could not prepare the montage: {e.GetType().Name}: {e.Message}");
