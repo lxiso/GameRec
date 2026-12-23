@@ -1,6 +1,6 @@
 import { useTranslation } from 'react-i18next';
 
-import { Link, Route, HashRouter as Router, Switch, useParams } from 'react-router-dom';
+import { NavLink, Route, HashRouter as Router, Switch } from 'react-router-dom';
 import About from './Settings/About';
 import Storage from './Settings/Storage';
 import Capture from './Settings/Capture';
@@ -14,10 +14,6 @@ import { Clip } from './Settings/Clip';
 import Highlights from './Settings/Highlights';
 import ProfilePanel from '../components/ProfilePanel';
 
-type SettingsParams = {
-  page: string;
-};
-
 interface Props {
   userSettings: UserSettings | undefined;
   setUserSettings: React.Dispatch<React.SetStateAction<UserSettings | undefined>>;
@@ -26,7 +22,6 @@ interface Props {
 export const Settings: React.FC<Props> = ({ userSettings, setUserSettings }) => {
   const { t } = useTranslation();
 
-  let { page } = useParams<SettingsParams>();
   function updateSettings() {
     postMessage('UpdateSettings', userSettings);
     let newSettings = Object.assign({}, userSettings);
@@ -34,74 +29,72 @@ export const Settings: React.FC<Props> = ({ userSettings, setUserSettings }) => 
   }
   return (
     <Router>
-      <div className='flex flex-col h-full border-0 border-b'>
-        <div style={{ height: '50px' }}>
+      <div className='flex flex-col h-full'>
+        <h1 className='page-title' style={{ height: '50px' }}>
           {t('settingsTitle')}
-          <p className='inline-block px-1'>/</p>{' '}
-          <div className='inline-block text-base align-bottom'>{page}</div>
-        </div>
+        </h1>
         <div style={{ height: 'calc(100% - 50px)' }} className='flex flex-row'>
-          <div className='w-40 h-full pr-6 border-0 border-r'>
-            <Link
+          <div className='flex h-full w-52 flex-none flex-col gap-0.5 overflow-y-auto pr-6'>
+            <NavLink
               to='/settings/General'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem01')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Capture'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem02')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Clip'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem09')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Highlights'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem10')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Detection'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem03')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Keybinds'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem04')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Upload'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem05')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Storage'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem06')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/Help'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem07')}
-            </Link>
-            <Link
+            </NavLink>
+            <NavLink
               to='/settings/About'
-              className='flex items-center block py-2 px-4 rounded transition duration-100 hover:bg-gray-900 hover:text-white text-base font-medium'
+              className='section-link'
             >
               {t('settingsItem08')}
-            </Link>
+            </NavLink>
           </div>
           <div className='flex-auto overflow-auto h-full w-full p-7 pt-0 pb-0'>
             <Switch>

@@ -2,7 +2,11 @@
   "translation": {
     "menuItem01": "Sessions",
     "menuItem02": "Clips",
-    "menuTitle01": "Hide/Show Notifications",
+    "menuMain": "Main",
+    "recordingNow": "Recording",
+    "recordingIdle": "Not recording",
+    "recordingStop": "Stop recording",
+    "toastDismiss": "Dismiss",
     "menuTitle02": "Recent Links",
     "menuTitle03": "Settings",
     "settingsTitle": "Settings",

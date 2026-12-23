@@ -1,8 +1,12 @@
 {
   "translation": {
-    "menuItem01": "Sessões",
+    "menuItem01": "Partidas",
     "menuItem02": "Clipes",
-    "menuTitle01": "Ocultar/Mostrar Notificações",
+    "menuMain": "Principal",
+    "recordingNow": "Gravando",
+    "recordingIdle": "Sem gravação",
+    "recordingStop": "Parar gravação",
+    "toastDismiss": "Dispensar",
     "menuTitle02": "Links Recentes",
     "menuTitle03": "Configurações",
     "settingsTitle": "Configurações",

@@ -281,7 +281,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('settingsCaptureItem01')}</h1>
+      <h1 className='text-lg font-semibold'>{t('settingsCaptureItem01')}</h1>
       <div
         onChange={(e) => {
           if (settings) settings.recordingMode = (e?.target as HTMLInputElement).value;
@@ -292,11 +292,11 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <input
             type='radio'
             name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='automatic'
             defaultChecked={settings?.recordingMode === 'automatic' ? true : false}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsCaptureItem02')}
           </span>
         </label>
@@ -304,11 +304,11 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <input
             type='radio'
             name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='whitelist'
             defaultChecked={settings?.recordingMode === 'whitelist' ? true : false}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsCaptureItem03')}
           </span>
         </label>
@@ -316,11 +316,11 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <input
             type='radio'
             name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='manual'
             defaultChecked={settings?.recordingMode === 'manual' ? true : false}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsCaptureItem04')}
           </span>
         </label>
@@ -328,33 +328,33 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <input
             type='radio'
             name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='off'
             defaultChecked={settings?.recordingMode === 'off' ? true : false}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsCaptureItem05')}
           </span>
         </label>
       </div>
 
-      <h1 className='font-semibold text-2xl'>{t('settingsCaptureItem30')}</h1>
+      <h1 className='text-lg font-semibold'>{t('settingsCaptureItem30')}</h1>
       <div className='flex flex-col gap-2'>
-        <span className='text-gray-700 dark:text-gray-400'>
+        <span className='text-muted'>
           {t('settingsCaptureItem31')}
         </span>
         <label className='inline-flex items-center'>
           <input
             type='checkbox'
             name='enableReplayBuffer'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             defaultChecked={settings === undefined ? false : settings.useReplayBuffer}
             onChange={e => {
               settings!.useReplayBuffer = (e?.target as HTMLInputElement).checked
               updateSettings()
             }}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsCaptureItem32')}
           </span>
         </label>
@@ -365,7 +365,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
               {t('settingsCaptureItem33')}
               <div className='flex flex-row items-center'>
                 <input
-                  className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
+                  className='field w-24 rounded-r-none'
                   type="number"
                   min="10"
                   defaultValue={settings?.replayBufferDuration}
@@ -373,7 +373,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
                   onKeyPress={(e) => handleInputKeyPress(e, 'replayBufferDuration')}
                   onChange={(e) => handleOnChange(e)}
                 />
-                <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm rounded-r-md">
+                <span className='inline-flex items-center rounded-r-lg border border-l-0 border-line bg-panel px-3 py-2 text-sm text-muted'>
                   seconds
                 </span>
               </div>
@@ -382,7 +382,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
               {t('settingsCaptureItem34')}
               <div className='flex flex-row items-center'>
                 <input
-                  className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
+                  className='field w-24 rounded-r-none'
                   type="number"
                   min="10"
                   defaultValue={settings?.replayBufferSize}
@@ -390,7 +390,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
                   onKeyPress={(e) => handleInputKeyPress(e, 'replayBufferSize')}
                   onChange={(e) => handleOnChange(e)}
                 />
-                <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm rounded-r-md">
+                <span className='inline-flex items-center rounded-r-lg border border-l-0 border-line bg-panel px-3 py-2 text-sm text-muted'>
                   MB
                 </span>
               </div>
@@ -404,29 +404,29 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <label className='inline-flex items-center'>
             <input
               type='checkbox'
-              className='form-checkbox h-4 w-4 text-gray-600'
+              className='h-4 w-4'
               checked={settings.replayBufferSizeMode === 'auto'}
               onChange={(e) => {
                 settings.replayBufferSizeMode = e.target.checked ? 'auto' : 'manual';
                 updateSettings();
               }}
             />
-            <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2SizeAuto')}</span>
+            <span className='px-2 text-muted'>{t('stage2SizeAuto')}</span>
           </label>
           <label className='inline-flex items-center'>
             <input
               type='checkbox'
-              className='form-checkbox h-4 w-4 text-gray-600'
+              className='h-4 w-4'
               checked={settings.bookmarkSavesClip !== false}
               onChange={(e) => {
                 settings.bookmarkSavesClip = e.target.checked;
                 updateSettings();
               }}
             />
-            <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2FieldBookmarkSavesClip')}</span>
+            <span className='px-2 text-muted'>{t('stage2FieldBookmarkSavesClip')}</span>
           </label>
           {capabilities && (
-            <span className='text-gray-700 dark:text-gray-400' data-testid='global-buffer-capacity'>
+            <span className='text-muted' data-testid='global-buffer-capacity'>
               {t('stage2BufferCapacity', { seconds: Math.floor(capabilities.buffer.capacitySec), size: capabilities.buffer.maxSizeMb })}
               {capabilities.buffer.uncertain ? ' ' + t('stage2CapacityUncertain') : ''}
               {capabilities.buffer.warnings.includes('size_limits_buffer') ? ' ' + t('stage2SizeLimitsBuffer') : ''}
@@ -440,7 +440,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <span>{t('stage2FieldSourceMode')}</span>
           <select
             aria-label={t('stage2FieldSourceMode')}
-            className='w-48 px-2 py-1 text-sm bg-white text-gray-700 border border-gray-500 rounded-md'
+            className='w-48 px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
             value={settings?.sourceMode ?? 'game'}
             onChange={(e) => {
               settings!.sourceMode = e.target.value;
@@ -463,18 +463,18 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
         <label className='inline-flex items-center text-sm'>
           <input
             type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             checked={settings?.idleCapture === 'desktop'}
             onChange={(e) => {
               settings!.idleCapture = e.target.checked ? 'desktop' : 'off';
               updateSettings();
             }}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2IdleDesktop')}</span>
+          <span className='px-2 text-muted'>{t('stage2IdleDesktop')}</span>
         </label>
       )}
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem06')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsCaptureItem06')}</h1>
       <div
         className='flex gap-4 flex-wrap'
         onChange={(e) => {
@@ -492,12 +492,12 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
             <input
               type='radio'
               name='quality'
-              className='form-checkbox h-4 w-4 text-gray-600'
+              className='h-4 w-4'
               value={preset.id}
               disabled={!preset.selectable}
               defaultChecked={getQualityPresetName(settings) === preset.id}
             />
-            <span className='px-2 text-gray-700 dark:text-gray-400'>
+            <span className='px-2 text-muted'>
               {presetLabel(preset.id)}
               {preset.state === 'Unverified' && preset.id !== 'low' && preset.id !== 'medium' && preset.id !== 'high' && preset.id !== 'ultra' ? ` (${t('stage2NotVerified')})` : ''}
               {preset.state === 'NeedsProbe' ? ` (${t('stage2NeedsTest')})` : ''}
@@ -508,12 +508,12 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           <input
             type='radio'
             name='quality'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='custom'
             ref={customVideoQuality}
             defaultChecked={getQualityPresetName(settings) === 'custom'}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsCaptureItem11')}
           </span>
         </label>
@@ -588,7 +588,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           {t('settingsCaptureItem14')}
           <div className='flex flex-row items-center'>
             <input
-              className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-500 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
+              className='field w-24 rounded-r-none'
               type="number"
               min="1"
               defaultValue={settings?.bitRate}
@@ -596,7 +596,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
               onKeyPress={(e) => handleInputKeyPress(e, 'bitRate')}
               onChange={(e) => handleOnChange(e)}
             />
-            <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-500 bg-gray-50 text-gray-500 text-sm rounded-r-md">
+            <span className='inline-flex items-center rounded-r-lg border border-l-0 border-line bg-panel px-3 py-2 text-sm text-muted'>
               MB/s
             </span>
           </div>
@@ -608,7 +608,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           {t('settingsCaptureItem35')}
           <div className='flex flex-row items-center'>
             <input
-              className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-500 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
+              className='field w-24 rounded-r-none'
               type="number"
               min="1"
               defaultValue={settings?.maxBitRate}
@@ -616,7 +616,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
               onKeyPress={(e) => handleInputKeyPress(e, 'maxBitRate')}
               onChange={(e) => handleOnChange(e)}
             />
-            <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-500 bg-gray-50 text-gray-500 text-sm rounded-r-md">
+            <span className='inline-flex items-center rounded-r-lg border border-l-0 border-line bg-panel px-3 py-2 text-sm text-muted'>
               MB/s
             </span>
           </div>
@@ -628,7 +628,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
           {t('settingsCaptureItem36')}
           <div className='flex flex-row items-center'>
             <input
-              className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-500 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
+              className='field w-24 rounded-r-none'
               type="number"
               min="1"
               max="51"
@@ -637,7 +637,7 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
               onKeyPress={(e) => handleInputKeyPress(e, 'cqLevel')}
               onChange={(e) => handleOnChange(e)}
             />
-            <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-500 bg-gray-50 text-gray-500 text-sm rounded-r-md">
+            <span className='inline-flex items-center rounded-r-lg border border-l-0 border-line bg-panel px-3 py-2 text-sm text-muted'>
               CQP
             </span>
           </div>
@@ -647,12 +647,12 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
 
       {is_interupttable == false && (
         <div
-          className='flex flex-col items-center bg-blue-500 text-white px-3 py-3 max-w-md'
+          className='notice flex flex-col max-w-md'
           role='alert'
         >
           <div className='flex pb-2'>
             <svg
-              className='fill-current h-6 w-6 text-white mr-4'
+              className='fill-current h-6 w-6 text-warn mr-4'
               xmlns='http://www.w3.org/2000/svg'
               viewBox='0 0 20 20'
             >
@@ -668,18 +668,18 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
         </div>
       )}
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem20')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsCaptureItem20')}</h1>
       <label className='inline-flex items-center'>
         <input
           type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
+          className='h-4 w-4'
           defaultChecked={settings === undefined ? false : settings.captureGameAudio}
           onChange={(e) => {
             settings!.captureGameAudio = e.target.checked;
             updateSettings();
           }}
         />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>
+        <span className='ml-2 text-muted'>
           {t('settingsCaptureItem37')}
         </span>
       </label>
@@ -778,47 +778,47 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
         {capabilities?.features.appAudio && <AudioApplications settings={settings} updateSettings={updateSettings} />}
         </>
       )}
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem27')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsCaptureItem27')}</h1>
       <div className='flex flex-col gap-1'>
         <label className='inline-flex items-center'>
           <input
             type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             defaultChecked={settings === undefined ? false : settings.useRecordingStartSound}
             onChange={(e) => {
               settings!.useRecordingStartSound = e.target.checked;
               updateSettings();
             }}
           />
-          <span className='ml-2 text-gray-700 dark:text-gray-400'>
+          <span className='ml-2 text-muted'>
             {t('settingsCaptureItem28')}
           </span>
         </label>
         <label className='inline-flex items-center'>
           <input
             type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             defaultChecked={settings === undefined ? false : settings.useDisplayCapture}
             onChange={(e) => {
               settings!.useDisplayCapture = e.target.checked;
               updateSettings();
             }}
           />
-          <span className='ml-2 text-gray-700 dark:text-gray-400'>
+          <span className='ml-2 text-muted'>
             {t('settingsCaptureItem29')}
           </span>
         </label>
         <label className='inline-flex items-center'>
           <input
             type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             defaultChecked={settings === undefined ? false : settings.captureHdr}
             onChange={(e) => {
               settings!.captureHdr = e.target.checked;
               updateSettings();
             }}
           />
-          <span className='ml-2 text-gray-700 dark:text-gray-400'>
+          <span className='ml-2 text-muted'>
             {t('settingsCaptureItem38')}
           </span>
         </label>

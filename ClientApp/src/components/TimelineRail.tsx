@@ -31,7 +31,7 @@ export const TimelineRail: React.FC<Props> = ({ years, selected, onSelect }) => 
                   key={month}
                   type='button'
                   aria-pressed={active}
-                  className={`px-2 rounded border ${active ? 'bg-gray-500 text-white' : 'border-gray-400'}`}
+                  className={`px-2 rounded border ${active ? 'bg-pressed text-ink' : 'border-line'}`}
                   onClick={() => onSelect(active ? null : { year: Number(year), month })}
                 >
                   {monthName(month)} ({years![year][String(month)]})

@@ -2,7 +2,11 @@
   "translation": {
     "menuItem01": "Sesiones",
     "menuItem02": "Clips",
-    "menuTitle01": "Ocultar/Mostrar Notificaciones",
+    "menuMain": "Principal",
+    "recordingNow": "Grabando",
+    "recordingIdle": "Sin grabar",
+    "recordingStop": "Detener grabación",
+    "toastDismiss": "Descartar",
     "menuTitle02": "Enlaces Recientes",
     "menuTitle03": "Configuración",
     "settingsTitle": "Configuración",

@@ -35,9 +35,9 @@ export const MarkerToolbar: React.FC<Props> = ({ selected, duration, editable, o
     setInvalid(false);
   }
 
-  const button = 'rounded px-2 py-1 bg-white hover:bg-gray-100 disabled:opacity-40';
+  const button = 'rounded px-2 py-1 bg-raised hover:bg-pressed disabled:opacity-40';
   return (
-    <div role='toolbar' aria-label={t('markerToolbar')} className='flex flex-wrap items-center gap-2 bg-gray-200 px-2 py-1 text-sm text-gray-700'>
+    <div role='toolbar' aria-label={t('markerToolbar')} className='flex flex-wrap items-center gap-2 bg-panel px-2 py-1 text-sm text-muted'>
       <button type='button' className={button} onClick={onPrevious} aria-label={t('markerPrevious')}>{t('markerPrevious')}</button>
       <button type='button' className={button} onClick={onNext} aria-label={t('markerNext')}>{t('markerNext')}</button>
       {selected && <>
@@ -54,7 +54,7 @@ export const MarkerToolbar: React.FC<Props> = ({ selected, duration, editable, o
         </label>
         {editable && <button type='button' className={button} onClick={onDelete}>{t('markerDelete')}</button>}
         <button type='button' className={button} onClick={onCutAround}>{t('markerCutAround')}</button>
-        {invalid && <span role='alert' className='text-red-700'>{t('markerInvalid')}</span>}
+        {invalid && <span role='alert' className='text-danger'>{t('markerInvalid')}</span>}
       </>}
     </div>
   );

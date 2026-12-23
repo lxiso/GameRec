@@ -73,15 +73,10 @@ export const DropDownMenu: React.FC<Props> = ({
 
   return (
     <div className={`w-${width}`}>
-      <button
-        ref={buttonRef}
-        type='button'
-        onClick={toggleDropdown}
-        className={`bg-white text-gray-700 border-gray-500 hover:text-white hover:bg-gray-900 hover:border-gray-900 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-400 dark:hover:text-gray-300 dark:hover:border-gray-300 relative w-${width} whitespace-nowrap inline-flex justify-center px-4 py-2 text-sm font-medium leading-5 transition duration-150 ease-in-out border rounded-md`}
-      >
+      <button ref={buttonRef} type='button' onClick={toggleDropdown} className={`btn w-${width}`}>
         {text}
         <svg
-          className={`w-5 h-5 ml-2 -mr-1 ${isOpen ? 'transform rotate-180' : 'transform rotate-0'}`}
+          className={`w-5 h-5 -mr-1 ${isOpen ? 'transform rotate-180' : 'transform rotate-0'}`}
           viewBox='0 0 20 20'
           fill='currentColor'
           style={{
@@ -99,24 +94,18 @@ export const DropDownMenu: React.FC<Props> = ({
         <div
           ref={dropdownRef}
           style={{ ...style, zIndex: zIndex }}
-          className={
-            'absolute bg-white dark:bg-gray-900 mt-1 border border-gray-300 dark:border-gray-700 rounded-md shadow-lg'
-          }
+          className={'menu absolute mt-1'}
         >
           {groups[0] !== null ? (
             groups.map((group, i) => (
               <div key={i} className='py-1' style={{ zIndex: zIndex }}>
-                {group && (
-                  <div className='px-2 pe-2 text-gray-700 dark:text-gray-200 dark:hover:bg-gray-900'>
-                    {group}
-                  </div>
-                )}
+                {group && <div className='px-4 py-1 text-xs font-medium text-muted'>{group}</div>}
                 {items
                   ?.filter((item) => item.group === group)
                   .map((item, index) => (
                     <a
                       key={index}
-                      className='block px-4 py-1 text-sm text-gray-700 dark:text-gray-400 hover:text-white focus:text-white dark:hover:text-gray-300 dark:focus:text-gray-300 hover:bg-gray-900 focus:bg-gray-100 dark:hover:bg-gray-800 dark:focus:bg-gray-800 cursor-pointer'
+                      className='menu-item'
                       onClick={(e) => {
                         e.preventDefault();
                         item?.onClick?.();
@@ -133,7 +122,7 @@ export const DropDownMenu: React.FC<Props> = ({
               {items?.map((item, index) => (
                 <a
                   key={index}
-                  className='block px-4 py-1 text-sm text-gray-700 dark:text-gray-400 hover:text-white focus:text-white dark:hover:text-gray-300 dark:focus:text-gray-300 hover:bg-gray-900 focus:bg-gray-100 dark:hover:bg-gray-800 dark:focus:bg-gray-800 cursor-pointer'
+                  className='menu-item'
                   onClick={(e) => {
                     e.preventDefault();
                     item?.onClick?.();

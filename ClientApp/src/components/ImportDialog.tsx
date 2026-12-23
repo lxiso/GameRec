@@ -87,7 +87,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
 
   return (
     <div className='fixed inset-0 flex items-center justify-center bg-black/60' style={{ zIndex: 9999 }}>
-      <div role='dialog' aria-modal='true' aria-label={t('importTitle')} className='bg-gray-900 text-white rounded p-4 flex flex-col gap-3 w-11/12 max-w-5xl max-h-[90vh] overflow-y-auto'>
+      <div role='dialog' aria-modal='true' aria-label={t('importTitle')} className='bg-panel text-ink border border-line rounded-lg p-6 shadow-xl flex flex-col gap-3 w-11/12 max-w-5xl max-h-[90vh] overflow-y-auto'>
         <div className='flex flex-row justify-between items-center'>
           <span className='text-lg font-semibold'>{t('importTitle')}</span>
           <button type='button' aria-label={t('importClose')} disabled={running} onClick={close}>
@@ -137,13 +137,13 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
                 {t('importDrop')}
               </div>
             ) : (
-              library && <span className='text-sm text-gray-400'>{t('importNoDrop')}</span>
+              library && <span className='text-sm text-muted'>{t('importNoDrop')}</span>
             )}
           </section>
         )}
 
         {imp.notice && (
-          <div role='alert' className='text-sm border border-yellow-600 rounded p-2'>
+          <div role='alert' className='text-sm border border-warn rounded p-2'>
             {t(`importNotice${imp.notice}`, { defaultValue: t('importNoticeUnknown', { code: imp.notice }) })}
           </div>
         )}
@@ -170,7 +170,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
                 <input type='radio' name='import-mode' checked={mode === 'copy'} onChange={() => setMode('copy')} />
                 {t('importModeCopy')}
               </label>
-              <span className='text-sm text-gray-400'>{t(mode === 'copy' ? 'importModeCopyHint' : 'importModeReferenceHint')}</span>
+              <span className='text-sm text-muted'>{t(mode === 'copy' ? 'importModeCopyHint' : 'importModeReferenceHint')}</span>
             </fieldset>
 
             <div className='flex flex-row flex-wrap gap-2 items-center'>
@@ -200,16 +200,16 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
                     <span title={r.path} className='font-medium break-all'>
                       {r.fileName}
                     </span>
-                    <span className='text-sm text-gray-400'>{formatBytes(r.sizeBytes)}</span>
+                    <span className='text-sm text-muted'>{formatBytes(r.sizeBytes)}</span>
                   </div>
                   {r.status === 'rejected' && (
-                    <span className='text-sm text-red-400' role='note'>
+                    <span className='text-sm text-danger' role='note'>
                       {t(`importRejection${r.rejection.charAt(0).toUpperCase()}${r.rejection.slice(1)}`, { defaultValue: t('importRejectionUnknown', { code: r.rejection }) })}
                     </span>
                   )}
                   {r.status === 'duplicate' && (
                     <>
-                      <span className='text-sm text-yellow-400' role='note'>
+                      <span className='text-sm text-warn' role='note'>
                         {t(`importDuplicate${r.duplicate.charAt(0).toUpperCase()}${r.duplicate.slice(1)}`, { path: r.duplicateOfPath ?? '' })}
                       </span>
                       <label className='flex items-center gap-2'>
@@ -219,7 +219,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
                     </>
                   )}
                   {r.status === 'ready' && r.duplicate === 'removedBefore' && (
-                    <span className='text-sm text-yellow-400' role='note'>
+                    <span className='text-sm text-warn' role='note'>
                       {t('importDuplicateRemovedBefore')}
                     </span>
                   )}
@@ -280,7 +280,7 @@ export const ImportDialog: React.FC<Props> = ({ games, onClose }) => {
               <>
                 <progress aria-label={t('importRunning')} max={Math.max(imp.progress.total, 1)} value={imp.progress.done} />
                 {imp.progress.current && <span className='text-sm break-all'>{imp.progress.current}</span>}
-                <span className='text-sm text-gray-400'>
+                <span className='text-sm text-muted'>
                   {imp.progress.paused ? t('importPaused') : t(`importPhase${imp.progress.phase.charAt(0).toUpperCase()}${imp.progress.phase.slice(1)}`)}
                   {imp.progress.phase === 'copying' && imp.progress.bytesTotal > 0 && ` · ${formatBytes(imp.progress.bytesCopied)} / ${formatBytes(imp.progress.bytesTotal)}`}
                 </span>

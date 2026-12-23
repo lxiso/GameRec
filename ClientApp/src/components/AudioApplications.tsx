@@ -88,12 +88,12 @@ export const AudioApplications: React.FC<Props> = ({ settings, updateSettings })
     updateSettings();
   };
   const free = (choices ?? []).filter((c) => !chosen.some((a) => a.name === c.name));
-  const button = 'rounded border border-gray-500 px-2 py-1 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50';
+  const button = 'rounded border border-line px-2 py-1 hover:bg-raised disabled:opacity-50';
 
   return (
     <div data-testid='audio-applications' className='flex flex-col items-start gap-2'>
       <div>{t('audioAppsTitle')}</div>
-      <p className='text-sm text-gray-500'>{t('audioAppsNote')}</p>
+      <p className='text-sm text-muted'>{t('audioAppsNote')}</p>
       {chosen.map((a) => (
         <div key={a.name} data-testid={`audio-app-${a.name}`} className='flex items-center gap-2'>
           <span>{a.name}</span>
@@ -101,7 +101,7 @@ export const AudioApplications: React.FC<Props> = ({ settings, updateSettings })
             type='number'
             min={0}
             max={200}
-            className='w-20 rounded border px-1 dark:bg-gray-900'
+            className='w-20 rounded border px-1'
             aria-label={t('audioAppsVolume', { name: a.name })}
             defaultValue={a.applicationVolume}
             onBlur={(e) => setVolume(a.name, parseInt(e.target.value))}
@@ -113,7 +113,7 @@ export const AudioApplications: React.FC<Props> = ({ settings, updateSettings })
         </div>
       ))}
       {sources > MAX_AUDIO_SOURCES && (
-        <p role='status' data-testid='audio-apps-limit' className='text-sm text-yellow-700 dark:text-yellow-400'>
+        <p role='status' data-testid='audio-apps-limit' className='text-sm text-warn'>
           {t('audioAppsLimit', { max: MAX_AUDIO_SOURCES })}
         </p>
       )}
@@ -126,8 +126,8 @@ export const AudioApplications: React.FC<Props> = ({ settings, updateSettings })
         <ul className='max-h-60 w-full max-w-xl overflow-y-auto rounded border'>
           {free.map((c) => (
             <li key={c.name}>
-              <button type='button' data-testid={`audio-app-pick-${c.name}`} className='w-full truncate px-2 py-1 text-left hover:bg-gray-200 dark:hover:bg-gray-700' onClick={() => add(c)}>
-                {c.name} <span className='text-gray-500'>{c.title}</span>
+              <button type='button' data-testid={`audio-app-pick-${c.name}`} className='w-full truncate px-2 py-1 text-left hover:bg-raised' onClick={() => add(c)}>
+                {c.name} <span className='text-muted'>{c.title}</span>
               </button>
             </li>
           ))}

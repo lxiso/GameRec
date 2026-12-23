@@ -29,14 +29,14 @@ export const AudioDevice: React.FC<Props> = ({
 
   return (
     <div
-      className={`group px-6 py-2 self-start bg-white border rounded-md dark:bg-gray-900 text-gray-700 dark:text-gray-400 border-gray-500 dark:border-gray-400`}
+      className={`group px-6 py-2 self-start bg-raised border rounded-md text-ink border-line`}
     >
       <div className='flex flex-row gap-2'>
         <span className='whitespace-nowrap'>{item.deviceLabel}</span>
         <div className='w-full' />
         {isRemovable && (
           <div
-            className={'group-hover:opacity-100 opacity-0 cursor-pointer hover:text-red-500'}
+            className={'group-hover:opacity-100 opacity-0 cursor-pointer hover:text-danger'}
             onClick={onRemove}
           >
             {t('componentsAudioDeviceItem01')}
@@ -83,19 +83,19 @@ export const AudioDevice: React.FC<Props> = ({
             <input
               type='checkbox'
               disabled={!hasNvidiaAudioSDK}
-              className='form-checkbox h-4 w-4 text-gray-600'
+              className='h-4 w-4'
               defaultChecked={item.denoiser ?? false}
               onChange={onCheck}
               onMouseUpCapture={onMouseUpCapture}
             />
-            <span className='ml-2 text-gray-700 dark:text-gray-400'>NVIDIA Noise Removal</span>
+            <span className='ml-2 text-muted'>NVIDIA Noise Removal</span>
           </label>
           {!hasNvidiaAudioSDK && (
             <a
               onClick={() => {
                 postMessage('DownloadNvidiaAudioSDK');
               }}
-              className='text-blue-700 dark:text-blue-400 cursor-pointer'
+              className='text-accent-text cursor-pointer'
             >
               Download SDK
             </a>

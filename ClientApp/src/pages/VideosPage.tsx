@@ -57,6 +57,12 @@ interface Props {
 
 export const AUTO_IMPORT_TOAST_ID = 'LibraryAutoImport';
 
+const TITLES: Record<string, string> = {
+  Sessions: 'menuItem01',
+  Clips: 'menuItem02',
+  Screenshots: 'menuItemScreenshots',
+};
+
 export const VideosPage: React.FC<Props> = ({
   videoType,
   gameList,
@@ -225,9 +231,9 @@ export const VideosPage: React.FC<Props> = ({
   }
 
   return (
-    <div className='flex flex-col h-full border-0 border-b'>
-      <div className='pb-4 flex-initial border-0 border-b'>
-        {videoType}
+    <div className='flex flex-col h-full'>
+      <div className='flex-initial border-b border-line pb-4'>
+        <h1 className='page-title'>{t(TITLES[videoType] ?? videoType)}</h1>
         <VideoSortControls
           gameList={gameList}
           game={game}
@@ -248,12 +254,12 @@ export const VideosPage: React.FC<Props> = ({
           missingCount={missingOnly ? (library.loading ? null : library.total) : missingCount.loading ? null : missingCount.total}
         />
         {missingOnly && (
-          <div role='status' className='text-sm text-gray-500'>
+          <div role='status' className='text-sm text-muted'>
             {t('libraryMissingView')}
           </div>
         )}
         {probe && probe.pending > 0 && (
-          <div role='status' className='text-sm text-gray-500'>
+          <div role='status' className='text-sm text-muted'>
             {t(probe.paused ? 'libraryProbePaused' : 'libraryProbeWorking', {count: probe.pending})}
           </div>
         )}

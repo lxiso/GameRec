@@ -16,7 +16,7 @@ interface Props {
 
 export const Bookmark = forwardRef<HTMLDivElement, Props>(
   ({ id, time = 0, type = BookmarkType.Manual, auto = false, label, selected = false, onFocus, onNudge }, ref) => {
-    let className = `grid grid-flow-col absolute rounded-lg h-full ${auto ? 'bg-blue-400' : 'bg-yellow-400'} ${selected ? 'ring-2 ring-white' : ''} bookmark`;
+    let className = `grid grid-flow-col absolute rounded-lg h-full ${auto ? 'bg-steel' : 'bg-gold'} ${selected ? 'ring-2 ring-ink' : ''} bookmark`;
     return (
       <div
         ref={ref}

@@ -15,7 +15,7 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsGeneralItem19')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsGeneralItem19')}</h1>
       <DropDownMenu
         text={getLanguageName(settings!.language)}
         width='auto'
@@ -71,35 +71,35 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
           },
         ]}
       />
-      <h1 className='font-semibold text-2xl'>{t('settingsGeneralItem01')}</h1>
+      <h1 className='text-lg font-semibold'>{t('settingsGeneralItem01')}</h1>
       <label className='inline-flex items-center'>
         <input
           type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
+          className='h-4 w-4'
           defaultChecked={settings === undefined ? false : settings.launchStartup}
           onChange={(e) => {
             settings!.launchStartup = e.target.checked;
             updateSettings();
           }}
         />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('settingsGeneralItem02')}</span>
+        <span className='ml-2 text-muted'>{t('settingsGeneralItem02')}</span>
       </label>
       <label className='inline-flex items-center'>
         <input
           type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
+          className='h-4 w-4'
           defaultChecked={settings === undefined ? false : settings.startMinimized}
           onChange={(e) => {
             settings!.startMinimized = e.target.checked;
             updateSettings();
           }}
         />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('settingsGeneralItem03')}</span>
+        <span className='ml-2 text-muted'>{t('settingsGeneralItem03')}</span>
       </label>
       <label className='inline-flex items-center'>
         <input
           type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
+          className='h-4 w-4'
           defaultChecked={settings === undefined ? false : settings.closeToTray}
           onChange={(e) => {
             settings!.closeToTray = e.target.checked;
@@ -107,10 +107,10 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
           }}
         />
         {/* This setting does not have translations, this is temporary */}
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>Close to Tray</span>
+        <span className='ml-2 text-muted'>Close to Tray</span>
       </label>
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsGeneralItem04')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsGeneralItem04')}</h1>
       <DropDownMenu
         text={settings === undefined ? 'System' : settings.theme}
         width={'auto'}
@@ -139,7 +139,7 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
         ]}
       />
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsGeneralItem08')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsGeneralItem08')}</h1>
       <div
         onChange={(e) => {
           if (settings) settings.update = (e?.target as HTMLInputElement).value;
@@ -150,11 +150,11 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
           <input
             type='radio'
             name='update'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='automatic'
             defaultChecked={settings?.update === 'automatic' ? true : false}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsGeneralItem09')}
           </span>
         </label>
@@ -162,11 +162,11 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
           <input
             type='radio'
             name='update'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='prompt'
             defaultChecked={settings?.update === 'prompt' ? true : false}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsGeneralItem10')}
           </span>
         </label>
@@ -174,11 +174,11 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
           <input
             type='radio'
             name='update'
-            className='form-checkbox h-4 w-4 text-gray-600'
+            className='h-4 w-4'
             value='off'
             defaultChecked={settings?.update === 'off' ? true : false}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
+          <span className='px-2 text-muted'>
             {t('settingsGeneralItem11')}
           </span>
         </label>
@@ -208,10 +208,10 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
         />
       </div>
 
-      <span className='text-gray-700 dark:text-gray-400'>
+      <span className='text-muted'>
         {t('settingsGeneralItem15')} {settings?.currentVersion}
       </span>
-      <span className='text-gray-700 dark:text-gray-400'>
+      <span className='text-muted'>
         {t('settingsGeneralItem16')} {settings?.latestVersion}
       </span>
       {/* <Button text="Change logs" width={"auto"}/> */}

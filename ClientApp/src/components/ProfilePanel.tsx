@@ -131,14 +131,14 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7 mt-6' data-testid='profile-panel'>
-      <h1 className='font-semibold text-2xl'>{t('stage2GameProfiles')}</h1>
-      <span className='font-normal text-sm text-gray-700 dark:text-gray-400'>{t('stage2GameProfilesHelp')}</span>
+      <h1 className='text-lg font-semibold'>{t('stage2GameProfiles')}</h1>
+      <span className='font-normal text-sm text-muted'>{t('stage2GameProfilesHelp')}</span>
 
       <div className='flex flex-row items-center gap-2'>
         <label htmlFor='profile-scope'>{t('stage2Scope')}</label>
         <select
           id='profile-scope'
-          className='px-2 py-1 text-sm bg-white text-gray-700 border border-gray-500 rounded-md'
+          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
           value={scope}
           onChange={(e) => setScope(e.target.value)}
         >
@@ -153,15 +153,15 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
           type='text'
           aria-label={t('stage2GameName')}
           placeholder={t('stage2GameName')}
-          className='px-2 py-1 text-sm bg-white text-gray-700 border border-gray-500 rounded-md'
+          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
           value={name}
           onChange={(e) => setName(e.target.value)}
         />
-        <button type='button' className='px-3 py-1 text-sm border rounded-md border-gray-500' onClick={addProfile}>
+        <button type='button' className='px-3 py-1 text-sm border rounded-md border-line' onClick={addProfile}>
           {t('stage2AddGameProfile')}
         </button>
         {scope && (
-          <button type='button' className='px-3 py-1 text-sm border rounded-md border-gray-500' onClick={removeProfile}>
+          <button type='button' className='px-3 py-1 text-sm border rounded-md border-line' onClick={removeProfile}>
             {t('stage2RemoveProfile')}
           </button>
         )}
@@ -198,7 +198,7 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
                         type='number'
                         aria-label={f.label}
                         disabled={!own}
-                        className='w-24 px-2 py-1 bg-white text-gray-700 border border-gray-500 rounded-md'
+                        className='w-24 px-2 py-1 bg-raised text-ink border border-line rounded-md'
                         defaultValue={Number(value)}
                         key={`${scope}-${f.key}-${own}`}
                         onBlur={(e) => setOverride(f.key, Math.max(1, parseInt(e.target.value) || 1))}
@@ -208,7 +208,7 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
                       <select
                         aria-label={f.label}
                         disabled={!own}
-                        className='px-2 py-1 bg-white text-gray-700 border border-gray-500 rounded-md'
+                        className='px-2 py-1 bg-raised text-ink border border-line rounded-md'
                         value={String(value)}
                         onChange={(e) => setOverride(f.key, ['resolution', 'frameRate'].includes(f.key) ? parseInt(e.target.value) : e.target.value)}
                       >
@@ -220,7 +220,7 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
                       </select>
                     )}
                   </td>
-                  <td className='py-1 text-gray-600'>
+                  <td className='py-1 text-muted'>
                     {own ? (
                       <button type='button' className='underline' onClick={() => restore(f.key)}>
                         {t('stage2RestoreInheritance')}
@@ -240,14 +240,14 @@ export const ProfilePanel: React.FC<Props> = ({ userSettings, updateSettings }) 
       {capabilities && (
         <div className='text-sm font-normal' data-testid='buffer-capacity'>
           {t('stage2BufferCapacity', { seconds: Math.floor(capabilities.buffer.capacitySec), size: capabilities.buffer.maxSizeMb })}
-          {capabilities.buffer.uncertain && <span className='text-yellow-600'> {t('stage2CapacityUncertain')}</span>}
-          {capabilities.buffer.warnings.includes('size_limits_buffer') && <div className='text-yellow-600'>{t('stage2SizeLimitsBuffer')}</div>}
+          {capabilities.buffer.uncertain && <span className='text-warn'> {t('stage2CapacityUncertain')}</span>}
+          {capabilities.buffer.warnings.includes('size_limits_buffer') && <div className='text-warn'>{t('stage2SizeLimitsBuffer')}</div>}
         </div>
       )}
       {capabilities?.warnings
         .filter((w) => w.code !== 'size_limits_buffer' && w.code !== 'capacity_uncertain' && !w.code.endsWith('exceeds_capacity'))
         .map((w, i) => (
-          <div key={i} className='text-sm font-normal text-yellow-600'>
+          <div key={i} className='text-sm font-normal text-warn'>
             {t(`stage2Warn_${w.code}`, { defaultValue: w.code })}
             {w.detail ? ` (${w.detail})` : ''}
           </div>

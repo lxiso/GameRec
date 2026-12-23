@@ -31,7 +31,7 @@ export function codeText(t: TFunction, i18n: I18n, prefix: string, code: string)
   return i18n.exists(key) ? t(key) : t('rootsErrorUnknown', { code });
 }
 
-const FIELD = 'px-2 py-1 rounded border border-gray-400 bg-transparent';
+const FIELD = 'px-2 py-1 rounded border border-line bg-transparent';
 
 // add a folder or change one. The folder of an existing entry is not edited: the host keeps the items of a folder by its place,
 // so another folder is another entry (stop monitoring this one, add the new one)
@@ -77,7 +77,7 @@ export const RootForm: React.FC<{
     >
       <span className='font-semibold'>{editing ? t('rootsEditTitle') : t('rootsAddTitle')}</span>
       <div className='flex flex-col'>
-        <label htmlFor={`${uid}-path`} className='text-gray-700 dark:text-gray-400'>
+        <label htmlFor={`${uid}-path`} className='text-muted'>
           {t('rootsFieldPath')}
         </label>
         <div className='flex flex-row gap-2'>
@@ -102,23 +102,23 @@ export const RootForm: React.FC<{
           {editing ? t('rootsPathFixedHint') : canPick ? t('rootsPathHint') : t('rootsPathTypedHint')}
         </span>
         {show === 'path' && (
-          <span role='alert' className='text-sm text-red-600'>
+          <span role='alert' className='text-sm text-danger'>
             {t('rootsProblemPath')}
           </span>
         )}
       </div>
       <div className='flex flex-col'>
-        <label htmlFor={`${uid}-label`} className='text-gray-700 dark:text-gray-400'>
+        <label htmlFor={`${uid}-label`} className='text-muted'>
           {t('rootsFieldLabel')}
         </label>
         <input id={`${uid}-label`} type='text' maxLength={60} className={FIELD} value={draft.label ?? ''} onChange={(e) => patch({ label: e.target.value })} />
       </div>
       <label className='inline-flex items-center'>
-        <input type='checkbox' className='form-checkbox h-4 w-4' checked={draft.recursive} onChange={(e) => patch({ recursive: e.target.checked })} />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('rootsFieldRecursive')}</span>
+        <input type='checkbox' className='h-4 w-4' checked={draft.recursive} onChange={(e) => patch({ recursive: e.target.checked })} />
+        <span className='ml-2 text-muted'>{t('rootsFieldRecursive')}</span>
       </label>
       <div className='flex flex-col'>
-        <label htmlFor={`${uid}-game`} className='text-gray-700 dark:text-gray-400'>
+        <label htmlFor={`${uid}-game`} className='text-muted'>
           {t('rootsFieldGame')}
         </label>
         <select id={`${uid}-game`} className={FIELD} value={draft.gameFrom} onChange={(e) => patch({ gameFrom: e.target.value as GameFrom })}>
@@ -129,7 +129,7 @@ export const RootForm: React.FC<{
       </div>
       {draft.gameFrom === 'fixed' && (
         <div className='flex flex-col'>
-          <label htmlFor={`${uid}-fixed`} className='text-gray-700 dark:text-gray-400'>
+          <label htmlFor={`${uid}-fixed`} className='text-muted'>
             {t('rootsFieldFixedGame')}
           </label>
           <input
@@ -142,14 +142,14 @@ export const RootForm: React.FC<{
             onChange={(e) => patch({ fixedGame: e.target.value })}
           />
           {show === 'fixedGame' && (
-            <span role='alert' className='text-sm text-red-600'>
+            <span role='alert' className='text-sm text-danger'>
               {t('rootsProblemFixedGame')}
             </span>
           )}
         </div>
       )}
       <div className='flex flex-col'>
-        <label htmlFor={`${uid}-stable`} className='text-gray-700 dark:text-gray-400'>
+        <label htmlFor={`${uid}-stable`} className='text-muted'>
           {t('rootsFieldStable')}
         </label>
         <input
@@ -167,14 +167,14 @@ export const RootForm: React.FC<{
           {t('rootsStableHint', { min: MIN_STABLE_SECONDS, max: MAX_STABLE_SECONDS })}
         </span>
         {show === 'stable' && (
-          <span role='alert' className='text-sm text-red-600'>
+          <span role='alert' className='text-sm text-danger'>
             {t('rootsProblemStable', { min: MIN_STABLE_SECONDS, max: MAX_STABLE_SECONDS })}
           </span>
         )}
       </div>
       <label className='inline-flex items-center'>
-        <input type='checkbox' className='form-checkbox h-4 w-4' checked={draft.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('rootsFieldEnabled')}</span>
+        <input type='checkbox' className='h-4 w-4' checked={draft.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
+        <span className='ml-2 text-muted'>{t('rootsFieldEnabled')}</span>
       </label>
       <div className='flex flex-row gap-4'>
         <button type='submit' className='underline' disabled={busy}>
@@ -228,9 +228,9 @@ const RootRow: React.FC<{
         </span>
       </div>
       {unwatched && <span className='text-sm'>{t('rootsUnwatchedNote')}</span>}
-      {root.path && <span className='text-sm break-all text-gray-700 dark:text-gray-400'>{root.path}</span>}
+      {root.path && <span className='text-sm break-all text-muted'>{root.path}</span>}
       {rejected && (
-        <span role='alert' className='text-sm text-red-600'>
+        <span role='alert' className='text-sm text-danger'>
           {codeText(t, i18n, 'rootsRejection', root.rejection ?? 'Unknown')}
           {root.detail ? ` (${root.detail})` : ''}
         </span>
@@ -245,7 +245,7 @@ const RootRow: React.FC<{
       {!rejected && root.lastScanComplete === false && last && <span className='text-sm'>{t('rootsScanIncomplete')}</span>}
       {!unwatched && root.state === 'online' && root.watcher === 'unavailable' && <span className='text-sm'>{t('rootsWatcherUnavailable')}</span>}
       {root.lastError && (
-        <span role='alert' className='text-sm text-red-600'>
+        <span role='alert' className='text-sm text-danger'>
           {t('rootsLastError', { error: root.lastError })}
         </span>
       )}
@@ -282,7 +282,7 @@ const RootRow: React.FC<{
         )}
       </div>
       {starting && (
-        <div role='alertdialog' aria-label={t('rootsStartTitle', { name })} className='flex flex-col gap-1 border border-yellow-600 rounded p-2'>
+        <div role='alertdialog' aria-label={t('rootsStartTitle', { name })} className='flex flex-col gap-1 border border-warn rounded p-2'>
           <span>{t('rootsStartConfirm', { name })}</span>
           <div className='flex flex-row gap-4'>
             <button
@@ -303,7 +303,7 @@ const RootRow: React.FC<{
         </div>
       )}
       {confirming && (
-        <div role='alertdialog' aria-label={t('rootsStopTitle', { name })} className='flex flex-col gap-1 border border-yellow-600 rounded p-2'>
+        <div role='alertdialog' aria-label={t('rootsStopTitle', { name })} className='flex flex-col gap-1 border border-warn rounded p-2'>
           <span>{t(unwatched ? 'rootsRemoveConfirm' : 'rootsStopConfirm', { name })}</span>
           <div className='flex flex-row flex-wrap gap-4'>
             <button
@@ -402,7 +402,7 @@ export const RootsPanel: React.FC = () => {
 
   return (
     <section className='flex flex-col gap-2 pb-7' aria-labelledby='roots-title'>
-      <h1 id='roots-title' className='font-semibold text-2xl'>
+      <h1 id='roots-title' className='text-lg font-semibold'>
         {t('rootsTitle')}
       </h1>
       <span className='font-normal text-sm'>{t('rootsIntro')}</span>
@@ -431,7 +431,7 @@ export const RootsPanel: React.FC = () => {
         </div>
       )}
       {outcome && (
-        <div role={outcome.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${outcome.ok ? '' : 'text-red-600'}`}>
+        <div role={outcome.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${outcome.ok ? '' : 'text-danger'}`}>
           <span>{outcomeText(t, i18n, outcome)}</span>
           <button type='button' className='underline' onClick={roots.dismissOutcome}>
             {t('libraryDismiss')}
@@ -439,7 +439,7 @@ export const RootsPanel: React.FC = () => {
         </div>
       )}
       {roots.pickNotice && (
-        <span role='alert' className='text-sm text-red-600'>
+        <span role='alert' className='text-sm text-danger'>
           {codeText(t, i18n, 'rootsPick', roots.pickNotice)}
         </span>
       )}

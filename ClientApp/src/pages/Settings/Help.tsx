@@ -10,10 +10,10 @@ export const Help: React.FC<Props> = ({}) => {
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('settingsHelpItem01')}</h1>
+      <h1 className='text-lg font-semibold'>{t('settingsHelpItem01')}</h1>
       <span className='font-normal text-sm'>{t('settingsHelpItem02')}</span>
 
-      <span className='text-gray-700 dark:text-gray-400 mt-4'>{t('settingsHelpItem03')}</span>
+      <span className='text-muted mt-4'>{t('settingsHelpItem03')}</span>
       <span className='font-normal text-sm'>{t('settingsHelpItem04')}</span>
       <Button
         text={t('settingsHelpItem05')}
@@ -23,7 +23,7 @@ export const Help: React.FC<Props> = ({}) => {
         }}
       />
 
-      <span className='text-gray-700 dark:text-gray-400 mt-4'>{t('settingsHelpItem09')}</span>
+      <span className='text-muted mt-4'>{t('settingsHelpItem09')}</span>
       <span className='font-normal text-sm'>{t('settingsHelpItem10')}</span>
       <Button
         text={t('settingsHelpItem11')}

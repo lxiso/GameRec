@@ -15,9 +15,9 @@ const EVENT_TYPES: { type: HighlightEventType; label: string }[] = [
 ];
 
 const inputClass =
-  'inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue';
+  'inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised border border-line rounded-l-md';
 const unitClass =
-  'inline-flex items-center py-2 px-3 border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm rounded-r-md';
+  'inline-flex items-center py-2 px-3 border border-l-0 border-line bg-raised text-muted text-sm rounded-r-md';
 
 export const Highlights: React.FC<Props> = ({ settings, captureSettings, updateSettings }) => {
   const { t } = useTranslation();
@@ -73,47 +73,47 @@ export const Highlights: React.FC<Props> = ({ settings, captureSettings, updateS
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('settingsHighlightsItem01')}</h1>
-      <span className='text-gray-700 dark:text-gray-400'>{t('settingsHighlightsItem02')}</span>
+      <h1 className='text-lg font-semibold'>{t('settingsHighlightsItem01')}</h1>
+      <span className='text-muted'>{t('settingsHighlightsItem02')}</span>
       <label className='inline-flex items-center'>
         <input
           type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
+          className='h-4 w-4'
           checked={settings?.autoClipsEnabled ?? false}
           onChange={(e) => {
             settings!.autoClipsEnabled = e.target.checked;
             updateSettings();
           }}
         />
-        <span className='px-2 text-gray-700 dark:text-gray-400'>
+        <span className='px-2 text-muted'>
           {t('settingsHighlightsItem03')}
         </span>
       </label>
 
       {settings?.autoClipsEnabled && !replayBufferOn && (
-        <div className='bg-blue-500 text-white px-3 py-3 max-w-md text-sm' role='alert'>
+        <div className='notice max-w-md' role='alert'>
           {t('settingsHighlightsItem14')}
         </div>
       )}
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsHighlightsItem04')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsHighlightsItem04')}</h1>
       {settings &&
         Object.entries(settings.games).map(([gameName, game]) => {
           const needed = game.beforeSec + game.afterSec + settings.safetyMarginSec;
           const tooLong = replayBufferOn && needed > bufferSeconds;
           return (
-            <div key={gameName} className='flex flex-col gap-2 border border-gray-500 rounded-lg p-4 max-w-xl'>
+            <div key={gameName} className='flex flex-col gap-2 border border-line rounded-lg p-4 max-w-xl'>
               <label className='inline-flex items-center'>
                 <input
                   type='checkbox'
-                  className='form-checkbox h-4 w-4 text-gray-600'
+                  className='h-4 w-4'
                   checked={game.enabled}
                   onChange={(e) => {
                     game.enabled = e.target.checked;
                     updateSettings();
                   }}
                 />
-                <span className='px-2 text-gray-700 dark:text-gray-400'>
+                <span className='px-2 text-muted'>
                   {gameName} - {t('settingsHighlightsItem05')}
                 </span>
               </label>
@@ -125,7 +125,7 @@ export const Highlights: React.FC<Props> = ({ settings, captureSettings, updateS
                     <label key={type} className='inline-flex items-center'>
                       <input
                         type='checkbox'
-                        className='form-checkbox h-4 w-4 text-gray-600'
+                        className='h-4 w-4'
                         checked={game.events.includes(type)}
                         onChange={(e) => {
                           game.events = e.target.checked
@@ -134,7 +134,7 @@ export const Highlights: React.FC<Props> = ({ settings, captureSettings, updateS
                           updateSettings();
                         }}
                       />
-                      <span className='px-2 text-gray-700 dark:text-gray-400'>{t(label)}</span>
+                      <span className='px-2 text-muted'>{t(label)}</span>
                     </label>
                   ))}
                 </div>
@@ -152,15 +152,15 @@ export const Highlights: React.FC<Props> = ({ settings, captureSettings, updateS
               </div>
 
               {tooLong && (
-                <div className='bg-blue-500 text-white px-3 py-3 text-sm' role='alert'>
+                <div className='notice' role='alert'>
                   {t('settingsHighlightsItem15', { buffer: bufferSeconds, needed })}
                 </div>
               )}
-              <span className='text-xs text-gray-700 dark:text-gray-400'>
+              <span className='text-xs text-muted'>
                 {t('settingsHighlightsItem19')}
               </span>
               {gameName === 'Counter-Strike 2' && (
-                <span className='text-xs text-gray-700 dark:text-gray-400'>
+                <span className='text-xs text-muted'>
                   {t('settingsHighlightsItem17')}
                 </span>
               )}
@@ -168,7 +168,7 @@ export const Highlights: React.FC<Props> = ({ settings, captureSettings, updateS
           );
         })}
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem27')}</h1>
+      <h1 className='text-lg font-semibold mt-4'>{t('settingsCaptureItem27')}</h1>
       <div className='flex flex-row gap-4'>
         <div className='flex flex-col'>
           {t('settingsHighlightsItem12')}

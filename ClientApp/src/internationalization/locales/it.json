@@ -2,7 +2,11 @@
   "translation": {
     "menuItem01": "Sessioni",
     "menuItem02": "Clip",
-    "menuTitle01": "Nascondi/Mostra Notifiche",
+    "menuMain": "Principale",
+    "recordingNow": "In registrazione",
+    "recordingIdle": "Nessuna registrazione",
+    "recordingStop": "Ferma registrazione",
+    "toastDismiss": "Ignora",
     "menuTitle02": "Link Recenti",
     "menuTitle03": "Impostazioni",
     "settingsTitle": "Impostazioni",

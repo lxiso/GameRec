@@ -2,7 +2,11 @@
   "translation": {
     "menuItem01": "Сеансы",
     "menuItem02": "Клипы",
-    "menuTitle01": "Скрыть/показать уведомления",
+    "menuMain": "Главное меню",
+    "recordingNow": "Идёт запись",
+    "recordingIdle": "Запись не идёт",
+    "recordingStop": "Остановить запись",
+    "toastDismiss": "Скрыть",
     "menuTitle02": "Последние ссылки",
     "menuTitle03": "Настройки",
     "settingsTitle": "Настройки",

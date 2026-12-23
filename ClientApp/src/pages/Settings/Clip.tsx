@@ -97,7 +97,7 @@ export const Clip: React.FC<Props> = ({settings, updateSettings, device}) => {
       <label className='inline-flex items-center'>
         <input
           type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
+          className='h-4 w-4'
           defaultChecked={settings === undefined ? false : settings.reEncode}
           onChange={(e) => {
             settings!.reEncode = e.target.checked;
@@ -105,7 +105,7 @@ export const Clip: React.FC<Props> = ({settings, updateSettings, device}) => {
           }}
         />
         <div className="flex items-center">
-          <span className='ml-2 text-gray-700 dark:text-gray-400'>
+          <span className='ml-2 text-muted'>
             {t('settingsClipItem01')}
           </span>
         </div>

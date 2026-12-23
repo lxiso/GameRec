@@ -91,20 +91,20 @@ export const Keybind: React.FC<Props> = ({ userSettings, updateSettings }) => {
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('settingsKeybindsItem01')}</h1>
+      <h1 className='text-lg font-semibold'>{t('settingsKeybindsItem01')}</h1>
 
       {capabilities && !capabilities.hook.running && (
-        <div role='alert' className='bg-red-600 text-white text-sm font-normal px-3 py-2'>
+        <div role='alert' className='bg-danger text-ground text-sm font-normal px-3 py-2'>
           {t('stage2HookDown')} {capabilities.hook.error}
         </div>
       )}
-      <span className='font-normal text-sm text-gray-700 dark:text-gray-400'>{t('stage2KeysReachGame')}</span>
+      <span className='font-normal text-sm text-muted'>{t('stage2KeysReachGame')}</span>
 
       <div className='flex flex-row items-center gap-2'>
         <label htmlFor='keybind-scope'>{t('stage2Scope')}</label>
         <select
           id='keybind-scope'
-          className='px-2 py-1 text-sm bg-white text-gray-700 border border-gray-500 rounded-md'
+          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
           value={scope}
           onChange={(e) => setScope(e.target.value)}
         >
@@ -119,11 +119,11 @@ export const Keybind: React.FC<Props> = ({ userSettings, updateSettings }) => {
           type='text'
           aria-label={t('stage2GameName')}
           placeholder={t('stage2GameName')}
-          className='px-2 py-1 text-sm bg-white text-gray-700 border border-gray-500 rounded-md'
+          className='px-2 py-1 text-sm bg-raised text-ink border border-line rounded-md'
           value={newGame}
           onChange={(e) => setNewGame(e.target.value)}
         />
-        <button type='button' className='px-3 py-1 text-sm border rounded-md border-gray-500' onClick={addGame}>
+        <button type='button' className='px-3 py-1 text-sm border rounded-md border-line' onClick={addGame}>
           {t('stage2AddGameProfile')}
         </button>
       </div>
@@ -140,8 +140,8 @@ export const Keybind: React.FC<Props> = ({ userSettings, updateSettings }) => {
         />
       ))}
 
-      <h2 className='font-semibold text-xl mt-4'>{t('stage2ClipShortcuts')}</h2>
-      <span className='font-normal text-sm text-gray-700 dark:text-gray-400'>{t('stage2ClipShortcutsHelp')}</span>
+      <h2 className='text-base font-semibold mt-4'>{t('stage2ClipShortcuts')}</h2>
+      <span className='font-normal text-sm text-muted'>{t('stage2ClipShortcutsHelp')}</span>
       {isGame && (
         <label className='inline-flex items-center font-normal text-sm'>
           <input
@@ -176,7 +176,7 @@ export const Keybind: React.FC<Props> = ({ userSettings, updateSettings }) => {
                   id={`secs-${clip.id}`}
                   type='number'
                   min={0}
-                  className='w-24 px-2 py-1 bg-white text-gray-700 border border-gray-500 rounded-md'
+                  className='w-24 px-2 py-1 bg-raised text-ink border border-line rounded-md'
                   defaultValue={clip.seconds}
                   onBlur={(e) => {
                     const v = Math.max(0, parseInt(e.target.value) || 0);
@@ -195,13 +195,13 @@ export const Keybind: React.FC<Props> = ({ userSettings, updateSettings }) => {
             id='new-clip-seconds'
             type='number'
             min={0}
-            className='w-24 px-2 py-1 bg-white text-gray-700 border border-gray-500 rounded-md'
+            className='w-24 px-2 py-1 bg-raised text-ink border border-line rounded-md'
             value={newSeconds}
             onChange={(e) => setNewSeconds(Math.max(0, parseInt(e.target.value) || 0))}
           />
           <button
             type='button'
-            className='px-3 py-1 border rounded-md border-gray-500'
+            className='px-3 py-1 border rounded-md border-line'
             onClick={() => mutateClips((list) => [...list, newClipHotkey(list, newSeconds)])}
           >
             {t('stage2AddClipShortcut')}
@@ -210,7 +210,7 @@ export const Keybind: React.FC<Props> = ({ userSettings, updateSettings }) => {
       )}
 
       {capabilities && !capabilities.buffer.promisesLongestClip && clipList.some((c) => !c.disabled && c.keys.length > 0) && (
-        <div role='status' className='text-yellow-600 text-sm font-normal' data-testid='capacity-warning'>
+        <div role='status' className='text-warn text-sm font-normal' data-testid='capacity-warning'>
           {capabilities.buffer.uncertain ? t('stage2CapacityUncertain') : t('stage2CapacityShort', { seconds: Math.floor(capabilities.buffer.capacitySec) })}
         </div>
       )}

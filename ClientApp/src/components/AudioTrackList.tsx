@@ -39,8 +39,8 @@ interface Props {
 export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selected, muted, disabled, onToggle, onAll, onNone, onRetry, format, onFormat, onExtract, cutCount, preview }) => {
   const { t } = useTranslation();
   if (status === 'idle') return null;
-  const button = 'ml-2 rounded px-2 py-1 hover:bg-gray-200 disabled:opacity-50';
-  const box = 'mx-auto my-2 max-w-xl rounded-lg border-2 bg-white px-4 py-2 text-sm text-gray-700';
+  const button = 'ml-2 rounded px-2 py-1 hover:bg-raised disabled:opacity-50';
+  const box = 'mx-auto my-2 max-w-xl rounded-lg border-2 bg-raised px-4 py-2 text-sm text-ink';
 
   if (status === 'loading') {
     return (
@@ -51,7 +51,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
   }
   if (status === 'failed') {
     return (
-      <div role='alert' data-testid='audio-tracks' className={`${box} border-red-400`}>
+      <div role='alert' data-testid='audio-tracks' className={`${box} border-danger`}>
         <div className='flex items-center justify-between'>
           <span>{t(streamsErrorKey(code))}</span>
           <button type='button' className={button} onClick={onRetry}>
@@ -97,7 +97,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
                   onChange={() => onToggle(s.index)}
                 />
                 <span>{name}</span>
-                {details && <span className='text-gray-500'>{details}</span>}
+                {details && <span className='text-muted'>{details}</span>}
               </label>
               {preview && (
                 <button
@@ -126,7 +126,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
         })}
       </ul>
       {preview && preview.track != null && (
-        <div data-testid='audio-preview-status' role={preview.status === 'failed' ? 'alert' : 'status'} className={preview.status === 'failed' ? 'mt-1 text-red-600' : 'mt-1 text-gray-500'}>
+        <div data-testid='audio-preview-status' role={preview.status === 'failed' ? 'alert' : 'status'} className={preview.status === 'failed' ? 'mt-1 text-danger' : 'mt-1 text-muted'}>
           <span>
             {preview.status === 'failed'
               ? t(previewErrorKey(preview.code))
@@ -144,7 +144,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
           </button>
         </div>
       )}
-      <p data-testid='audio-tracks-note' className={muted ? 'mt-1 text-red-600' : 'mt-1 text-gray-500'}>
+      <p data-testid='audio-tracks-note' className={muted ? 'mt-1 text-danger' : 'mt-1 text-muted'}>
         {muted ? t('audioTracksMutedNote') : t('audioTracksExportNote', { count: selected.length, total: streams.length })}
       </p>
       <div className='mt-2 flex items-center gap-2 border-t pt-2'>
@@ -164,7 +164,7 @@ export const AudioTrackList: React.FC<Props> = ({ status, code, streams, selecte
           ))}
         </select>
       </div>
-      <p data-testid='audio-extract-note' className='mt-1 text-gray-500'>
+      <p data-testid='audio-extract-note' className='mt-1 text-muted'>
         {cutCount > 0 ? t('audioExtractNoteCuts', { count: cutCount }) : t('audioExtractNoteFull')}
       </p>
     </div>

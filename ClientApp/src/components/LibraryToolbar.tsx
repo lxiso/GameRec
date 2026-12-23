@@ -40,7 +40,7 @@ export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering
         type='search'
         aria-label={t('librarySearchLabel')}
         placeholder={t('librarySearchPlaceholder')}
-        className='w-72 px-3 py-1 rounded border border-gray-400 bg-transparent'
+        className='w-72 px-3 py-1 rounded border border-line bg-transparent'
         value={typed}
         onChange={(e) => setTyped(e.target.value)}
         onKeyDown={(e) => {

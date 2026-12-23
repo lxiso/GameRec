@@ -2,7 +2,11 @@
   "translation": {
     "menuItem01": "Sitzungen",
     "menuItem02": "Clips",
-    "menuTitle01": "Benachrichtigungen Ausblenden/Anzeigen",
+    "menuMain": "Hauptmenü",
+    "recordingNow": "Aufnahme läuft",
+    "recordingIdle": "Keine Aufnahme",
+    "recordingStop": "Aufnahme beenden",
+    "toastDismiss": "Ausblenden",
     "menuTitle02": "Letzte Links",
     "menuTitle03": "Einstellungen",
     "settingsTitle": "Einstellungen",

@@ -37,7 +37,7 @@ export const SelectionBar: React.FC<Props> = ({ length, selectAll, unSelectAll, 
   return (
     <div className='pt-2 flex flex-col gap-2'>
       <div className='grid grid-flow-col gap-4'>
-        <span className='text-gray-700 dark:text-gray-400 mt-0.5 inline-flex justify-center w-full px-4 py-2 text-sm font-medium'>
+        <span className='text-muted mt-0.5 inline-flex justify-center w-full px-4 py-2 text-sm font-medium'>
           {length > 0 ? `${length} ${t('componentVideoDeleteControlsItem01')}${length > 1 ? 's' : ''}` : ''}
         </span>
         <div className='inline-flex gap-4'>
@@ -65,7 +65,7 @@ export const SelectionBar: React.FC<Props> = ({ length, selectAll, unSelectAll, 
         <input
           aria-label={t('libraryTagLabel')}
           placeholder={t('libraryTagPlaceholder')}
-          className='w-48 px-2 py-1 rounded border border-gray-400 bg-transparent'
+          className='w-48 px-2 py-1 rounded border border-line bg-transparent'
           value={tag}
           onChange={(e) => setTag(e.target.value)}
         />

@@ -19,8 +19,8 @@ import { titleImage, useTitleCanvas } from '../helpers/montageTitle';
 import { gameLabel } from '../helpers/libraryImport';
 
 const BUTTON =
-  'border border-gray-500 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-gray-900 hover:text-white disabled:opacity-40 disabled:pointer-events-none dark:border-gray-400 dark:text-gray-300';
-const FIELD = 'px-2 py-1 rounded border border-gray-400 bg-transparent text-sm font-normal';
+  'border border-line rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap hover:bg-raised hover:text-ink disabled:opacity-40 disabled:pointer-events-none';
+const FIELD = 'px-2 py-1 rounded border border-line bg-transparent text-sm font-normal';
 
 const KNOWN_CODES = ['invalid_music', 'too_long', 'too_many_clips', 'too_many_projects', 'unknown_project', 'unreadable', 'newer_version', 'write_failed', 'no_answer', 'revision_conflict'];
 export const montageErrorKey = (code: string | null) => `editorError_${code && KNOWN_CODES.includes(code) ? code : 'other'}`;
@@ -48,7 +48,7 @@ export const EditorProjects: React.FC = () => {
   return (
     <div className='flex flex-col h-full gap-4 text-base font-normal'>
       <div className='flex items-center justify-between'>
-        <h1 className='text-2xl font-semibold'>{t('menuItemEditor')}</h1>
+        <h1 className='page-title'>{t('menuItemEditor')}</h1>
         <button type='button' className={BUTTON} onClick={create}>
           {t('editorNew')}
         </button>
@@ -60,7 +60,7 @@ export const EditorProjects: React.FC = () => {
           const readable = row.state === 'ok' || row.state === 'recovered';
           const name = row.name || t('editorUnnamed');
           return (
-            <li key={row.id} className='flex items-center gap-4 rounded-md border border-gray-500 px-4 py-3'>
+            <li key={row.id} className='flex items-center gap-4 rounded-md border border-line px-4 py-3'>
               <button type='button' className='flex-1 text-left disabled:opacity-60' disabled={!readable} onClick={() => history.push(`/editor/${row.id}`)}>
                 <div className='font-semibold'>{name}</div>
                 <div className='text-sm'>
@@ -88,10 +88,10 @@ const VideoPicker: React.FC<{ onPick: (item: LibraryItem) => void; onClose: () =
   const [text, setText] = useState('');
   const query = useLibraryQuery({ tab, game: 'All Games', sortBy: 'Latest', text, favoritesOnly: false, month: null }, refreshKey, 60, { states: ['ok'], idPrefix: 'e' });
   return (
-    <section aria-label={t('editorAdd')} className='flex w-72 flex-none flex-col gap-2 rounded-md border border-gray-500 p-3'>
+    <section aria-label={t('editorAdd')} className='flex w-72 flex-none flex-col gap-2 rounded-md border border-line p-3'>
       <div className='flex items-center gap-2'>
         {[['Sessions', 'menuItem01'], ['Clips', 'menuItem02']].map(([value, label]) => (
-          <button key={value} type='button' aria-pressed={tab === value} className={`${BUTTON} ${tab === value ? 'bg-gray-900 text-white' : ''}`} onClick={() => setTab(value)}>
+          <button key={value} type='button' aria-pressed={tab === value} className={`${BUTTON} ${tab === value ? 'bg-pressed text-ink' : ''}`} onClick={() => setTab(value)}>
             {t(label)}
           </button>
         ))}
@@ -183,7 +183,7 @@ const ClipSound: React.FC<{ clip: MontageClip; recorded: boolean; known: Map<str
       {alone.length > 0 && (
         <div className='flex gap-2'>
           {[false, true].map((each) => (
-            <button key={String(each)} type='button' aria-pressed={separate === each} className={`${BUTTON} ${separate === each ? 'bg-gray-900 text-white' : ''}`}
+            <button key={String(each)} type='button' aria-pressed={separate === each} className={`${BUTTON} ${separate === each ? 'bg-pressed text-ink' : ''}`}
               onClick={() => separate !== each && onChange(each ? alone.map((s) => ({ index: s.index, volume: 1 })) : [{ index: 0, volume: 1 }], null)}>
               {t(each ? 'editorSeparate' : 'editorTogether')}
             </button>
@@ -329,11 +329,11 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           {t(`editorSave_${project.save}`)}
         </span>
         <div className='ml-auto flex items-center gap-2'>
-          <select aria-label={t('editorShape')} className={`${FIELD} dark:bg-gray-800`} disabled={locked} value={doc.vertical ? '9:16' : '16:9'} onChange={(e) => editProject(id, (d) => setShape(d, e.target.value === '9:16'))}>
+          <select aria-label={t('editorShape')} className={`${FIELD}`} disabled={locked} value={doc.vertical ? '9:16' : '16:9'} onChange={(e) => editProject(id, (d) => setShape(d, e.target.value === '9:16'))}>
             <option value='16:9'>16:9</option>
             <option value='9:16'>9:16</option>
           </select>
-          <select aria-label={t('editorHeight')} className={`${FIELD} dark:bg-gray-800`} disabled={locked} value={doc.height} onChange={(e) => editProject(id, () => ({ height: Number(e.target.value) }))}>
+          <select aria-label={t('editorHeight')} className={`${FIELD}`} disabled={locked} value={doc.height} onChange={(e) => editProject(id, () => ({ height: Number(e.target.value) }))}>
             {HEIGHTS.map((h) => (
               <option key={h} value={h}>{`${h}p`}</option>
             ))}
@@ -343,7 +343,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
           </button>
           <button
             type='button'
-            className={`${BUTTON} bg-blue-600 text-white dark:text-white`}
+            className={`${BUTTON} bg-accent text-on-accent`}
             disabled={clips.length === 0 || missing > 0 || music?.state === 'missing' || !media || locked || wantExport || isActive(exporting.state)}
             onClick={() => {
               setWantExport(true);
@@ -357,7 +357,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
 
       {project.recovered && <div role='status' className='text-sm'>{t('editorRecovered')}</div>}
       {project.save === 'failed' && (
-        <div role='alert' className='flex items-center gap-3 text-sm text-red-500'>
+        <div role='alert' className='flex items-center gap-3 text-sm text-danger'>
           {t(montageErrorKey(project.code))}
           <button type='button' className={BUTTON} onClick={() => saveNow(id)}>
             {t('editorSaveAgain')}
@@ -365,21 +365,21 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
         </div>
       )}
       {locked && (
-        <div role='alert' className='flex items-center gap-3 text-sm text-red-500'>
+        <div role='alert' className='flex items-center gap-3 text-sm text-danger'>
           {t('editorError_revision_conflict')}
           <button type='button' className={BUTTON} onClick={() => reloadProject(id)}>
             {t('editorReload')}
           </button>
         </div>
       )}
-      {missing > 0 && <div role='alert' className='text-sm text-red-500'>{t('editorMissing', { count: missing })}</div>}
-      {music?.state === 'missing' && <div role='alert' className='text-sm text-red-500'>{t('editorMusicMissing')}</div>}
-      {musicCode && <div role='alert' className='text-sm text-red-500'>{t(montageErrorKey(musicCode))}</div>}
+      {missing > 0 && <div role='alert' className='text-sm text-danger'>{t('editorMissing', { count: missing })}</div>}
+      {music?.state === 'missing' && <div role='alert' className='text-sm text-danger'>{t('editorMusicMissing')}</div>}
+      {musicCode && <div role='alert' className='text-sm text-danger'>{t(montageErrorKey(musicCode))}</div>}
       <ExportStatus state={exporting.state} onCancel={exporting.cancel} onDismiss={exporting.dismiss} />
 
       <div className='flex flex-1 gap-3'>
         <div className='flex min-w-0 flex-1 flex-col gap-2'>
-          <div className='relative flex min-h-[14rem] flex-1 items-center justify-center overflow-hidden rounded-md bg-gray-900' style={{ containerType: 'size' } as React.CSSProperties}>
+          <div className='relative flex min-h-[14rem] flex-1 items-center justify-center overflow-hidden rounded-md bg-panel' style={{ containerType: 'size' } as React.CSSProperties}>
             {/* the frame of the video that comes out, as large as it fits */}
             <div data-testid='frame' className='relative overflow-hidden bg-black' style={{ aspectRatio: doc.vertical ? '9 / 16' : '16 / 9', width: doc.vertical ? 'min(100cqw, 56.25cqh)' : 'min(100cqw, 177.78cqh)' }}>
             {preview.videos.map((ref, i) => (
@@ -388,7 +388,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
             {title && <canvas ref={titleCanvas} data-testid='title' className={`pointer-events-none absolute inset-0 z-10 h-full w-full ${titleIsOver(title, preview.position) ? '' : 'invisible'}`} />}
             </div>
             {(!selected || (media && !there(selected))) && (
-              <div className='absolute inset-0 flex items-center justify-center text-sm text-gray-300'>{t(selected ? 'editorClipMissing' : 'editorNoClips')}</div>
+              <div className='absolute inset-0 flex items-center justify-center text-sm text-muted'>{t(selected ? 'editorClipMissing' : 'editorNoClips')}</div>
             )}
           </div>
           <div className='flex items-center gap-3 text-sm'>
@@ -433,7 +433,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
               <div className='flex flex-col gap-1'>
                 <label className='flex items-center gap-3 text-sm'>
                   <span className='w-40'>{t('editorFraming')}</span>
-                  <select aria-label={t('editorFraming')} className={`${FIELD} dark:bg-gray-800`} value={selected.crop === null ? 'whole' : 'fill'} onChange={(e) => edit((list) => setClip(list, selected.key, { crop: e.target.value === 'fill' ? 0.5 : null }))}>
+                  <select aria-label={t('editorFraming')} className={`${FIELD}`} value={selected.crop === null ? 'whole' : 'fill'} onChange={(e) => edit((list) => setClip(list, selected.key, { crop: e.target.value === 'fill' ? 0.5 : null }))}>
                     <option value='whole'>{t('editorFramingWhole')}</option>
                     <option value='fill'>{t('editorFramingFill')}</option>
                   </select>
@@ -451,7 +451,7 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
                     editProject(id, (d) => ({ title: text.trim() ? { place: 'bottom', seconds: 4, ...d.title, text } : null }), 'title');
                   }} />
                 {title && (
-                  <select aria-label={t('editorTitlePlace')} className={`${FIELD} dark:bg-gray-800`} value={title.place} onChange={(e) => editProject(id, (d) => ({ title: d.title && { ...d.title, place: e.target.value as typeof title.place } }))}>
+                  <select aria-label={t('editorTitlePlace')} className={`${FIELD}`} value={title.place} onChange={(e) => editProject(id, (d) => ({ title: d.title && { ...d.title, place: e.target.value as typeof title.place } }))}>
                     {TITLE_PLACES.map((place) => (
                       <option key={place} value={place}>{t(`editorTitle_${place}`)}</option>
                     ))}
@@ -499,10 +499,10 @@ export const Editor: React.FC<{ revision?: number }> = ({ revision = 0 }) => {
                 if (dragged) edit((list) => moveClip(list, dragged, i));
                 setDragged(null);
               }}
-              className={`w-36 flex-none rounded-md border-2 ${clip.key === selected?.key ? 'border-blue-500' : gone ? 'border-red-500' : 'border-transparent'} ${dragged === clip.key ? 'opacity-40' : ''}`}
+              className={`w-36 flex-none rounded-md border-2 ${clip.key === selected?.key ? 'border-accent' : gone ? 'border-danger' : 'border-transparent'} ${dragged === clip.key ? 'opacity-40' : ''}`}
             >
               <button type='button' className='w-full text-left' aria-current={clip.key === selected?.key} onClick={() => preview.show(clip.key, clip.start)}>
-                {item && !gone ? <img alt='' draggable={false} className='h-20 w-full rounded bg-black object-cover' src={pictureAddress(item)} /> : <div className='flex h-20 items-center justify-center rounded bg-gray-700 text-xs text-white'>{gone && t('editorClipMissing')}</div>}
+                {item && !gone ? <img alt='' draggable={false} className='h-20 w-full rounded bg-black object-cover' src={pictureAddress(item)} /> : <div className='flex h-20 items-center justify-center rounded bg-raised text-xs text-ink'>{gone && t('editorClipMissing')}</div>}
                 <span className='block truncate text-xs font-semibold'>{`${i + 1}. ${nameOf(item)}`}</span>
                 <span className='block text-xs tabular-nums'>{clock(lengthOf(clip), true)}</span>
               </button>

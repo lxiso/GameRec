@@ -26,7 +26,7 @@ export const LowDiskNotice: React.FC<{
   if (!lowDisk) return null;
   const canEmpty = !!onEmptyTrash && trashBytes > 0;
   return (
-    <div role='alert' className='p-2 border border-yellow-600 rounded text-sm flex flex-col gap-1'>
+    <div role='alert' className='p-2 border border-warn rounded text-sm flex flex-col gap-1'>
       <span>
         {t('storageLowDisk')}
         {trashBytes > 0 && <> {t('storageLowDiskTrash', { size: formatBytes(trashBytes), free: formatBytes(freeAfterEmptyingTrash) })}</>}
@@ -99,7 +99,7 @@ export const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => voi
         </>
       )}
       {Object.keys(preview.protected).length > 0 && (
-        <span className='text-sm text-gray-700 dark:text-gray-400'>
+        <span className='text-sm text-muted'>
           {t('storageProtected')}: {Object.entries(preview.protected).map(([reason, n]) => `${reason} ${n}`).join(', ')}
         </span>
       )}
@@ -149,7 +149,7 @@ const StorageRoot: React.FC<{
       )}
       {offline && !retry && watchedElsewhere && ` · ${t('storageRetryWatched')}`}
       {offline && retry?.error && (
-        <span role='alert' className='text-red-600'>
+        <span role='alert' className='text-danger'>
           {' '}
           {t('rootsLastError', { error: retry.error })}
         </span>
@@ -211,7 +211,7 @@ export const StoragePanel: React.FC = () => {
 
   return (
     <div className='flex flex-col gap-3 pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('storageLibraryTitle')}</h1>
+      <h1 className='text-lg font-semibold'>{t('storageLibraryTitle')}</h1>
       {overview && (
         <LowDiskNotice
           lowDisk={overview.lowDisk}
@@ -252,7 +252,7 @@ export const StoragePanel: React.FC = () => {
         </ul>
       )}
       {retrying && (
-        <div role={retrying.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${retrying.ok ? '' : 'text-red-600'}`}>
+        <div role={retrying.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${retrying.ok ? '' : 'text-danger'}`}>
           <span>{outcomeText(t, i18n, retrying)}</span>
           <button type='button' className='underline' onClick={roots.dismissOutcome}>
             {t('libraryDismiss')}
@@ -260,7 +260,7 @@ export const StoragePanel: React.FC = () => {
         </div>
       )}
 
-      <h2 className='font-semibold text-xl'>{t('storageTrashTitle')}</h2>
+      <h2 className='text-base font-semibold'>{t('storageTrashTitle')}</h2>
       <span className='text-sm'>{t('storageTrashNote')}</span>
       {trash && trash.items.length === 0 && <span role='status'>{t('storageTrashEmpty')}</span>}
       {trash && trash.items.length > 0 && (
@@ -334,7 +334,7 @@ export const StoragePanel: React.FC = () => {
         </div>
       )}
 
-      <h2 className='font-semibold text-xl'>{t('storageCleanupTitle')}</h2>
+      <h2 className='text-base font-semibold'>{t('storageCleanupTitle')}</h2>
       {!storage.preview && (
         <button type='button' className='underline self-start' onClick={storage.requestPreview}>
           {t('storagePreviewButton')}

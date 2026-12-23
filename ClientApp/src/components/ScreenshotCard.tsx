@@ -46,7 +46,7 @@ export const ScreenshotCard: React.FC<Props> = ({ game, fileName, folder, thumb,
 
   return (
     <div
-      className={'relative w-full block h-full group rounded-lg border ' + (checked ? 'border-2 border-blue-500' : 'border border-gray-500')}
+      className={'relative w-full block h-full group rounded-lg border ' + (checked ? 'border-2 border-accent' : 'border border-line')}
       data-testid='screenshot-card'
     >
       <div className='absolute z-50 w-full flex justify-between'>
@@ -92,14 +92,14 @@ export const ScreenshotCard: React.FC<Props> = ({ game, fileName, folder, thumb,
           )}
           <img className='relative z-10 w-full' alt='' src={'video_thumbnail_placeholder.png'} />
         </div>
-        <div className='bg-white dark:bg-gray-900 text-gray-800 dark:text-white w-full rounded-b-lg p-4 text-xs font-medium'>
+        <div className='bg-panel text-ink w-full rounded-b-lg p-4 text-xs font-medium'>
           {game}
           {state && (
-            <span className='ml-2 py-0.5 px-2 rounded-full border border-yellow-600 text-yellow-600 font-normal' title={t(`libraryState_${state}_hint`)}>
+            <span className='ml-2 py-0.5 px-2 rounded-full border border-warn text-warn font-normal' title={t(`libraryState_${state}_hint`)}>
               {t(`libraryState_${state}`)}
             </span>
           )}
-          <p className='text-gray-700 dark:text-gray-400 font-light'>
+          <p className='text-muted font-light'>
             {new Date(date).toLocaleDateString()} | {new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} | {formatBytes(size)}
           </p>
         </div>

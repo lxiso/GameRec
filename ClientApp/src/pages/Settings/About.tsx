@@ -10,10 +10,10 @@ export const About: React.FC<Props> = ({}) => {
 
   return (
     <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('settingsAboutItem01')}</h1>
+      <h1 className='text-lg font-semibold'>{t('settingsAboutItem01')}</h1>
       <span className='font-normal text-sm'>{t('settingsAboutItem02')}</span>
 
-      <span className='text-gray-700 dark:text-gray-400 mt-2'>{t('settingsAboutItem03')}</span>
+      <span className='text-muted mt-2'>{t('settingsAboutItem03')}</span>
       <span className='font-normal text-sm'>
         {t('settingsAboutItem04')}
         <a
@@ -26,7 +26,7 @@ export const About: React.FC<Props> = ({}) => {
         </a>
       </span>
 
-      <span className='text-gray-700 dark:text-gray-400 mt-2'>{t('settingsAboutItem05')}</span>
+      <span className='text-muted mt-2'>{t('settingsAboutItem05')}</span>
       <span className='font-normal text-sm'>
         RePlays:
         <a
@@ -50,7 +50,7 @@ export const About: React.FC<Props> = ({}) => {
         </a>
       </span>
 
-      <span className='text-gray-700 dark:text-gray-400 mt-2'>{t('settingsAboutItem07')}</span>
+      <span className='text-muted mt-2'>{t('settingsAboutItem07')}</span>
       <span className='font-normal text-sm'>
         7-zip:
         <a
@@ -106,8 +106,19 @@ export const About: React.FC<Props> = ({}) => {
           https://github.com/thomaslevesque/NHotkey
         </a>
       </span>
+      <span className='font-normal text-sm'>
+        Archivo:
+        <a
+          className='cursor-pointer underline pl-2'
+          onClick={(e) => {
+            postMessage('ShowFolder', 'https://github.com/Omnibus-Type/Archivo');
+          }}
+        >
+          https://github.com/Omnibus-Type/Archivo
+        </a>
+      </span>
 
-      <span className='text-gray-700 dark:text-gray-400 mt-2'>{t('settingsAboutItem08')}</span>
+      <span className='text-muted mt-2'>{t('settingsAboutItem08')}</span>
       <Button
         text={t('settingsAboutItem09')}
         width={'auto'}

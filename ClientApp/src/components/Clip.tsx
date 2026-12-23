@@ -18,7 +18,7 @@ interface Props {
 
 export const Clip = forwardRef<HTMLDivElement, Props>(
   ({ id, start = 0, duration = 5, selected = false, limited = false, label, hint, keyShortcuts, onFocus }, ref) => {
-    const border = limited ? 'border-red-600' : selected ? 'border-white' : 'border-blue-500';
+    const border = limited ? 'border-danger' : selected ? 'border-ink' : 'border-accent';
     return (
       <div
         ref={ref}
@@ -33,7 +33,7 @@ export const Clip = forwardRef<HTMLDivElement, Props>(
         aria-keyshortcuts={keyShortcuts}
         onFocus={onFocus}
         style={{ zIndex: selected ? 2 : 1, width: `${duration}%`, left: `${start}%` }}
-        className={`grid grid-flow-col absolute bg-blue-400 border-2 ${border} rounded-lg h-full cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-white`}
+        className={`grid grid-flow-col absolute bg-accent border-2 ${border} rounded-lg h-full cursor-grab active:cursor-grabbing`}
         onContextMenu={(e) => {
           e.preventDefault();
         }}

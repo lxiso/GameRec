@@ -49,7 +49,7 @@ export const UploadModal: React.FC<Props> = ({ video, game, thumb }) => {
         <div className='flex flex-col'>
           {t('componentUploadModalItem01')}
           <input
-            className={`inline-flex align-middle justify-center w-full h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800`}
+            className={`field w-full`}
             type='text'
             defaultValue={title}
             onChange={(e) => {
@@ -62,7 +62,7 @@ export const UploadModal: React.FC<Props> = ({ video, game, thumb }) => {
           {t('componentUploadModalItem02')}
           <div className='group relative w-full'>
             <svg
-              className='absolute w-5 h-5 -ml-8 mt-2 top-px left-full text-gray-700 group-hover:text-gray-700 cursor-pointer pointer-events-none'
+              className='absolute w-5 h-5 -ml-8 mt-2 top-px left-full text-muted cursor-pointer pointer-events-none'
               viewBox='0 0 20 20'
               fill='currentColor'
             >
@@ -73,7 +73,7 @@ export const UploadModal: React.FC<Props> = ({ video, game, thumb }) => {
               />
             </svg>
             <select
-              className={`inline-flex justify-center w-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 group-hover:text-gray-700 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-md focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800 cursor-pointer`}
+              className={`field w-full`}
               name='destinationDdm'
               id='destinationDdm'
               defaultValue={destination}

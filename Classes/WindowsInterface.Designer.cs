@@ -112,7 +112,7 @@ namespace RePlays {
             // 
             AutoScaleDimensions = new System.Drawing.SizeF(7F, 15F);
             AutoScaleMode = System.Windows.Forms.AutoScaleMode.Font;
-            BackColor = System.Drawing.Color.FromArgb(17, 24, 39);
+            BackColor = System.Drawing.Color.FromArgb(18, 19, 21);
             BackgroundImageLayout = System.Windows.Forms.ImageLayout.Center;
             ClientSize = new System.Drawing.Size(300, 360);
             Controls.Add(label1);

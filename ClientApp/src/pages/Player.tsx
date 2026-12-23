@@ -769,21 +769,21 @@ export const Player: React.FC<Props> = ({ videos }) => {
       <div className='flex flex-none h-20 grid grid-flow-row'>
         <div
           ref={timelineElement}
-          className='w-full h-full overflow-x-scroll overflow-y-hidden bg-gray-400'
+          className='w-full h-full overflow-x-scroll overflow-y-hidden bg-panel'
         >
           <div
             style={{
               height: '1.1rem',
               width: `calc(${ZOOMS[currentZoom]}% - 12px)`,
             }}
-            className='inline-block mx-1.5 grid grid-flow-col bg-gray-400 border-gray-300 border-l-2'
+            className='inline-block mx-1.5 grid grid-flow-col bg-panel border-line border-l-2'
           >
-            <div className='border-gray-300 border-r-2'></div>
-            <div className='border-gray-300 border-r-2'></div>
-            <div className='border-gray-300 border-r-2'></div>
-            <div className='border-gray-300 border-r-2'></div>
-            <div className='border-gray-300 border-r-2'></div>
-            <div className='border-gray-300 border-r-2'></div>
+            <div className='border-line border-r-2'></div>
+            <div className='border-line border-r-2'></div>
+            <div className='border-line border-r-2'></div>
+            <div className='border-line border-r-2'></div>
+            <div className='border-line border-r-2'></div>
+            <div className='border-line border-r-2'></div>
           </div>
           <div
             ref={seekWindowElement}
@@ -791,12 +791,12 @@ export const Player: React.FC<Props> = ({ videos }) => {
               height: '45px',
               width: `calc(${ZOOMS[currentZoom]}% - 12px)`,
             }}
-            className='inline-block mx-1.5 relative bg-gray-300'
+            className='inline-block mx-1.5 relative bg-ground'
           >
             <div
               ref={seekBarElement}
               style={{ width: '6px', left: '-3px' }}
-              className='z-30 absolute bg-red-500 rounded-lg h-full cursor-ew-resize'
+              className='z-30 absolute bg-danger rounded-lg h-full cursor-ew-resize'
             />
             {duration > 0 &&
               shownCuts.map((cut, i) => {
@@ -838,7 +838,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           <div
             ref={targetSeekElement}
             style={{ height: 'calc(100%)', width: '6px', left: '3px' }}
-            className='relative bg-green-500 rounded-lg h-full cursor-ew-resize'
+            className='relative bg-good rounded-lg h-full cursor-ew-resize'
           />
         </div>
       </div>
@@ -848,7 +848,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
           <div className='border-2 rounded-b-lg'>
             <button
               title={`${videoElement.current?.paused ? t('playerItem01') : t('playerItem02')}`}
-              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
+              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
               type='button'
               onClick={() => {
                 videoElement.current?.paused
@@ -882,7 +882,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
             </button>
             <button
               title={t('playerItem03')}
-              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
+              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
               type='button'
               onClick={() => (videoElement.current!.currentTime -= 5)}
             >
@@ -904,7 +904,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
             <div className='relative z-40 inline-block text-left dropdown'>
               <button
                 title={t('playerItem04')}
-                className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'
+                className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
                 type='button'
                 aria-haspopup='true'
                 aria-expanded='true'
@@ -914,7 +914,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
               </button>
               <div className='absolute -top-1/3 opacity-0 invisible dropdown-menu transition-all duration-300 transform'>
                 <div
-                  className='absolute transform -translate-y-full left-0 w-auto origin-top-left bg-white border border-gray-200 divide-y divide-gray-100 rounded-md shadow-lg outline-none'
+                  className='absolute transform -translate-y-full left-0 w-auto origin-top-left menu'
                   aria-labelledby='headlessui-menu-button-1'
                   id='headlessui-menu-items-117'
                   role='menu'
@@ -922,7 +922,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                   {PLAYBACK_RATES.map((rate) => (
                     <div
                       key={rate}
-                      className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-left'
+                      className='menu-item'
                       onClick={() => handlePlaybackRate(rate)}
                     >
                       {formatPlaybackRate(rate)}
@@ -934,7 +934,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
             <div className='relative z-40 inline-block text-left dropdown'>
               <button
                 title={t('playerItem05')}
-                className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'
+                className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
                 type='button'
                 aria-haspopup='true'
                 aria-expanded='true'
@@ -955,13 +955,13 @@ export const Player: React.FC<Props> = ({ videos }) => {
               </button>
               <div className='absolute -top-1/3 opacity-0 invisible dropdown-menu transition-all duration-300 transform'>
                 <div
-                  className='absolute transform -translate-y-full left-0 w-auto origin-top-left bg-white border border-gray-200 divide-y divide-gray-100 rounded-md shadow-lg outline-none'
+                  className='absolute transform -translate-y-full left-0 w-auto origin-top-left menu'
                   aria-labelledby='headlessui-menu-button-1'
                   id='headlessui-menu-items-117'
                   role='menu'
                 >
                   <div
-                    className='text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-left'
+                    className='text-muted flex justify-between w-full px-4 py-2 text-sm leading-5 text-left'
                     role='menuitem'
                   >
                     <input
@@ -981,7 +981,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 </div>
               </div>
             </div>
-            <span className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'>
+            <span className='-mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'>
               {`${secondsToHHMMSS(currentTime)} / ${secondsToHHMMSS(
                 videoElement.current?.duration || 0,
               )}`}
@@ -996,7 +996,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
                 title={`${playbackClips === -1 ? t('playerItem01') : t('playerItem06')} ${t(
                   'playerItem07',
                 )}${cuts.length > 1 ? 's' : ''}`}
-                className='cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'
+                className='cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
                 onClick={() => handlePlayClips()}
               >
                 {playbackClips === -1 ? (
@@ -1029,7 +1029,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
               <button
                 title={`${t('playerItem08')}${cuts.length > 1 ? 's' : ''}`}
                 type='button'
-                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
+                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
                 disabled={isActive(exporting.state)}
                 onClick={() => handleSaveClips()}
               >
@@ -1049,17 +1049,18 @@ export const Player: React.FC<Props> = ({ videos }) => {
         </div>
 
         <div className='flex justify-end'>
-          <div className='border-2 rounded-b-lg bg-white overflow-hidden flex items-center'>
+          <div className='border-2 rounded-b-lg bg-raised overflow-hidden flex items-center'>
             <button
               title={t('playerItem09')}
               disabled={external}
-              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
+              className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
               type='button'
               onClick={() => handleAddBookmark()}
             >
               <svg
                 width='16px'
                 height='16px'
+                fill='currentColor'
                 viewBox='0 0 24 24'
                 id='magicoon-Filled'
                 xmlns='http://www.w3.org/2000/svg'
@@ -1079,7 +1080,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
             {videoType === 'Clips' && !external ? (
               <button
                 title={t('playerItem10')}
-                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-white transition duration-150 ease-in-out bg-blue-400 hover:bg-blue-300 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
+                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-on-accent transition duration-150 ease-in-out bg-accent hover:bg-accent-hover'
                 type='button'
                 onClick={() => handleUpload()}
               >
@@ -1098,7 +1099,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
             ) : (
               <button
                 title={t('playerItem07')}
-                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue active:bg-gray-50 active:text-gray-800'
+                className='justify-center w-auto h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
                 type='button'
                 onClick={addNow}
               >
@@ -1116,19 +1117,19 @@ export const Player: React.FC<Props> = ({ videos }) => {
             )}
             <span
               title={t('playerItem11')}
-              className='text-center cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-12 h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'
+              className='text-center cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-12 h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
               onClick={() => {
                 if (currentZoom - 1 > -1) setZoom(currentZoom - 1);
               }}
             >
               -
             </span>
-            <span className='text-center w-auto h-full flex justify-center items-center px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'>
+            <span className='text-center w-auto h-full flex justify-center items-center px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'>
               {`${ZOOMS[currentZoom]}%`}
             </span>
             <span
               title={t('playerItem12')}
-              className='text-center cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-12 h-full px-4 py-2 text-sm font-medium leading-5 text-gray-700 transition duration-150 ease-in-out bg-white hover:bg-gray-200 hover:text-gray-700 active:bg-gray-50 active:text-gray-800'
+              className='text-center cursor-pointer -mt-0.5 mb-0.5 inline-block align-middle w-12 h-full px-4 py-2 text-sm font-medium leading-5 text-ink transition duration-150 ease-in-out bg-raised hover:bg-pressed'
               onClick={() => {
                 if (currentZoom + 1 < ZOOMS.length) setZoom(currentZoom + 1);
               }}

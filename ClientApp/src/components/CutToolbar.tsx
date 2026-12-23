@@ -18,7 +18,7 @@ interface Props {
 }
 
 const button =
-  'justify-center w-auto h-full px-3 py-1 text-sm font-medium leading-5 text-gray-700 bg-white hover:bg-gray-200 focus:outline-none focus:ring-2 focus:ring-blue-300 disabled:opacity-40 disabled:cursor-not-allowed';
+  'justify-center w-auto h-full px-3 py-1 text-sm font-medium leading-5 text-ink bg-raised hover:bg-pressed disabled:opacity-40 disabled:cursor-not-allowed';
 
 // a number in seconds with up to three places, '' while the user is typing
 const show = (n: number) => String(Math.round(n * 1000) / 1000);
@@ -51,7 +51,7 @@ export const CutToolbar: React.FC<Props> = ({ canUndo, canRedo, canSplit, select
   }
 
   const field = (label: string, value: string, set: (v: string) => void, which: string) => (
-    <label className='inline-flex items-center gap-1 text-sm text-gray-700'>
+    <label className='inline-flex items-center gap-1 text-sm text-muted'>
       <span>{label}</span>
       <input
         type='number'
@@ -78,7 +78,7 @@ export const CutToolbar: React.FC<Props> = ({ canUndo, canRedo, canSplit, select
   );
 
   return (
-    <div className='flex flex-wrap items-center gap-2 px-2 py-1 bg-gray-200' role='toolbar' aria-label={t('cutToolbar')}>
+    <div className='flex flex-wrap items-center gap-2 px-2 py-1 bg-panel' role='toolbar' aria-label={t('cutToolbar')}>
       <button type='button' className={button} title={`${t('cutUndo')} (Ctrl+Z)`} aria-label={t('cutUndo')} aria-keyshortcuts='Control+Z' disabled={!canUndo} onClick={onUndo}>
         ↶
       </button>
@@ -95,10 +95,10 @@ export const CutToolbar: React.FC<Props> = ({ canUndo, canRedo, canSplit, select
         <>
           {field(t('cutStart'), start, setStart, 'start')}
           {field(t('cutEnd'), end, setEnd, 'end')}
-          <span className='text-sm text-gray-700'>{`${t('cutLength')}: ${show(selected.end - selected.start)} s`}</span>
+          <span className='text-sm text-muted'>{`${t('cutLength')}: ${show(selected.end - selected.start)} s`}</span>
         </>
       )}
-      <span role='status' aria-live='polite' className='text-sm text-red-700'>
+      <span role='status' aria-live='polite' className='text-sm text-danger'>
         {bad ? t('cutBoundsInvalid') : notice ?? ''}
       </span>
     </div>

@@ -17,10 +17,10 @@ export const DraftStatus: React.FC<Props> = ({ status, saveState, conflict, onRe
   const loadFailed = status === 'failed';
   const saveFailed = saveState === 'failed';
   if (!loadFailed && !saveFailed && !conflict) return null;
-  const button = 'ml-4 rounded px-2 py-1 hover:bg-gray-200';
+  const button = 'ml-4 rounded px-2 py-1 hover:bg-raised';
 
   return (
-    <div role='alert' data-testid='draft-status' className='mx-auto my-2 max-w-xl rounded-lg border-2 border-red-400 bg-white px-4 py-2 text-sm text-gray-700'>
+    <div role='alert' data-testid='draft-status' className='mx-auto my-2 max-w-xl rounded-lg border-2 border-danger bg-raised px-4 py-2 text-sm text-ink'>
       <div className='flex items-center justify-between'>
         <span>{conflict ? t('draftConflict') : loadFailed ? t('draftLoadFailed') : t('draftSaveFailed')}</span>
         {conflict ? (

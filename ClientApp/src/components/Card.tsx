@@ -116,11 +116,11 @@ export const Card: React.FC<Props> = ({
     <div
       className={
         'relative w-full block h-full group rounded-lg border ' +
-        (checked ? 'border-2 border-blue-500' : 'border border-gray-500')
+        (checked ? 'border-2 border-accent' : 'border border-line')
       }
     >
       {favorite && (
-        <span aria-label='favorite' title='favorite' className='absolute z-50 left-9 top-1 text-yellow-400 text-xl leading-none'>
+        <span aria-label='favorite' title='favorite' className='absolute z-50 left-9 top-1 text-gold text-xl leading-none'>
           ★
         </span>
       )}
@@ -151,13 +151,13 @@ export const Card: React.FC<Props> = ({
           </button>
           <div className='opacity-0 invisible dropdown-menu transition-all duration-300 transform origin-top-right -translate-y-2 scale-95'>
             <div
-              className='absolute right-0 w-auto mt-2 origin-top-right bg-white border border-gray-500 divide-y divide-gray-100 rounded-md shadow-lg outline-none'
+              className='absolute right-0 w-auto mt-2 origin-top-right menu'
               role='menu'
             >
               {/* compressing writes a file next to the video: not for a file that stays where the user keeps it */}
               {!external && !unavailable && (
                 <div
-                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  className='menu-item'
                   onClick={() => {
                     handleCompress();
                   }}
@@ -168,7 +168,7 @@ export const Card: React.FC<Props> = ({
               {/* there is no file to show while it is not there */}
               {!unavailable && (
                 <div
-                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  className='menu-item'
                   onClick={() => {
                     // by identity when the library knows the video: where a reference is, the interface does not say
                     if (id) postMessage('LibraryShowInFolder', { id });
@@ -180,7 +180,7 @@ export const Card: React.FC<Props> = ({
               )}
               {canLocate && (
                 <div
-                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  className='menu-item'
                   onClick={() => !locating && onLocate?.()}
                 >
                   {t('libraryRelinkAction')}
@@ -189,7 +189,7 @@ export const Card: React.FC<Props> = ({
               {external ? (
                 // the file is not deleted from here, only the library forgets it
                 <div
-                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  className='menu-item'
                   onClick={() => onRemoveReference?.()}
                 >
                   {t('libraryRemoveFromLibrary')}
@@ -197,7 +197,7 @@ export const Card: React.FC<Props> = ({
               ) : (
                 !unavailable && (
                   <div
-                    className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                    className='menu-item'
                     onClick={() => {
                       postMessage('Delete', { filePaths: [`${game}/${video}`] });
                     }}
@@ -208,7 +208,7 @@ export const Card: React.FC<Props> = ({
               )}
               {videoType === 'Clips' && !external && !unavailable && (
                 <div
-                  className='cursor-pointer text-gray-700 flex justify-between w-full px-4 py-2 text-sm leading-5 text-right whitespace-nowrap'
+                  className='menu-item'
                   onClick={() => {
                     handleUpload();
                   }}
@@ -225,7 +225,7 @@ export const Card: React.FC<Props> = ({
         <div className='absolute z-50 w-full flex justify-center' style={{ top: '35%' }}>
           <button
             type='button'
-            className='px-3 py-1 rounded bg-blue-600 text-white text-xs disabled:opacity-60'
+            className='px-3 py-1 rounded bg-accent text-on-accent text-xs disabled:opacity-60'
             disabled={locating}
             onClick={() => onLocate?.()}
           >
@@ -259,7 +259,7 @@ export const Card: React.FC<Props> = ({
           </span>
           {autoClip && (
             <span
-              className={`absolute z-40 bottom-1 left-1 py-0.5 px-2 rounded-full text-xs font-normal ${autoClip.shortened ? 'text-yellow-300' : ''}`}
+              className={`absolute z-40 bottom-1 left-1 py-0.5 px-2 rounded-full text-xs font-normal ${autoClip.shortened ? 'text-gold' : ''}`}
               style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
               title={
                 autoClip.shortened
@@ -272,7 +272,7 @@ export const Card: React.FC<Props> = ({
           )}
           {clipInfo && (clipInfo.shortened || clipInfo.trimFailed) && (
             <span
-              className='absolute z-40 bottom-8 left-1 py-0.5 px-2 rounded-full text-xs font-normal text-yellow-300'
+              className='absolute z-40 bottom-8 left-1 py-0.5 px-2 rounded-full text-xs font-normal text-gold'
               style={{ backgroundColor: `rgba(0, 0, 0, 0.5)` }}
               title={
                 clipInfo.trimFailed
@@ -332,11 +332,11 @@ export const Card: React.FC<Props> = ({
           )}
           <img className='relative z-10 w-full' alt='' src={'video_thumbnail_placeholder.png'} />
         </div>
-        <div className='bg-white dark:bg-gray-900 text-gray-800 dark:text-white w-full rounded-b-lg p-4 text-xs font-medium'>
+        <div className='bg-panel text-ink w-full rounded-b-lg p-4 text-xs font-medium'>
           {gameLabel(t, game)}
           {state && (
             <span
-              className='ml-2 py-0.5 px-2 rounded-full border border-yellow-600 text-yellow-600 font-normal'
+              className='ml-2 py-0.5 px-2 rounded-full border border-warn text-warn font-normal'
               title={t(`libraryState_${state}_hint`)}
             >
               {t(`libraryState_${state}`)}
@@ -344,13 +344,13 @@ export const Card: React.FC<Props> = ({
           )}
           {imported && (
             <span
-              className='ml-2 py-0.5 px-2 rounded-full border border-gray-500 font-normal'
+              className='ml-2 py-0.5 px-2 rounded-full border border-line font-normal'
               title={external ? t('libraryLinkedHint') : undefined}
             >
               {external ? t('libraryLinked') : t('libraryImported')}
             </span>
           )}
-          <p className='text-gray-700 dark:text-gray-400 font-light'>
+          <p className='text-muted font-light'>
             {new Date(date).toLocaleDateString()} |{' '}
             {new Date(date).toLocaleTimeString([], {
               hour: '2-digit',
