@@ -402,6 +402,8 @@ namespace RePlays.Services {
                 if (result > 0.75) return true;
             }
 
+            if (KnownNonGames.Contains(executablePath)) return true;
+
             if (nonGameDetectionsCache.Contains(Path.GetFileName(executablePath))) {
                 return true;
             }

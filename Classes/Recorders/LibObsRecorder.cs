@@ -551,6 +551,11 @@ namespace RePlays.Recorders {
                     while (signalGCHookSuccess == false && retryAttempt < Math.Min(MaxRetryAttempts + signalGCHookAttempt, 30)) {
                         await Task.Delay(RetryInterval);
                         retryAttempt++;
+                        // it was closed before it could be hooked: waiting on would keep the next game from being recorded
+                        if (!signalGCHookSuccess && ProcessIsGone(pid)) {
+                            Logger.WriteLine($"[{pid}] was closed before the graphics hook, giving up on it");
+                            break;
+                        }
                     }
                 }
             }
@@ -594,6 +599,20 @@ namespace RePlays.Recorders {
             }
 
             return true;
+        }
+
+        // only a process that surely ended: one that does not let itself be asked (an anti-cheat) is taken as running
+        private static bool ProcessIsGone(int pid) {
+            try {
+                using var process = Process.GetProcessById(pid);
+                return process.HasExited;
+            }
+            catch (ArgumentException) {
+                return true;
+            }
+            catch (Exception) {
+                return false;
+            }
         }
 
         // the sources and the encoders as AudioTrackPlanner lays them out: every source with a track has a mixer of its own, and one
