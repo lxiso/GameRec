@@ -8,6 +8,9 @@ interface Props {
   onText: (text: string) => void;
   onFavoritesOnly: (value: boolean) => void;
   onClear: () => void;
+  // Latest | Oldest | Smallest | Largest
+  sortBy: string;
+  onSort: (sortBy: string) => void;
   // opens the import dialog
   onImport?: () => void;
   // the view of what is missing (files the library has but did not find in their folders): off by default, it is not in the list.
@@ -19,8 +22,65 @@ interface Props {
   debounceMs?: number;
 }
 
+const SORTS = [
+  ['Latest', 'componentVideoSortControlsItem02'],
+  ['Oldest', 'componentVideoSortControlsItem03'],
+  ['Smallest', 'componentVideoSortControlsItem04'],
+  ['Largest', 'componentVideoSortControlsItem05'],
+];
+
+const iconProps = {
+  'aria-hidden': true,
+  width: 18,
+  height: 18,
+  viewBox: '0 0 24 24',
+  fill: 'none',
+  stroke: 'currentColor',
+  strokeWidth: 1.75,
+  strokeLinecap: 'round',
+  strokeLinejoin: 'round',
+} as const;
+
+const Toggle: React.FC<{
+  checked: boolean;
+  title?: string;
+  label?: string;
+  onChange: (value: boolean) => void;
+  children: React.ReactNode;
+}> = ({ checked, title, label, onChange, children }) => (
+  <label
+    title={title}
+    className={`btn h-10 cursor-pointer px-3 focus-within:outline focus-within:outline-2 focus-within:outline-accent-text ${
+      checked ? '' : 'btn-quiet'
+    }`}
+  >
+    <input
+      type='checkbox'
+      className='sr-only'
+      aria-label={label}
+      checked={checked}
+      onChange={(e) => onChange(e.target.checked)}
+    />
+    {children}
+  </label>
+);
+
 // the search box and the filters of the library. What is typed is sent after a pause, not on every key
-export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering, onText, onFavoritesOnly, onClear, onImport, missingOnly = false, onMissingOnly, missingCount = null, debounceMs = 200 }) => {
+export const LibraryToolbar: React.FC<Props> = ({
+  text,
+  favoritesOnly,
+  filtering,
+  onText,
+  onFavoritesOnly,
+  onClear,
+  sortBy,
+  onSort,
+  onImport,
+  missingOnly = false,
+  onMissingOnly,
+  missingCount = null,
+  debounceMs = 200,
+}) => {
   const { t } = useTranslation();
   const [typed, setTyped] = useState(text);
 
@@ -35,39 +95,68 @@ export const LibraryToolbar: React.FC<Props> = ({ text, favoritesOnly, filtering
   }, [typed]);
 
   return (
-    <div className='flex flex-row items-center gap-4 pt-3' role='search'>
-      <input
-        type='search'
-        aria-label={t('librarySearchLabel')}
-        placeholder={t('librarySearchPlaceholder')}
-        className='w-72 px-3 py-1 rounded border border-gray-400 bg-transparent'
-        value={typed}
-        onChange={(e) => setTyped(e.target.value)}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            setTyped('');
-            onText('');
-          }
-        }}
-      />
-      <label className='flex items-center gap-2 cursor-pointer'>
-        <input type='checkbox' checked={favoritesOnly} onChange={(e) => onFavoritesOnly(e.target.checked)} />
-        {t('libraryFavoritesOnly')}
+    <div className='flex min-w-0 flex-wrap items-center gap-2' role='search'>
+      <label className='flex h-10 w-64 items-center gap-2.5 rounded-lg bg-panel px-3 text-muted focus-within:outline focus-within:outline-2 focus-within:outline-accent-text'>
+        <svg {...iconProps} className='flex-none'>
+          <circle cx='11' cy='11' r='6' />
+          <path d='M20 20l-4.5-4.5' />
+        </svg>
+        <input
+          type='search'
+          aria-label={t('librarySearchLabel')}
+          placeholder={t('librarySearchPlaceholder')}
+          title={t('librarySearchHint')}
+          className='min-w-0 flex-1 bg-transparent text-sm text-ink !outline-none placeholder:text-muted'
+          value={typed}
+          onChange={(e) => setTyped(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setTyped('');
+              onText('');
+            }
+          }}
+        />
       </label>
+      <Toggle checked={favoritesOnly} label={t('libraryFavoritesOnly')} onChange={onFavoritesOnly}>
+        <svg
+          {...iconProps}
+          className={favoritesOnly ? 'text-gold' : ''}
+          fill={favoritesOnly ? 'currentColor' : 'none'}
+        >
+          <path d='M12 4l2.5 5.2 5.5.8-4 4 1 5.7-5-2.7-5 2.7 1-5.7-4-4 5.5-.8z' />
+        </svg>
+        {t('libraryFavorites')}
+      </Toggle>
       {onMissingOnly && (
-        <label className='flex items-center gap-2 cursor-pointer' title={t('libraryMissingHint')}>
-          <input type='checkbox' checked={missingOnly} onChange={(e) => onMissingOnly(e.target.checked)} />
-          {missingCount === null ? t('libraryMissingOnly') : t('libraryMissingOnlyCount', { count: missingCount })}
-        </label>
+        <Toggle checked={missingOnly} title={t('libraryMissingHint')} onChange={onMissingOnly}>
+          {missingCount === null
+            ? t('libraryMissingOnly')
+            : t('libraryMissingOnlyCount', { count: missingCount })}
+        </Toggle>
       )}
-      {onImport && (
-        <button type='button' className='underline' onClick={onImport}>
-          {t('importButton')}
+      <select
+        aria-label={t('librarySort')}
+        className='h-10 cursor-pointer rounded-lg bg-ground !py-0 !pl-3 text-sm font-medium text-ink hover:bg-raised'
+        value={sortBy}
+        onChange={(e) => onSort(e.target.value)}
+      >
+        {SORTS.map(([value, label]) => (
+          <option key={value} value={value} className='bg-panel text-ink'>
+            {t(label)}
+          </option>
+        ))}
+      </select>
+      {filtering && (
+        <button type='button' className='btn btn-quiet h-10 px-3' onClick={onClear}>
+          {t('libraryClearFilters')}
         </button>
       )}
-      {filtering && (
-        <button type='button' className='underline' onClick={onClear}>
-          {t('libraryClearFilters')}
+      {onImport && (
+        <button type='button' className='btn h-10' onClick={onImport}>
+          <svg {...iconProps}>
+            <path d='M12 4v11M8 11l4 4 4-4M4 19h16' />
+          </svg>
+          {t('importButton')}
         </button>
       )}
     </div>

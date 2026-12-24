@@ -2,6 +2,7 @@ import { useTranslation } from 'react-i18next';
 
 import { postMessage } from '../helpers/messenger';
 import { HotkeyConflict } from '../helpers/hotkeys';
+import { IconButton } from './Icon';
 
 interface Props {
   // what is shown as the name of the action
@@ -18,9 +19,9 @@ interface Props {
 }
 
 const COLOR = {
-  Block: 'text-red-600',
-  Warning: 'text-yellow-600',
-  Info: 'text-gray-500',
+  Block: 'text-danger',
+  Warning: 'text-warn',
+  Info: 'text-muted',
 } as const;
 
 export const KeybindSelector: React.FC<Props> = ({
@@ -37,68 +38,50 @@ export const KeybindSelector: React.FC<Props> = ({
   const keys = keybind?.keys ?? [];
 
   return (
-    <div className='flex flex-col border-t border-gray-700 dark:border-white'>
-      <div className='flex py-2 space-x-5 whitespace-nowrap'>
-        <div className='flex-col w-1/2'>
-          <span>{t('componentKeybindSelectorItem01')}</span>
-          {onLabelChange ? (
-            <input
-              type='text'
-              aria-label={t('componentKeybindSelectorItem01')}
-              className='bg-white text-gray-700 border-gray-500 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-400 text-center w-full px-4 py-2 text-sm font-medium leading-5 border rounded-md'
-              defaultValue={label}
-              onBlur={(e) => onLabelChange(e.target.value)}
-            />
-          ) : (
-            <div
-              className={`bg-white text-gray-700 border-gray-500 dark:bg-gray-900 dark:text-gray-400 dark:border-gray-400
-        text-center w-full px-4 py-2 text-sm font-medium leading-5 border rounded-md`}
-            >
-              {label}
-            </div>
-          )}
-        </div>
-        <div className='flex-col w-1/2'>
-          <div>{t('componentKeybindSelectorItem02')}</div>
-          <button
-            className={`bg-white text-gray-700 border-gray-500 hover:text-white hover:bg-gray-900 hover:border-gray-900 focus:border-yellow-600 focus:bg-yellow-600 focus:text-white
-        dark:bg-gray-900 dark:text-gray-400 dark:border-gray-400 dark:hover:text-gray-300 dark:hover:border-gray-300 dark:focus:border-yellow-600 dark:focus:text-yellow-600
-          group w-full px-4 py-2 text-sm font-medium leading-5 transition duration-150 ease-in-out border rounded-md`}
-            onFocus={() => postMessage('EnterEditKeybind', editId)}
-            onBlur={() => postMessage('ExitEditKeybind', editId)}
-          >
-            {keys.length > 0 ? keys.join('+') : t('stage2NoKey')}
-          </button>
-        </div>
-        <div className='flex-col w-auto'>
-          <span>{t('componentKeybindSelectorItem03')}</span>
-          <div className='px-4 py-2'>
-            <input
-              type='checkbox'
-              aria-label={`${label} ${t('componentKeybindSelectorItem03')}`}
-              className='h-4 w-4'
-              checked={!keybind?.disabled}
-              onChange={(e) => onToggleEnabled(e.target.checked)}
-            />
-          </div>
-        </div>
+    <div className='flex flex-col gap-2 py-3'>
+      <div className='flex flex-wrap items-center gap-3'>
+        {onLabelChange ? (
+          <input
+            type='text'
+            aria-label={t('componentKeybindSelectorItem01')}
+            className='field min-w-0 flex-1'
+            defaultValue={label}
+            onBlur={(e) => onLabelChange(e.target.value)}
+          />
+        ) : (
+          <span className='min-w-[8rem] flex-1 font-medium'>{label}</span>
+        )}
+        <button
+          type='button'
+          title={t('componentKeybindSelectorItem02')}
+          className={`field w-56 truncate text-center hover:bg-pressed focus:border-accent focus:text-accent-text ${
+            keybind?.disabled || keys.length === 0 ? 'text-muted' : ''
+          }`}
+          onFocus={() => postMessage('EnterEditKeybind', editId)}
+          onBlur={() => postMessage('ExitEditKeybind', editId)}
+        >
+          {keys.length > 0 ? keys.join('+') : t('stage2NoKey')}
+        </button>
+        <input
+          type='checkbox'
+          aria-label={`${label} ${t('componentKeybindSelectorItem03')}`}
+          title={t('componentKeybindSelectorItem03')}
+          className='toggle'
+          checked={!keybind?.disabled}
+          onChange={(e) => onToggleEnabled(e.target.checked)}
+        />
         {onRemove && (
-          <div className='flex-col w-auto'>
-            <span>&nbsp;</span>
-            <button
-              type='button'
-              aria-label={t('stage2Remove')}
-              className='px-3 py-2 text-sm border rounded-md border-gray-500 hover:bg-gray-900 hover:text-white'
-              onClick={onRemove}
-            >
-              {t('stage2Remove')}
-            </button>
-          </div>
+          <IconButton
+            icon='trash'
+            label={t('stage2Remove')}
+            className='-mr-2 text-muted'
+            onClick={onRemove}
+          />
         )}
       </div>
       {extra}
       {conflicts.length > 0 && (
-        <ul className='pb-2 text-sm font-normal' data-testid={`conflicts-${editId}`}>
+        <ul className='text-[13px]' data-testid={`conflicts-${editId}`}>
           {conflicts.map((c, i) => (
             <li key={i} className={COLOR[c.severity]}>
               {c.severity === 'Block' && t('stage2ConflictBlock')}

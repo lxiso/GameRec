@@ -40,7 +40,7 @@ namespace RePlays.Integrations {
             var client = new HttpClient {
                 Timeout = TimeSpan.FromSeconds(30)
             };
-            client.DefaultRequestHeaders.UserAgent.ParseAdd("RePlays");
+            client.DefaultRequestHeaders.UserAgent.ParseAdd(RePlays.Identity.AppIdentity.UserAgent);
             return client;
         }
 

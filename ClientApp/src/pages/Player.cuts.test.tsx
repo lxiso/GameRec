@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter, Route } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -121,5 +121,48 @@ describe('the Player cut editor', () => {
     fireEvent.keyDown(end, { key: 'Enter' });
     expect(stored()[0]).toEqual({ start: 12.5, end: 35.5 });
     expect(end.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('goes to a cut from the list at the side, and deletes one from it', () => {
+    play();
+    const side = within(screen.getByTestId('player-tools'));
+    fireEvent.click(side.getAllByRole('button', { name: /playerCutRange/ })[1]);
+    expect(document.querySelector('video')!.currentTime).toBe(50);
+    expect(cuts()[1].dataset.selected).toBe('true');
+    expect((screen.getByTestId('cut-start') as HTMLInputElement).value).toBe('50');
+    fireEvent.click(side.getAllByRole('button', { name: 'playerDeleteCut' })[0]);
+    expect(stored()).toEqual([segments[1]]);
+  });
+
+  it('opens the cuts in the editor, or the whole video when there are none', () => {
+    play();
+    const open = () => screen.getByText('playerOpenEditor') as HTMLButtonElement;
+    fireEvent.click(open());
+    const sent = () => posted.filter((p) => p.message === 'ProjectCreate').at(-1)!.data;
+    expect(sent().clips).toMatchObject(segments.map((s) => ({ mediaId: 'r1', ...s })));
+    // one at a time, until the host answers
+    expect(open().disabled).toBe(true);
+    act(() => listeners.slice().forEach((l) => l({ data: { message: 'ProjectSaved', data: JSON.stringify({ requestId: sent().requestId, ok: false, code: 'write_failed' }) } } as unknown as Event)));
+    expect(screen.getByRole('alert')).toBeTruthy();
+    const side = within(screen.getByTestId('player-tools'));
+    fireEvent.click(side.getAllByRole('button', { name: 'playerDeleteCut' })[0]);
+    fireEvent.click(side.getAllByRole('button', { name: 'playerDeleteCut' })[0]);
+    fireEvent.click(open());
+    expect(sent().clips).toMatchObject([{ mediaId: 'r1', start: 0, end: 100 }]);
+  });
+
+  it('marks the video as a favorite by its id and shows it at once', () => {
+    play();
+    fireEvent.click(screen.getByRole('button', { name: 'libraryFavorite' }));
+    expect(posted.find((p) => p.message === 'LibraryMutate')!.data).toMatchObject({ op: 'favorite', target: { ids: ['r1'] } });
+    expect(screen.getByRole('button', { name: 'libraryUnfavorite' })).toBeTruthy();
+  });
+
+  it('zooms the timeline with the wheel, but not while the panel at the side scrolls', () => {
+    play();
+    fireEvent.wheel(screen.getByTestId('player-tools'), { deltaY: -1 });
+    expect(screen.getByText('100%')).toBeTruthy();
+    fireEvent.wheel(screen.getByTestId('player-video'), { deltaY: -1 });
+    expect(screen.getByText('110%')).toBeTruthy();
   });
 });

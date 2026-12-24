@@ -40,7 +40,7 @@ export const LocateDialog: React.FC<DialogProps> = ({ relink }) => {
         aria-modal='true'
         aria-label={t('libraryRelinkTitle')}
         data-testid='locate-dialog'
-        className='bg-gray-900 text-white rounded p-4 w-11/12 max-w-lg flex flex-col gap-3'
+        className='bg-panel text-ink border border-line rounded-lg p-6 shadow-xl w-11/12 max-w-lg flex flex-col gap-3'
         onSubmit={(e) => {
           e.preventDefault();
           relink.submit(path);
@@ -53,7 +53,7 @@ export const LocateDialog: React.FC<DialogProps> = ({ relink }) => {
           <input
             ref={input}
             type='text'
-            className='border border-gray-500 rounded px-2 py-1 text-gray-800'
+            className='border border-line rounded px-2 py-1 text-ink'
             value={path}
             disabled={busy}
             spellCheck={false}
@@ -63,15 +63,15 @@ export const LocateDialog: React.FC<DialogProps> = ({ relink }) => {
         </label>
         {busy && <p role='status' className='text-sm'>{t('libraryRelinkWorking')}</p>}
         {reason && (
-          <p role='alert' className='text-sm text-red-600'>
+          <p role='alert' className='text-sm text-danger'>
             {reason}
           </p>
         )}
         <div className='flex justify-end gap-2'>
-          <button type='button' className='px-3 py-1 rounded border border-gray-500' disabled={busy} onClick={() => relink.cancel()}>
+          <button type='button' className='px-3 py-1 rounded border border-line' disabled={busy} onClick={() => relink.cancel()}>
             {t('libraryRelinkCancel')}
           </button>
-          <button type='submit' className='px-3 py-1 rounded bg-blue-600 text-white' disabled={busy || path.trim() === ''}>
+          <button type='submit' className='px-3 py-1 rounded bg-accent text-on-accent' disabled={busy || path.trim() === ''}>
             {t('libraryRelinkSubmit')}
           </button>
         </div>
@@ -96,7 +96,7 @@ export const RelinkNotice: React.FC<DialogProps> = ({ relink }) => {
   if (!relink.outcome) return null;
   const ok = relink.outcome.ok;
   return (
-    <div role={ok ? 'status' : 'alert'} className={'text-sm py-1 flex items-center gap-2 ' + (ok ? '' : 'text-red-600')} data-testid='relink-notice'>
+    <div role={ok ? 'status' : 'alert'} className={'text-sm py-1 flex items-center gap-2 ' + (ok ? '' : 'text-danger')} data-testid='relink-notice'>
       <span>{ok ? t('libraryRelinkDone') : reason}</span>
       <button type='button' className='underline' onClick={() => relink.dismiss()}>
         {t('libraryRelinkDismiss')}

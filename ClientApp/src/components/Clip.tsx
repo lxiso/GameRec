@@ -17,8 +17,21 @@ interface Props {
 }
 
 export const Clip = forwardRef<HTMLDivElement, Props>(
-  ({ id, start = 0, duration = 5, selected = false, limited = false, label, hint, keyShortcuts, onFocus }, ref) => {
-    const border = limited ? 'border-red-600' : selected ? 'border-white' : 'border-blue-500';
+  (
+    {
+      id,
+      start = 0,
+      duration = 5,
+      selected = false,
+      limited = false,
+      label,
+      hint,
+      keyShortcuts,
+      onFocus,
+    },
+    ref,
+  ) => {
+    const border = limited ? 'border-danger' : selected ? 'border-ink' : 'border-accent';
     return (
       <div
         ref={ref}
@@ -33,7 +46,9 @@ export const Clip = forwardRef<HTMLDivElement, Props>(
         aria-keyshortcuts={keyShortcuts}
         onFocus={onFocus}
         style={{ zIndex: selected ? 2 : 1, width: `${duration}%`, left: `${start}%` }}
-        className={`grid grid-flow-col absolute bg-blue-400 border-2 ${border} rounded-lg h-full cursor-grab active:cursor-grabbing focus:outline-none focus:ring-2 focus:ring-white`}
+        className={`absolute bottom-0 top-7 grid grid-flow-col rounded-md border-2 ${border} ${
+          selected ? 'bg-accent/50' : 'bg-accent/25'
+        } cursor-grab active:cursor-grabbing`}
         onContextMenu={(e) => {
           e.preventDefault();
         }}
@@ -41,7 +56,7 @@ export const Clip = forwardRef<HTMLDivElement, Props>(
         {hint && (
           <span
             data-testid='cut-hint'
-            className='absolute -top-5 left-0 whitespace-nowrap text-xs bg-black text-white px-1 rounded pointer-events-none'
+            className='absolute -top-7 left-0 z-10 whitespace-nowrap rounded bg-ink px-1.5 py-0.5 text-xs text-ground pointer-events-none'
           >
             {hint}
           </span>

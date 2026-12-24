@@ -26,24 +26,24 @@ export const LowDiskNotice: React.FC<{
   if (!lowDisk) return null;
   const canEmpty = !!onEmptyTrash && trashBytes > 0;
   return (
-    <div role='alert' className='p-2 border border-yellow-600 rounded text-sm flex flex-col gap-1'>
+    <div role='alert' className='p-3 border border-warn rounded-lg text-sm flex flex-col gap-1'>
       <span>
         {t('storageLowDisk')}
         {trashBytes > 0 && <> {t('storageLowDiskTrash', { size: formatBytes(trashBytes), free: formatBytes(freeAfterEmptyingTrash) })}</>}
       </span>
-      <div className='flex flex-row gap-4'>
+      <div className='flex flex-row flex-wrap gap-2'>
         {onPreview && (
-          <button type='button' className='underline' onClick={onPreview}>
+          <button type='button' className='btn px-3 py-1.5' onClick={onPreview}>
             {t('storageLowDiskPreview')}
           </button>
         )}
         {canEmpty && !confirming && (
-          <button type='button' className='underline' disabled={busy} onClick={() => setConfirming(true)}>
+          <button type='button' className='btn px-3 py-1.5' disabled={busy} onClick={() => setConfirming(true)}>
             {t('storageLowDiskEmpty', { size: formatBytes(trashBytes) })}
           </button>
         )}
         {onOpenSettings && (
-          <button type='button' className='underline' onClick={onOpenSettings}>
+          <button type='button' className='btn px-3 py-1.5' onClick={onOpenSettings}>
             {t('storageLowDiskSettings')}
           </button>
         )}
@@ -53,7 +53,7 @@ export const LowDiskNotice: React.FC<{
           <span>{t('storageEmptyConfirm', { count: trashItems, size: formatBytes(trashBytes) })}</span>
           <button
             type='button'
-            className='underline'
+            className='btn px-3 py-1.5'
             onClick={() => {
               setConfirming(false);
               onEmptyTrash!();
@@ -61,7 +61,7 @@ export const LowDiskNotice: React.FC<{
           >
             {t('storageEmptyYes')}
           </button>
-          <button type='button' className='underline' onClick={() => setConfirming(false)}>
+          <button type='button' className='btn px-3 py-1.5' onClick={() => setConfirming(false)}>
             {t('storageEmptyNo')}
           </button>
         </div>
@@ -74,7 +74,7 @@ export const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => voi
   const { t } = useTranslation();
   const nothing = preview.items.length === 0 && preview.trashPurges === 0;
   return (
-    <div className='flex flex-col gap-2 border rounded p-2' aria-label={t('storagePreviewTitle')}>
+    <div className='flex flex-col gap-2 rounded-lg bg-panel p-3' aria-label={t('storagePreviewTitle')}>
       <span className='font-semibold'>{t('storagePreviewTitle')}</span>
       {nothing ? (
         <span role='status'>{t('storagePreviewNothing')}</span>
@@ -99,17 +99,17 @@ export const PreviewList: React.FC<{ preview: RetentionPreview; onRun: () => voi
         </>
       )}
       {Object.keys(preview.protected).length > 0 && (
-        <span className='text-sm text-gray-700 dark:text-gray-400'>
+        <span className='text-sm text-muted'>
           {t('storageProtected')}: {Object.entries(preview.protected).map(([reason, n]) => `${reason} ${n}`).join(', ')}
         </span>
       )}
-      <div className='flex flex-row gap-4'>
+      <div className='flex flex-row flex-wrap gap-2'>
         {!nothing && (
-          <button type='button' className='underline' disabled={running} onClick={onRun}>
+          <button type='button' className='btn px-3 py-1.5' disabled={running} onClick={onRun}>
             {t('storageRunNow')}
           </button>
         )}
-        <button type='button' className='underline' onClick={onCancel}>
+        <button type='button' className='btn px-3 py-1.5' onClick={onCancel}>
           {t('libraryDismiss')}
         </button>
       </div>
@@ -141,7 +141,7 @@ const StorageRoot: React.FC<{
       {offline && retry && (
         <>
           {' '}
-          <button type='button' className='underline' disabled={retry.busy || retry.queued} aria-label={t('storageRetryAria', { name })} onClick={retry.onRetry}>
+          <button type='button' className='btn px-3 py-1.5' disabled={retry.busy || retry.queued} aria-label={t('storageRetryAria', { name })} onClick={retry.onRetry}>
             {t('storageRetry')}
           </button>
           {retry.queued && ` ${t('rootsScanQueued')}`}
@@ -149,7 +149,7 @@ const StorageRoot: React.FC<{
       )}
       {offline && !retry && watchedElsewhere && ` · ${t('storageRetryWatched')}`}
       {offline && retry?.error && (
-        <span role='alert' className='text-red-600'>
+        <span role='alert' className='text-danger'>
           {' '}
           {t('rootsLastError', { error: retry.error })}
         </span>
@@ -210,8 +210,8 @@ export const StoragePanel: React.FC = () => {
   const retrying = roots.outcome?.op === 'rescan' ? roots.outcome : null;
 
   return (
-    <div className='flex flex-col gap-3 pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('storageLibraryTitle')}</h1>
+    <div className='flex flex-col gap-3'>
+      <h2 className='text-base font-semibold'>{t('storageLibraryTitle')}</h2>
       {overview && (
         <LowDiskNotice
           lowDisk={overview.lowDisk}
@@ -224,7 +224,7 @@ export const StoragePanel: React.FC = () => {
         />
       )}
       {overview && (
-        <ul className='text-sm'>
+        <ul className='flex flex-col gap-1 rounded-lg bg-panel p-4 text-sm'>
           {overview.roots.map((r) => {
             const live = known.get(r.id);
             // only an external folder the monitoring knows can be asked about again; the ones of the watched list have their button there
@@ -252,27 +252,27 @@ export const StoragePanel: React.FC = () => {
         </ul>
       )}
       {retrying && (
-        <div role={retrying.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${retrying.ok ? '' : 'text-red-600'}`}>
+        <div role={retrying.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${retrying.ok ? '' : 'text-danger'}`}>
           <span>{outcomeText(t, i18n, retrying)}</span>
-          <button type='button' className='underline' onClick={roots.dismissOutcome}>
+          <button type='button' className='btn px-3 py-1.5' onClick={roots.dismissOutcome}>
             {t('libraryDismiss')}
           </button>
         </div>
       )}
 
-      <h2 className='font-semibold text-xl'>{t('storageTrashTitle')}</h2>
-      <span className='text-sm'>{t('storageTrashNote')}</span>
+      <h2 className='mt-4 text-base font-semibold'>{t('storageTrashTitle')}</h2>
+      <span className='-mt-2 text-[13px] text-muted'>{t('storageTrashNote')}</span>
       {trash && trash.items.length === 0 && <span role='status'>{t('storageTrashEmpty')}</span>}
       {trash && trash.items.length > 0 && (
         <>
-          <ul className='text-sm flex flex-col gap-1'>
+          <ul className='flex flex-col gap-1 rounded-lg bg-panel px-4 py-2 text-sm'>
             {trash.items.map((row) => (
               <li key={row.trashId} className='flex flex-row gap-3 items-center'>
                 <span className='flex-1'>
                   {row.game ? `${row.game}/` : ''}
                   {row.name} · {formatBytes(row.size)} · {new Date(row.trashedUtc).toLocaleDateString()}
                 </span>
-                <button type='button' className='underline' disabled={mutations.busy} onClick={() => mutations.mutate('restore', [row.trashId])}>
+                <button type='button' className='btn px-3 py-1.5' disabled={mutations.busy} onClick={() => mutations.mutate('restore', [row.trashId])}>
                   {t('storageRestore')}
                 </button>
                 {confirmPurge === row.trashId ? (
@@ -280,7 +280,7 @@ export const StoragePanel: React.FC = () => {
                     <span>{t('storagePurgeConfirm', { name: row.name, size: formatBytes(row.size) })}</span>
                     <button
                       type='button'
-                      className='underline'
+                      className='btn px-3 py-1.5'
                       disabled={mutations.busy}
                       onClick={() => {
                         setConfirmPurge(null);
@@ -289,12 +289,12 @@ export const StoragePanel: React.FC = () => {
                     >
                       {t('storageEmptyYes')}
                     </button>
-                    <button type='button' className='underline' onClick={() => setConfirmPurge(null)}>
+                    <button type='button' className='btn px-3 py-1.5' onClick={() => setConfirmPurge(null)}>
                       {t('storageEmptyNo')}
                     </button>
                   </span>
                 ) : (
-                  <button type='button' className='underline' disabled={mutations.busy} onClick={() => setConfirmPurge(row.trashId)}>
+                  <button type='button' className='btn px-3 py-1.5' disabled={mutations.busy} onClick={() => setConfirmPurge(row.trashId)}>
                     {t('storageDeleteForGood')}
                   </button>
                 )}
@@ -302,7 +302,7 @@ export const StoragePanel: React.FC = () => {
             ))}
           </ul>
           {!confirmEmpty ? (
-            <button type='button' className='underline self-start' disabled={mutations.busy} onClick={() => setConfirmEmpty(true)}>
+            <button type='button' className='btn self-start' disabled={mutations.busy} onClick={() => setConfirmEmpty(true)}>
               {t('storageEmptyTrash', { size: formatBytes(trash.bytes) })}
             </button>
           ) : (
@@ -310,7 +310,7 @@ export const StoragePanel: React.FC = () => {
               <span>{t('storageEmptyConfirm', { count: trash.items.length, size: formatBytes(trash.bytes) })}</span>
               <button
                 type='button'
-                className='underline'
+                className='btn px-3 py-1.5'
                 onClick={() => {
                   setConfirmEmpty(false);
                   mutations.mutate('emptyTrash', []);
@@ -318,7 +318,7 @@ export const StoragePanel: React.FC = () => {
               >
                 {t('storageEmptyYes')}
               </button>
-              <button type='button' className='underline' onClick={() => setConfirmEmpty(false)}>
+              <button type='button' className='btn px-3 py-1.5' onClick={() => setConfirmEmpty(false)}>
                 {t('storageEmptyNo')}
               </button>
             </div>
@@ -334,9 +334,9 @@ export const StoragePanel: React.FC = () => {
         </div>
       )}
 
-      <h2 className='font-semibold text-xl'>{t('storageCleanupTitle')}</h2>
+      <h2 className='mt-4 text-base font-semibold'>{t('storageCleanupTitle')}</h2>
       {!storage.preview && (
-        <button type='button' className='underline self-start' onClick={storage.requestPreview}>
+        <button type='button' className='btn self-start' onClick={storage.requestPreview}>
           {t('storagePreviewButton')}
         </button>
       )}

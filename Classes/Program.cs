@@ -8,6 +8,7 @@ using System.Net;
 using System.Diagnostics;
 using System.Net.Sockets;
 using System.Text;
+using RePlays.Identity;
 using RePlays.Utils;
 using RePlays.Services;
 using static RePlays.Utils.Functions;
@@ -88,12 +89,12 @@ namespace RePlays {
                 .Run();
 
             // prevent multiple instances
-            var mutex = new Mutex(true, @"Global\RePlays", out var createdNew);
+            var mutex = new Mutex(true, AppIdentity.InstanceMutex, out var createdNew);
             if (!createdNew) {
-                Logger.WriteLine("RePlays is already running! Exiting the application and bringing the other instance to foreground.");
+                Logger.WriteLine("GameRec is already running! Exiting the application and bringing the other instance to foreground.");
                 try {
                     using (var sender = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)) {
-                        sender.Connect(new IPEndPoint(IPAddress.Loopback, 3333));
+                        sender.Connect(new IPEndPoint(IPAddress.Loopback, AppIdentity.InstancePort));
                         sender.Send(Encoding.UTF8.GetBytes("BringToForeground"));
                         Logger.WriteLine($"Sent BringToForeground to the other instance");
                     }

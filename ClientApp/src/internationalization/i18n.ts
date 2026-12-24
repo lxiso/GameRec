@@ -14,20 +14,16 @@ type Translations = {
   [key: string]: { translation: Translation };
 };
 
+// each by its own name, to be found by who does not read the current one
 export const languages = [
   {code: 'en', name: 'English'},
-  {code: 'de', name: 'German'},
-  {code: 'es', name: 'Spanish'},
-  {code: 'fr', name: 'French'},
-  {code: 'it', name: 'Italian'},
-  {code: 'pt', name: 'Portuguese'},
-  {code: 'ru', name: 'Russian'},
+  {code: 'de', name: 'Deutsch'},
+  {code: 'es', name: 'Español'},
+  {code: 'fr', name: 'Français'},
+  {code: 'it', name: 'Italiano'},
+  {code: 'pt', name: 'Português'},
+  {code: 'ru', name: 'Русский'},
 ];
-
-export const getLanguageName = (code: any) => {
-  const language = languages.find((lang) => lang.code === code);
-  return language ? language.name : 'English';
-}
 
 const typedTranslations: Translations = locales;
 

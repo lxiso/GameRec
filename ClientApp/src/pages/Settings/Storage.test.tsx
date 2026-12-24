@@ -98,3 +98,26 @@ describe('default import mode setting', () => {
     expect(settings.library?.import?.defaultMode).toBe('reference');
   });
 });
+
+describe('limits of the automatic cleanup', () => {
+  it('shows the saved days and keeps them when the field is only visited', () => {
+    const settings = { ...storage(), manageTimeLimit: 30, manageSpaceLimit: 200 };
+    const updateSettings = vi.fn();
+    render(<Storage settings={settings} updateSettings={updateSettings} />);
+    const days = screen.getByRole('spinbutton', { name: 'settingsStorageItem12' }) as HTMLInputElement;
+    expect(days.value).toBe('30');
+    fireEvent.focus(days);
+    fireEvent.blur(days);
+    expect(settings.manageTimeLimit).toBe(30);
+    expect(updateSettings).not.toHaveBeenCalled();
+  });
+
+  it('an empty field is no limit', () => {
+    const settings = { ...storage(), manageTimeLimit: 30 };
+    render(<Storage settings={settings} updateSettings={() => {}} />);
+    const days = screen.getByRole('spinbutton', { name: 'settingsStorageItem12' });
+    fireEvent.change(days, { target: { value: '' } });
+    fireEvent.blur(days);
+    expect(settings.manageTimeLimit).toBe(-1);
+  });
+});

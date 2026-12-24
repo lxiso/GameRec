@@ -160,6 +160,7 @@ namespace RePlays.Services {
             }
 
             IsPreRecording = true;
+            if (manual) StoppedByUser.Clear();
             bool result = true;
 
             if (manual) result = HandleManualRecord();
@@ -204,6 +205,8 @@ namespace RePlays.Services {
             }
         }
 
+        public static readonly StoppedGame StoppedByUser = new();
+
         public static async void StopRecording(bool user = false) {
             await StopRecordingAsync(user);
         }
@@ -234,6 +237,8 @@ namespace RePlays.Services {
                 recordingTimer.Elapsed -= OnTimedEvent;
                 recordingTimer.Stop();
                 Logger.WriteLine($"Stop Recording: {currentSession.Pid}, {currentSession.GameTitle}");
+                // before IsRecording changes: from there on an event of the window could start it again
+                if (user) StoppedByUser.Stop(currentSession.Pid, currentSession.Exe);
                 currentSession.Pid = 0;
                 WebMessage.DestroyToast("Recording");
                 IsRecording = false;

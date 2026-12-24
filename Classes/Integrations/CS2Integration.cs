@@ -116,9 +116,9 @@ namespace RePlays.Integrations {
         private void InitializeListener() {
             Logger.WriteLine("Starting CS2 integration");
             tracker = new Cs2MatchTracker();
-            listener.Prefixes.Add("http://127.0.0.1:1337/");
+            listener.Prefixes.Add($"http://127.0.0.1:{RePlays.Identity.AppIdentity.Cs2Port}/");
             listener.Start();
-            Logger.WriteLine("Listening at http://127.0.0.1:1337/");
+            Logger.WriteLine($"Listening at http://127.0.0.1:{RePlays.Identity.AppIdentity.Cs2Port}/");
         }
         private async Task<string> ReadRequestBodyAsync(HttpListenerRequest request) {
             using var reader = new StreamReader(request.InputStream, Encoding.UTF8);

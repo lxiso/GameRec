@@ -15,15 +15,8 @@ vi.mock('../helpers/messenger', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, opts?: any) => (opts ? `${key} ${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }),
 }));
-vi.mock('../components/Button', () => ({
-  default: ({ text, onClick }: any) => (
-    <button type='button' onClick={onClick}>
-      {text}
-    </button>
-  ),
-}));
 vi.mock('react-virtuoso', () => ({
-  VirtuosoGrid: ({ totalCount, itemContent, endReached }: any) => (
+  Virtuoso: ({ totalCount, itemContent, endReached }: any) => (
     <div>
       <button type='button' onClick={() => endReached?.()}>
         endReached
@@ -59,7 +52,6 @@ vi.mock('../components/ScreenshotCard', () => ({
     </label>
   ),
 }));
-vi.mock('../components/VideoSortControls', () => ({ default: () => null }));
 vi.mock('../integrations/league', () => ({ fetchAndUpdateLatestLeagueVersionIfNeeded: () => {} }));
 
 import VideosPage from './VideosPage';

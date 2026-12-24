@@ -1,11 +1,18 @@
 import { useTranslation } from 'react-i18next';
 
-import Button from '../../components/Button';
 import DirectoryBrowser from '../../components/DirectoryBrowser';
 import { postMessage } from '../../helpers/messenger';
-import React, {KeyboardEvent, ChangeEvent} from 'react';
 import StoragePanel from '../../components/StoragePanel';
 import RootsPanel from '../../components/RootsPanel';
+import {
+  Advanced,
+  Block,
+  Group,
+  NumberRow,
+  SelectRow,
+  SettingsPage,
+  Toggle,
+} from '../../components/SettingsParts';
 
 interface Props {
   updateSettings: () => void;
@@ -18,27 +25,6 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
   // The saved settings can arrive or change after this page has mounted.
   const importMode = settings?.library?.import?.defaultMode === 'copy' ? 'copy' : 'reference';
 
-  const validate = (e: ChangeEvent<HTMLInputElement>) => {
-    let value: number | string = parseInt(e.target.value);
-    if (isNaN(value) || value <= 0) {
-      value = -1;
-      e.target.value = '';
-    }
-  }
-
-  const validateAndUpdateSettings = (e: ChangeEvent<HTMLInputElement>, field: keyof StorageSettings) => {
-    let value: number | string = parseInt(e.target.value);
-    if (isNaN(value) || value <= 0) {
-      value = -1;
-      e.target.value = '';
-    }
-
-    if (settings) {
-      (settings[field] as number) = value;
-      updateSettings();
-    }
-  };
-
   // the settings of the library are written as they are read: absent means the defaults, which the host fills in
   const setLibrary = (change: (library: NonNullable<StorageSettings['library']>) => void) => {
     if (!settings) return;
@@ -50,172 +36,111 @@ export const Storage: React.FC<Props> = ({ settings, updateSettings }) => {
     updateSettings();
   };
 
-  const handleOnChange = (e: ChangeEvent<HTMLInputElement>) => {
-    validate(e);
-  };
-
-  const handleInputBlur = (e: ChangeEvent<HTMLInputElement>, field: keyof StorageSettings) => {
-    validateAndUpdateSettings(e, field);
-  };
-
-  const handleInputKeyPress = (e: KeyboardEvent<HTMLInputElement>, field: keyof StorageSettings) => {
-    if (e.key === 'Enter') {
-      validateAndUpdateSettings(e as unknown as ChangeEvent<HTMLInputElement>, field);
-      e.preventDefault();
-    }
+  const folder = (id: 'videoSaveDir' | 'tempSaveDir', label: string) => (
+    <Block>
+      <span className='font-medium'>{label}</span>
+      <div className='flex gap-2'>
+        <div className='min-w-0 flex-1'>
+          <DirectoryBrowser id={id} path={settings?.[id]} />
+        </div>
+        <button
+          type='button'
+          className='btn'
+          onClick={() => postMessage('ShowFolder', settings ? settings[id] : 'C:\\')}
+        >
+          {t('settingsStorageItem03')}
+        </button>
+      </div>
+    </Block>
+  );
+  const limit = (field: 'manageSpaceLimit' | 'manageTimeLimit') => (value: number) => {
+    if (!settings) return;
+    settings[field] = value;
+    updateSettings();
   };
 
   return (
-    <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('settingsStorageItem01')}</h1>
-      <div className='flex flex-col'>
-        <span className='text-gray-700 dark:text-gray-400'>{t('settingsStorageItem02')}</span>
-        <div className='flex flex-row gap-2'>
-          <DirectoryBrowser
-            id='videoSaveDir'
-            path={settings === undefined ? undefined : settings.videoSaveDir}
-          />
-          <Button
-            text={t('settingsStorageItem03')}
-            width={'auto'}
-            onClick={(e) => {
-              postMessage('ShowFolder', settings === undefined ? 'C:\\' : settings.videoSaveDir);
-            }}
-          />
-        </div>
-      </div>
-      <div className='flex flex-col'>
-        <span className='text-gray-700 dark:text-gray-400'>{t('settingsStorageItem04')}</span>
-        <div className='flex flex-row gap-2'>
-          <DirectoryBrowser
-            id='tempSaveDir'
-            path={settings === undefined ? undefined : settings.tempSaveDir}
-          />
-          <Button
-            text={t('settingsStorageItem03')}
-            width={'auto'}
-            onClick={(e) => {
-              postMessage('ShowFolder', settings === undefined ? 'C:\\' : settings.tempSaveDir);
-            }}
-          />
-        </div>
-      </div>
-      <h1 className='font-semibold text-2xl'>{t('settingsStorageItem05')}</h1>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings === undefined ? false : settings.autoManageSpace}
-          onChange={(e) => {
-            settings!.autoManageSpace = e.target.checked;
+    <SettingsPage>
+      <Group title={t('settingsStorageItem01')}>
+        {folder('videoSaveDir', t('settingsStorageItem02'))}
+      </Group>
+
+      <StoragePanel />
+
+      <Group title={t('settingsStorageItem05')}>
+        <Toggle
+          label={t('settingsStorageItem06')}
+          note={`${t('settingsStorageItem07')} ${t('settingsStorageItem08')}`}
+          checked={settings?.autoManageSpace ?? false}
+          onChange={(checked) => {
+            if (!settings) return;
+            settings.autoManageSpace = checked;
             updateSettings();
           }}
         />
-        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>
-          {t('settingsStorageItem06')}
-        </span>
-      </label>
-      <span className='font-normal text-sm'>
-        {t('settingsStorageItem07')}
-        <br />
-        {t('settingsStorageItem08')}
-      </span>
-      <label className='inline-flex items-center text-gray-700 dark:text-gray-400'>{t('settingsStorageItem10')}</label>
-      <span className='font-normal text-sm'>
-        {t('settingsStorageItem09')}
-      </span>
-      <div className='flex flex-row items-center'>
-        <input
-          className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
-          type="number"
-          min="-1"
-          placeholder="No Limit"
-          defaultValue={settings?.manageSpaceLimit === -1 ? '' : settings?.manageSpaceLimit}
-          onBlur={(e) => handleInputBlur(e, 'manageSpaceLimit')}
-          onKeyPress={(e) => handleInputKeyPress(e, 'manageSpaceLimit')}
-          onChange={(e) => handleOnChange(e)}
-        />
-        <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm rounded-r-md">
-          GB
-        </span>
-      </div>
-      <label className='inline-flex items-center text-gray-700 dark:text-gray-400'>{t('settingsStorageItem12')}</label>
-      <span className='font-normal text-sm'>
-        {t('settingsStorageItem13')}
-      </span>
-      <div className='flex flex-row items-center'>
-        <input
-          className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
-          type="number"
-          min="-1"
-          placeholder="No Limit"
-          defaultValue={settings?.manageTimeLimit ?? -1 === -1 ? '' : settings?.manageTimeLimit}
-          onBlur={(e) => handleInputBlur(e, 'manageTimeLimit')}
-          onKeyPress={(e) => handleInputKeyPress(e, 'manageTimeLimit')}
-          onChange={(e) => handleOnChange(e)}
-        />
-        <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm rounded-r-md">
-          {t('settingsStorageItem11')}
-        </span>
-      </div>
-      <h1 className='font-semibold text-2xl'>{t('storageTrashTitle')}</h1>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings?.library?.trash.enabled ?? true}
-          onChange={(e) => setLibrary((library) => (library.trash.enabled = e.target.checked))}
-        />
-        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageTrashSettings')}</span>
-      </label>
-      <label className='inline-flex items-center text-gray-700 dark:text-gray-400'>
-        {t('storageTrashDays')}
-        <input
-          type='number'
+        <NumberRow
+          label={t('settingsStorageItem10')}
+          note={t('settingsStorageItem09')}
+          value={settings?.manageSpaceLimit ?? -1}
           min={1}
-          className='ml-2 w-20 px-2 py-1 rounded border border-gray-400 bg-transparent'
-          defaultValue={settings?.library?.trash.retentionDays ?? 14}
-          onBlur={(e) => setLibrary((library) => (library.trash.retentionDays = Math.max(1, parseInt(e.target.value) || 14)))}
+          unit='GB'
+          noLimit={t('settingsNoLimit')}
+          onCommit={limit('manageSpaceLimit')}
         />
-      </label>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings?.library?.retention.protectAlbumItems ?? false}
-          onChange={(e) => setLibrary((library) => (library.retention.protectAlbumItems = e.target.checked))}
+        <NumberRow
+          label={t('settingsStorageItem12')}
+          note={t('settingsStorageItem13')}
+          value={settings?.manageTimeLimit ?? -1}
+          min={1}
+          unit={t('settingsStorageItem11')}
+          noLimit={t('settingsNoLimit')}
+          onCommit={limit('manageTimeLimit')}
         />
-        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageProtectAlbums')}</span>
-      </label>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings?.library?.retention.includeAutoClips ?? false}
-          onChange={(e) => setLibrary((library) => (library.retention.includeAutoClips = e.target.checked))}
+        <Toggle
+          label={t('storageTrashSettings')}
+          checked={settings?.library?.trash.enabled ?? true}
+          onChange={(on) => setLibrary((library) => (library.trash.enabled = on))}
         />
-        <span className='ml-2 inline-flex items-center text-gray-700 dark:text-gray-400'>{t('storageIncludeAutoClips')}</span>
-      </label>
-      <label className='inline-flex items-center text-gray-700 dark:text-gray-400'>
-        {t('storageImportDefaultMode')}
-        <select
-          className='ml-2 px-2 py-1 rounded border border-gray-400 bg-transparent'
-          aria-label={t('storageImportDefaultMode')}
-          value={importMode}
-          onChange={(e) => {
-            if (!settings) return;
-            const mode = e.target.value === 'copy' ? 'copy' : 'reference';
-            setLibrary((library) => ((library.import ??= { defaultMode: 'reference' }).defaultMode = mode));
-          }}
-        >
-          <option value='reference'>{t('storageImportModeReference')}</option>
-          <option value='copy'>{t('storageImportModeCopy')}</option>
-        </select>
-      </label>
-      <span className='font-normal text-sm'>{t('storageImportDefaultModeHint')}</span>
+        <NumberRow
+          label={t('storageTrashDays')}
+          value={settings?.library?.trash.retentionDays ?? 14}
+          min={1}
+          unit={t('settingsStorageItem11')}
+          onCommit={(days) => setLibrary((library) => (library.trash.retentionDays = days))}
+        />
+      </Group>
+
       <RootsPanel />
-      <StoragePanel />
-    </div>
+
+      <Advanced>
+        {folder('tempSaveDir', t('settingsStorageItem04'))}
+        <Toggle
+          label={t('storageProtectAlbums')}
+          checked={settings?.library?.retention.protectAlbumItems ?? false}
+          onChange={(on) => setLibrary((library) => (library.retention.protectAlbumItems = on))}
+        />
+        <Toggle
+          label={t('storageIncludeAutoClips')}
+          checked={settings?.library?.retention.includeAutoClips ?? false}
+          onChange={(on) => setLibrary((library) => (library.retention.includeAutoClips = on))}
+        />
+        <SelectRow
+          label={t('storageImportDefaultMode')}
+          note={t('storageImportDefaultModeHint')}
+          value={importMode}
+          options={[
+            { value: 'reference', label: t('storageImportModeReference') },
+            { value: 'copy', label: t('storageImportModeCopy') },
+          ]}
+          onChange={(value) => {
+            const mode = value === 'copy' ? 'copy' : 'reference';
+            setLibrary(
+              (library) => ((library.import ??= { defaultMode: 'reference' }).defaultMode = mode),
+            );
+          }}
+        />
+      </Advanced>
+    </SettingsPage>
   );
 };
 

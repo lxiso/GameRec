@@ -14,16 +14,9 @@ vi.mock('../helpers/messenger', () => ({
 vi.mock('react-i18next', () => ({
   useTranslation: () => ({ t: (key: string, opts?: any) => (opts ? `${key} ${JSON.stringify(opts)}` : key), i18n: { language: 'en' } }),
 }));
-vi.mock('../components/Button', () => ({
-  default: ({ text, onClick }: any) => (
-    <button type='button' onClick={onClick}>
-      {text}
-    </button>
-  ),
-}));
 // the virtual grid shows nothing without a layout: here it shows every item
 vi.mock('react-virtuoso', () => ({
-  VirtuosoGrid: ({ totalCount, itemContent }: any) => (
+  Virtuoso: ({ totalCount, itemContent }: any) => (
     <div>
       {Array.from({ length: totalCount }, (_, i) => (
         <div key={i}>{itemContent(i)}</div>
@@ -45,10 +38,9 @@ vi.mock('../components/Card', () => ({
   ),
 }));
 vi.mock('../components/ScreenshotCard', () => ({ default: () => null }));
-vi.mock('../components/VideoSortControls', () => ({ default: () => null }));
 vi.mock('../integrations/league', () => ({ fetchAndUpdateLatestLeagueVersionIfNeeded: () => {} }));
 
-import VideosPage from './VideosPage';
+import VideosPage, { gamePictures } from './VideosPage';
 
 const video = (game: string, name: string): Video =>
   ({ game, fileName: name, size: 1, date: '2026-01-01T00:00:00', thumbnail: 't.jpg', folder: 'http://x', metadata: { duration: 1 } }) as Video;
@@ -79,6 +71,7 @@ const page = (videos: Video[]) => (
 beforeEach(() => {
   posted.length = 0;
   listeners.length = 0;
+  gamePictures.clear();
   vi.useFakeTimers({ shouldAdvanceTime: true });
 });
 afterEach(() => vi.useRealTimers());
@@ -410,5 +403,36 @@ describe("the import from the page", () => {
     fireEvent.click(screen.getByLabelText("importClose"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(posted.some((p) => p.message === "ImportCancel")).toBe(true);
+  });
+});
+
+describe('the games at the side', () => {
+  const answerGames = (games: Record<string, number>, total: number) => {
+    const asked = posted.filter((p) => p.message === 'LibraryQuery' && /^g/.test(p.data.requestId)).at(-1)!.data;
+    const body = { requestId: asked.requestId, items: [], total, revision: 1, facets: { years: {}, games, kinds: {} }, totals: { count: total, bytes: 0 } };
+    act(() => {
+      listeners.slice().forEach((l) => l({ data: { message: 'LibraryPage', data: JSON.stringify(body) } } as unknown as Event));
+    });
+    return asked;
+  };
+  const side = () => within(screen.getByRole('complementary'));
+  const names = () => side().getAllByRole('button').map((b) => b.getAttribute('title'));
+
+  it('lists the ones this tab has, the one with most first, counted whatever is being looked at', () => {
+    render(<VideosPage videoType='Sessions' gameList={['A', 'B', 'Only clips']} game='B' sortBy='Oldest' videos={[]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+    const asked = answerGames({ A: 2, B: 5 }, 7);
+    expect(asked.games).toBeUndefined();
+    expect(asked.kinds).toEqual(['Session']);
+    expect(names()).toEqual(['libraryAllGames', 'B', 'A']);
+    expect(side().getByTitle('B')).toHaveAttribute('aria-pressed', 'true');
+    expect(side().getByTitle('libraryAllGames')).toHaveTextContent('7');
+  });
+
+  it('asks for the lists of a game with one click, in the order chosen', () => {
+    render(<VideosPage videoType='Sessions' gameList={['A', 'B']} game='All Games' sortBy='Oldest' videos={[]} size={0} scrollPos={0} setScrollPos={() => {}} />);
+    fireEvent.click(side().getByTitle('A'));
+    expect(posted.filter((p) => p.message === 'RetrieveVideos').at(-1)!.data).toMatchObject({ game: 'A', sortBy: 'Oldest' });
+    fireEvent.change(screen.getByLabelText('librarySort'), { target: { value: 'Largest' } });
+    expect(posted.filter((p) => p.message === 'RetrieveVideos').at(-1)!.data).toMatchObject({ game: 'All Games', sortBy: 'Largest' });
   });
 });

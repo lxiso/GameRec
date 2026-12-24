@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { ModalContext } from '../Contexts';
 import { postMessage } from '../helpers/messenger';
 import { formatBytes } from '../helpers/utils';
+import { CardCheckbox, CardPicture, CardTag } from './CardParts';
 
 interface Props {
   game: string;
@@ -21,14 +22,33 @@ interface Props {
   external?: boolean;
   mediaUrl?: string;
   thumbUrl?: string;
+  // the list is under the days: the hour is enough
+  byDay?: boolean;
   onRemoveReference?: () => void;
   onChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
 }
 
 // a screenshot of the library. It is not a video: there is no player for it, the picture opens in the
 // window of the app and the thumbnail (a small jpg next to its metadata) is what the grid decodes
-export const ScreenshotCard: React.FC<Props> = ({ game, fileName, folder, thumb, date, size, width, height, checked, state, external, mediaUrl, thumbUrl, onRemoveReference, onChange }) => {
-  const { t } = useTranslation();
+export const ScreenshotCard: React.FC<Props> = ({
+  game,
+  fileName,
+  folder,
+  thumb,
+  date,
+  size,
+  width,
+  height,
+  checked,
+  state,
+  external,
+  mediaUrl,
+  thumbUrl,
+  byDay = false,
+  onRemoveReference,
+  onChange,
+}) => {
+  const { t, i18n } = useTranslation();
   const modalCtx = useContext(ModalContext);
   const unavailable = state !== undefined;
   const image = mediaUrl ?? `${folder}/${encodeURIComponent(game)}/${encodeURIComponent(fileName)}`;
@@ -44,34 +64,45 @@ export const ScreenshotCard: React.FC<Props> = ({ game, fileName, folder, thumb,
     modalCtx?.setOpen(true);
   }
 
+  const recorded = new Date(date);
+  const hour = recorded.toLocaleTimeString(i18n.language, { hour: '2-digit', minute: '2-digit' });
+  const action = 'rounded-md bg-[#121315]/80 px-2 py-1.5 text-xs text-white hover:bg-[#121315]';
+
   return (
     <div
-      className={'relative w-full block h-full group rounded-lg border ' + (checked ? 'border-2 border-blue-500' : 'border border-gray-500')}
+      className={
+        'group relative h-full rounded-[10px] bg-panel ' +
+        (checked ? 'ring-2 ring-accent' : 'ring-1 ring-line/60')
+      }
       data-testid='screenshot-card'
     >
-      <div className='absolute z-50 w-full flex justify-between'>
-        <div className={'m-2 group-hover:opacity-100 ' + (checked ? 'opacity-100' : 'opacity-0')}>
-          <input tabIndex={-1} type='checkbox' aria-label={fileName} className='h-4 w-4' checked={checked === true} onChange={onChange} />
-        </div>
-        <div className='m-1 mr-2 flex gap-2 text-xs text-white opacity-0 group-hover:opacity-100'>
-          {!unavailable && (
-            <button type='button' onClick={() => postMessage('ShowInFolder', { filePath: `${game}/${fileName}` })}>
-              {t('componentsCardItem02')}
+      <CardCheckbox label={fileName} checked={checked === true} onChange={onChange} />
+      <div className='absolute right-2 top-2 z-40 flex gap-1 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100'>
+        {!unavailable && (
+          <button
+            type='button'
+            className={action}
+            onClick={() => postMessage('ShowInFolder', { filePath: `${game}/${fileName}` })}
+          >
+            {t('componentsCardItem02')}
+          </button>
+        )}
+        {external ? (
+          // the file is not deleted from here, only the library forgets it
+          <button type='button' className={action} onClick={() => onRemoveReference?.()}>
+            {t('libraryRemoveFromLibrary')}
+          </button>
+        ) : (
+          !unavailable && (
+            <button
+              type='button'
+              className={action}
+              onClick={() => postMessage('Delete', { filePaths: [`${game}/${fileName}`] })}
+            >
+              {t('componentsCardItem03')}
             </button>
-          )}
-          {external ? (
-            // the file is not deleted from here, only the library forgets it
-            <button type='button' onClick={() => onRemoveReference?.()}>
-              {t('libraryRemoveFromLibrary')}
-            </button>
-          ) : (
-            !unavailable && (
-              <button type='button' onClick={() => postMessage('Delete', { filePaths: [`${game}/${fileName}`] })}>
-                {t('componentsCardItem03')}
-              </button>
-            )
-          )}
-        </div>
+          )
+        )}
       </div>
       <div
         className={unavailable ? 'opacity-60' : 'cursor-pointer'}
@@ -79,29 +110,43 @@ export const ScreenshotCard: React.FC<Props> = ({ game, fileName, folder, thumb,
         data-state={state}
         onClick={open}
       >
-        <div className='relative text-white w-full rounded-t-lg overflow-hidden items-center'>
+        <CardPicture
+          src={
+            thumbUrl ??
+            (thumb ? `${folder}/${encodeURIComponent(game)}/.thumbs/${thumb}` : undefined)
+          }
+        >
           {width && height ? (
-            <span className='absolute z-40 bottom-1 right-1 py-0.5 px-2 rounded-full text-xs font-normal' style={{ backgroundColor: 'rgba(0, 0, 0, 0.5)' }}>
-              {width}x{height}
+            <span className='absolute bottom-2 right-2'>
+              <CardTag>
+                {width}x{height}
+              </CardTag>
             </span>
           ) : null}
-          {thumbUrl ? (
-            <img className='absolute z-20 w-full' alt='' src={thumbUrl} />
-          ) : (
-            thumb && <img className='absolute z-20 w-full' alt='' src={`${folder}/${encodeURIComponent(game)}/.thumbs/${thumb}`} />
-          )}
-          <img className='relative z-10 w-full' alt='' src={'video_thumbnail_placeholder.png'} />
-        </div>
-        <div className='bg-white dark:bg-gray-900 text-gray-800 dark:text-white w-full rounded-b-lg p-4 text-xs font-medium'>
-          {game}
-          {state && (
-            <span className='ml-2 py-0.5 px-2 rounded-full border border-yellow-600 text-yellow-600 font-normal' title={t(`libraryState_${state}_hint`)}>
-              {t(`libraryState_${state}`)}
+        </CardPicture>
+        <div className='px-3.5 pb-3 pt-2 text-[13px] leading-5 text-ink'>
+          <div className='flex items-center gap-2 text-[15px]'>
+            <span className='min-w-0 flex-auto truncate font-semibold'>{game}</span>
+            <span
+              className='flex-none text-sm text-muted'
+              title={`${recorded.toLocaleDateString(i18n.language)} ${hour}`}
+            >
+              {byDay ? hour : recorded.toLocaleDateString(i18n.language)}
             </span>
-          )}
-          <p className='text-gray-700 dark:text-gray-400 font-light'>
-            {new Date(date).toLocaleDateString()} | {new Date(date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} | {formatBytes(size)}
-          </p>
+          </div>
+          <div className='flex justify-between gap-3 text-muted'>
+            {state ? (
+              <span
+                className='rounded-full border border-warn px-2 text-xs leading-4 text-warn'
+                title={t(`libraryState_${state}_hint`)}
+              >
+                {t(`libraryState_${state}`)}
+              </span>
+            ) : (
+              <span />
+            )}
+            <span className='flex-none'>{formatBytes(size)}</span>
+          </div>
         </div>
       </div>
     </div>

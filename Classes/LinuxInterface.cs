@@ -82,7 +82,7 @@ namespace RePlays {
             GTK.gtk_menu_shell_append(menu, quitMenuItem);
             GTK.gtk_widget_show(quitMenuItem);
 #if true
-            IntPtr indicator = Ayatana.app_indicator_new("RePlays", icon, 0);
+            IntPtr indicator = Ayatana.app_indicator_new("GameRec", icon, 0);
             if (indicator == IntPtr.Zero) {
                 Logger.WriteLine("Failed to create system tray.");
                 return;
@@ -102,7 +102,7 @@ namespace RePlays {
 #else
             // Create status icon tray
             IntPtr statusIcon = GTK.gtk_status_icon_new();
-            GTK.gtk_status_icon_set_tooltip_text(statusIcon, "RePlays");
+            GTK.gtk_status_icon_set_tooltip_text(statusIcon, "GameRec");
             GTK.gtk_status_icon_set_from_file(statusIcon, icon);
             GTK.gtk_status_icon_set_visible(statusIcon, true);
             var menuPositionCallback = new GTK.MenuPositionCallback((nint _, out int x, out int y, out bool push_in, nint userData) => {
