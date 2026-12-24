@@ -74,7 +74,7 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
       <Group title={t('settingsGeneralItem08')}>
         <Row
           as='div'
-          label={`GameRec ${settings.currentVersion}`}
+          label={`ReClutch ${settings.currentVersion}`}
           note={
             known
               ? upToDate

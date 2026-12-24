@@ -32,7 +32,7 @@ export const About: React.FC = () => {
           <button
             type='button'
             className='btn'
-            onClick={() => postMessage('ShowFolder', 'https://github.com/lxiso/GameRec/issues')}
+            onClick={() => postMessage('ShowFolder', 'https://github.com/lxiso/ReClutch/issues')}
           >
             {t('settingsHelpItem05')}
           </button>
@@ -45,8 +45,8 @@ export const About: React.FC = () => {
       </Group>
 
       <Group title={t('settingsAboutItem01')} note={t('settingsAboutItem02')}>
-        <Row as='div' label='GameRec'>
-          <Link to='https://github.com/lxiso/GameRec' />
+        <Row as='div' label='ReClutch'>
+          <Link to='https://github.com/lxiso/ReClutch' />
         </Row>
         <Row as='div' label='RePlays'>
           <Link to='https://github.com/lulzsun/RePlays' />

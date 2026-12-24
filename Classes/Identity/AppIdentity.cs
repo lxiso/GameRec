@@ -1,19 +1,21 @@
 namespace RePlays.Identity {
-    // what makes GameRec an app of its own next to RePlays, the project it was made from: its name, its repository, and
+    // what makes ReClutch an app of its own next to RePlays, the project it was made from: its name, its repository, and
     // everything on the machine that only one app can hold at a time. Both can be installed and open together, so none of
     // these may be the value RePlays uses.
     // The namespaces, the executable (RePlays.exe) and the replays.app host of the interface keep the old name: nobody
     // sees the first, shortcuts point to the second, and what the interface stored is kept under the third
     public static class AppIdentity {
-        public const string Name = "GameRec";
+        public const string Name = "ReClutch";
 
-        // releases are read from here, so an installed copy can only ever be updated to another GameRec
-        public const string RepositoryUrl = "https://github.com/lxiso/GameRec";
+        // releases are read from here, so an installed copy can only ever be updated to another ReClutch
+        public const string RepositoryUrl = "https://github.com/lxiso/ReClutch";
         const string DetectionsPath = "Resources/detections/";
 
         // sent to the services outside. The user agent of the interface is another one (RePlays/WebView, see Messages)
         public const string UserAgent = Name;
 
+        // the app was called GameRec before its first release. This one keeps that name so that a build from then and
+        // this one are the same app here: both open would record every game twice
         public const string InstanceMutex = @"Global\GameRec";
         // RePlays uses 3333, 3001 and 1337
         public const int InstancePort = 3334;
@@ -22,14 +24,15 @@ namespace RePlays.Identity {
         // also in Resources/cs2.cfg
         public const int Cs2Port = 1338;
 
-        // the folder inside AppData/Roaming of an installed copy, and the one of an installed RePlays
-        public const string DataFolder = "GameRec";
-        public const string RePlaysDataFolder = "RePlays";
+        // the folder inside AppData/Roaming of an installed copy, and the ones its data can come from
+        // the first time, in this order: the app under its former name, and an installed RePlays
+        public const string DataFolder = "ReClutch";
+        public static readonly string[] FormerDataFolders = ["GameRec", "RePlays"];
 
         public static string DetectionsApiUrl(string file) =>
-            "https://api.github.com/repos/lxiso/GameRec/contents/" + DetectionsPath + file;
+            "https://api.github.com/repos/lxiso/ReClutch/contents/" + DetectionsPath + file;
 
         public static string DetectionsDownloadUrl(string file) =>
-            "https://raw.githubusercontent.com/lxiso/GameRec/main/" + DetectionsPath + file;
+            "https://raw.githubusercontent.com/lxiso/ReClutch/main/" + DetectionsPath + file;
     }
 }
