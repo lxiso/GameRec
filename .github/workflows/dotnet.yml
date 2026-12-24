@@ -56,7 +56,7 @@ jobs:
           fi
           # a stable release (release.yml) can be published with a higher version
           # than the running nightly series, so continue from whichever is newer
-          stable=$(git tag --list '[0-9]*' | sort -V | tail -n 1)
+          stable=$(git tag --list '[0-9]*' | sed '/-/d' | sort -V | tail -n 1)
           tag=$(printf '%s\n' "$nightly" "$stable" | grep . | sort -V | tail -n 1)
           echo "Previous version: $tag (nightly: ${nightly:-none}, stable: ${stable:-none})"
           echo "tag=$tag" >> $GITHUB_OUTPUT
