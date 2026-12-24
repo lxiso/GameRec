@@ -8,6 +8,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Services {
@@ -346,12 +347,12 @@ namespace RePlays.Services {
                     // with the window closed to the tray there is no page to show a toast: the balloon of the
                     // tray says it, so a clip pressed in the middle of a game is never silent
                     if (!TrayBalloon(message)) {
-                        WebMessage.DisplayToast(id, message, "Clip", "none");
+                        WebMessage.DisplayToast(id, message, T("Clip"), "none");
                         Task.Delay(8000).ContinueWith(_ => WebMessage.DestroyToast(id));
                     }
                 }
                 else {
-                    if (!TrayBalloon(message)) WebMessage.DisplayModal(message, "Clip", "warning");
+                    if (!TrayBalloon(message)) WebMessage.DisplayModal(message, T("Clip"), "warning");
                 }
             }
 
@@ -359,7 +360,7 @@ namespace RePlays.Services {
                 Logger.WriteLine("[highlights] " + message);
             }
 
-            private static bool TrayBalloon(string message) => RePlays.Services.Notify.TryBalloon("Clip", message);
+            private static bool TrayBalloon(string message) => RePlays.Services.Notify.TryBalloon(T("Clip"), message);
 
             private static Bookmark ToBookmark(ClipMarker marker) {
                 return new Bookmark {

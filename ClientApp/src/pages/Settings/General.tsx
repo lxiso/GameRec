@@ -86,8 +86,8 @@ export const General: React.FC<Props> = ({ settings, updateSettings }) => {
           <button
             type='button'
             className={`btn ${known && !upToDate ? 'btn-accent' : ''}`}
-            // true also downloads what is found
-            onClick={() => postMessage('CheckForUpdates', String(!upToDate))}
+            // true also downloads what is found, so only the button that says it updates sends it
+            onClick={() => postMessage('CheckForUpdates', String(known && !upToDate))}
           >
             {t(known && !upToDate ? 'settingsGeneralItem18' : 'settingsGeneralItem17')}
           </button>

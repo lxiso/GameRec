@@ -6,6 +6,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Services {
@@ -38,7 +39,7 @@ namespace RePlays.Services {
             if (!await gate.WaitAsync(0)) return null;
             try {
                 if (!RecordingService.IsRecording || RecordingService.ActiveRecorder is not LibObsRecorder recorder) {
-                    Notify.Toast("A screenshot needs a recording or the replay buffer running", "Screenshot");
+                    Notify.Toast(T("A screenshot needs a recording or the replay buffer running"), T("Screenshot"));
                     return null;
                 }
                 var session = RecordingService.GetCurrentSession();
@@ -47,7 +48,7 @@ namespace RePlays.Services {
                 var frame = await recorder.CaptureFrameAsync();
                 if (frame == null) {
                     Logger.WriteLine("[screenshot] no frame came from the video pipeline");
-                    Notify.Toast("The screenshot could not be taken, no frame came in time", "Screenshot");
+                    Notify.Toast(T("The screenshot could not be taken, no frame came in time"), T("Screenshot"));
                     return null;
                 }
 
@@ -58,7 +59,7 @@ namespace RePlays.Services {
 
                 var (rgba, width, height) = frame.Value;
                 if (!await WritePngAsync(rgba, width, height, path)) {
-                    Notify.Toast("The screenshot could not be saved", "Screenshot");
+                    Notify.Toast(T("The screenshot could not be saved"), T("Screenshot"));
                     return null;
                 }
 
@@ -70,7 +71,7 @@ namespace RePlays.Services {
                     source = ProfileService.Current.sourceMode,
                 });
                 Logger.WriteLine($"[screenshot] saved {path}");
-                Notify.Toast("Screenshot saved", "Screenshot");
+                Notify.Toast(T("Screenshot saved"), T("Screenshot"));
 #if RELEASE && WINDOWS
                 var t = Task.Run(() => GetAllVideos(WebMessage.videoSortSettings.game, WebMessage.videoSortSettings.sortBy, true));
 #else

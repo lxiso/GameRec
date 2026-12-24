@@ -126,6 +126,7 @@ namespace RePlays {
             }
 #endif
             SettingsService.LoadSettings();
+            Texts.Language = () => SettingsService.Settings.generalSettings.language;
             Updater.ApplyBuildChannel();
             SettingsService.UpdateGpuManufacturer();
             SettingsService.SaveSettings();

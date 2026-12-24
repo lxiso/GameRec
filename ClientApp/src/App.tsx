@@ -86,6 +86,15 @@ function App() {
     }
   }, [userSettings?.generalSettings.language]);
 
+  const theme = userSettings?.generalSettings.theme;
+  const dark =
+    theme === 'Dark' ||
+    (theme === 'System' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  // on the page itself: the dialogs are drawn at the end of the body, outside of what App renders
+  useEffect(() => {
+    document.documentElement.classList.toggle('dark', dark);
+  }, [dark]);
+
   function handleWebViewMessages(event: Event) {
     let eventData = (event as Webview2Event).data;
     if (eventData?.data === undefined) return;
@@ -152,7 +161,7 @@ function App() {
         setModalData(data);
         if (data.title === 'Downloading') {
           setModalConfirm(() => () => {});
-        } else if (data.title === 'Update') {
+        } else if (data.icon === 'update') {
           setModalConfirm(() => () => postMessage('Restart'));
         } else setModalConfirm(() => () => {});
         setModalOpen(true);
@@ -277,11 +286,6 @@ function App() {
   // This prevents the page from turning completely white in debug environment when page is refreshed
   if (!userSettings)
     return <div style={{ backgroundColor: '#121315', height: '100vh', width: '100vw' }}></div>;
-
-  const theme = userSettings.generalSettings.theme;
-  const dark =
-    theme === 'Dark' ||
-    (theme === 'System' && window.matchMedia('(prefers-color-scheme: dark)').matches);
 
   return (
     <Router>

@@ -7,12 +7,22 @@ namespace RePlays.Tests {
     public class UpdatePolicyTests {
         [Theory]
         [InlineData("automatic", UpdateAction.Install)]
-        [InlineData("manual", UpdateAction.Tell)]
+        [InlineData("prompt", UpdateAction.Tell)]
         [InlineData("off", UpdateAction.Nothing)]
         [InlineData("none", UpdateAction.Nothing)]
         public void TheSettingDecidesWhatANewVersionDoes(string setting, UpdateAction expected) {
-            Assert.Equal(expected, UpdatePolicy.ForNewVersion(setting, asked: false));
-            Assert.Equal(UpdateAction.Install, UpdatePolicy.ForNewVersion(setting, asked: true));
+            Assert.Equal(expected, UpdatePolicy.ForNewVersion(setting, UpdateRequest.Background));
+            Assert.Equal(UpdateAction.Install, UpdatePolicy.ForNewVersion(setting, UpdateRequest.Install));
+        }
+
+        // looking never installs what the setting would not, and never ends without an answer
+        [Theory]
+        [InlineData("automatic", UpdateAction.Install)]
+        [InlineData("prompt", UpdateAction.Tell)]
+        [InlineData("off", UpdateAction.Tell)]
+        [InlineData("none", UpdateAction.Tell)]
+        public void LookingForAVersionIsAlwaysAnswered(string setting, UpdateAction expected) {
+            Assert.Equal(expected, UpdatePolicy.ForNewVersion(setting, UpdateRequest.Look));
         }
 
         // an install only finds its next version while the package keeps the same id, and the release

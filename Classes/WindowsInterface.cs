@@ -15,6 +15,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays {
@@ -59,7 +60,14 @@ namespace RePlays {
 
         private void WindowsInterface_Load(object sender, System.EventArgs e) {
             recentLinksMenu = new();
-            recentLinksMenu.Items.Add("Left click to copy to clipboard. Right click to open URL.").Enabled = false;
+            recentLinksMenu.Items.Add("").Enabled = false; // its text is set when the links are listed
+            label1.Text = T("Loading ReClutch");
+            // every time it opens: the language can change while the app is running
+            contextMenuStrip1.Opening += (_, _) => {
+                checkForUpdatesToolStripMenuItem.Text = T("Check for updates");
+                recentLinksToolStripMenuItem.Text = T("Recent links");
+                exitToolStripMenuItem.Text = T("Exit");
+            };
 
             if (SettingsService.Settings.generalSettings.startMinimized) {
                 this.Size = GetScaledWindowSize();
@@ -261,7 +269,7 @@ namespace RePlays {
         }
 
         private void checkForUpdatesToolStripMenuItem_Click(object sender, System.EventArgs e) {
-            Updater.CheckForUpdates();
+            Updater.CheckForUpdates(UpdateRequest.Look);
         }
 
         bool moving;
@@ -300,6 +308,7 @@ namespace RePlays {
                 return;
             }
 
+            itemCollection[0].Text = T("Left click to copy to clipboard. Right click to open URL.");
             for (int i = 1; i < itemCollection.Count; i++) {
                 itemCollection.RemoveAt(i);
             }

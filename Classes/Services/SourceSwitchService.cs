@@ -5,6 +5,7 @@ using RePlays.Utils;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 
 namespace RePlays.Services {
     // switching what is captured while the output stays open: another game, a window, the monitor. The
@@ -82,7 +83,7 @@ namespace RePlays.Services {
             }
             var next = registry.Next(current, MonitorTarget());
             if (next == null) {
-                Notify.Toast("There is no other game to switch to", "Capture");
+                Notify.Toast(T("There is no other game to switch to"), T("Capture"));
                 return;
             }
             Task.Run(() => SwitchAsync(next, 0));
@@ -108,7 +109,7 @@ namespace RePlays.Services {
                 bool ok = await recorder.SwitchSourceAsync(target, windowHandle);
                 if (!ok) {
                     state = SourceStateMachine.Next(SourceState.Switching, SourceEvent.SwitchTimeout) ?? before;
-                    Notify.Toast("The new source did not respond, the capture stays where it was", "Capture");
+                    Notify.Toast(T("The new source did not respond, the capture stays where it was"), T("Capture"));
                     return;
                 }
                 state = SourceStateMachine.Next(SourceState.Switching, SourceEvent.SwitchReady) ?? SourceState.Active;

@@ -267,7 +267,8 @@ namespace RePlays.Utils {
                     }
                     break;
                 case "CheckForUpdates": {
-                        Updater.CheckForUpdates(webMessage.data.Contains("true"));
+                        // true is the button that installs the version that was found
+                        Updater.CheckForUpdates(webMessage.data.Contains("true") ? RePlays.Identity.UpdateRequest.Install : RePlays.Identity.UpdateRequest.Look);
                     }
                     break;
                 case "UpdateSettings": {

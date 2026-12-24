@@ -6,6 +6,7 @@ using System;
 using System.IO;
 using System.Threading.Tasks;
 using System.Timers;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 using Timer = System.Timers.Timer;
 
@@ -130,7 +131,9 @@ namespace RePlays.Services {
                     // never the session that was there before: it is of another game, perhaps closed already
                     Logger.WriteLine($"The shortcut was used on a program that is not recorded: [{processId}][{executablePath}]");
                     string program = Path.GetFileNameWithoutExtension(executablePath);
-                    Notify.Balloon($"{(string.IsNullOrEmpty(program) ? "This program" : program)} is not a game that can be recorded. Switch to the game and press the shortcut again.", "Not recording");
+                    Notify.Balloon(string.IsNullOrEmpty(program)
+                        ? T("This program is not a game that can be recorded. Switch to the game and press the shortcut again.")
+                        : T("{0} is not a game that can be recorded. Switch to the game and press the shortcut again.", program), T("Not recording"));
                     return false;
                 }
                 return false;

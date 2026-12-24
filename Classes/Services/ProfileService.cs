@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Text.Json;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Services {
@@ -128,7 +129,14 @@ namespace RePlays.Services {
             }
             var held = applied.Warnings.Where(w => w.Code.StartsWith("clip_session_") || w.Code == "clip_exceeds_session_buffer").ToList();
             foreach (var w in held) Logger.WriteLine($"[profile] {game}: {w.Code} ({w.Field}) {w.Detail}");
-            if (held.Count > 0) Notify.Toast($"{held.Count} clip shortcut(s) of {game} are off in this recording: {held[0].Detail}", "Capture");
+            if (held.Count > 0) {
+                string why = held[0].Code switch {
+                    "clip_session_without_buffer" => T("This recording has no replay buffer, they work from the next one."),
+                    "clip_session_without_staging" => T("This recording started without clip shortcuts, they work from the next one."),
+                    _ => T("They are longer than the buffer of this recording, they work from the next one."),
+                };
+                Notify.Toast(T("Clip shortcuts of {0} that are off in this recording: {1}. {2}", game, held.Count, why), T("Capture"));
+            }
             return applied;
         }
 
