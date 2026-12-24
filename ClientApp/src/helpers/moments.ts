@@ -30,21 +30,34 @@ export function momentsOf(
     }));
 }
 
+// what the game told of a match. The files have a zero where no game said anything, so a zero only counts as
+// a score when something else came with it: who was played, how it ended or another number
+export interface Score {
+  kills?: number | null;
+  assists?: number | null;
+  deaths?: number | null;
+  champion?: string | null;
+  win?: boolean | null;
+}
+export const hasScore = (score: Score): boolean =>
+  !!(score.kills || score.assists || score.deaths || score.champion) || score.win != null;
+
 export interface Tally {
+  // the game gave these numbers, they are not a count of marks
+  scored: boolean;
   kills: number;
   deaths: number;
   marks: number;
 }
 
 // what is said of a match under its line: the score the game gave, or what was marked when it gave none
-export function tallyOf(
-  score: { kills?: number | null; deaths?: number | null },
-  moments: Moment[],
-): Tally {
+export function tallyOf(score: Score, moments: Moment[]): Tally {
+  const scored = hasScore(score);
   const count = (type: BookmarkType) => moments.filter((m) => m.type === type).length;
   return {
-    kills: score.kills ?? count(BookmarkType.Kill),
-    deaths: score.deaths ?? count(BookmarkType.Death),
+    scored,
+    kills: scored ? (score.kills ?? 0) : count(BookmarkType.Kill),
+    deaths: scored ? (score.deaths ?? 0) : count(BookmarkType.Death),
     marks: count(BookmarkType.Manual),
   };
 }

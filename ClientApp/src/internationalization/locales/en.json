@@ -951,6 +951,8 @@
     "settingsNvidiaDownload": "Download the NVIDIA component",
     "settingsNoLimit": "No limit",
     "settingsPairName": "Name",
-    "settingsPairValue": "Value"
+    "settingsPairValue": "Value",
+    "settingsReplayBufferNote": "Records only the moments you save, instead of the whole match.",
+    "settingsReplayBufferOnly": "The whole match is not being recorded. Only what you save with the shortcut, or the automatic highlights, becomes a video. To have the whole match, turn the replay buffer off."
   }
 }

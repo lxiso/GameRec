@@ -197,6 +197,8 @@
     "playerExport": "Exportar clip",
     "playerOpenEditor": "Abrir en el editor",
     "playerAudio": "Audio del clip",
-    "playerExtractOptions": "Opciones para extraer el audio"
+    "playerExtractOptions": "Opciones para extraer el audio",
+    "settingsReplayBufferNote": "Graba solo los momentos que guardes, en lugar de la partida entera.",
+    "settingsReplayBufferOnly": "La partida entera no se está grabando. Solo se convierte en vídeo lo que guardes con el atajo o los momentos destacados automáticos. Para tener la partida entera, desactiva el replay buffer."
   }
 }

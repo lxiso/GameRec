@@ -46,13 +46,13 @@ function fields(t: (key: string) => string, settings: CaptureSettings): Field[] 
       key: 'resolution',
       label: t('settingsCaptureItem12'),
       kind: 'select',
-      options: (c, eff) => visibleOptions(c?.resolutions, eff.resolution).map((o) => ({ value: String(o.value), label: optionLabel(o, t) + 'p', disabled: !o.selectable })),
+      options: (c, eff) => visibleOptions(c?.resolutions, eff.resolution).map((o) => ({ value: String(o.value), label: optionLabel(o, 'p', t), disabled: !o.selectable })),
     },
     {
       key: 'frameRate',
       label: t('settingsCaptureItem13'),
       kind: 'select',
-      options: (c, eff) => visibleOptions(c?.frameRates, eff.frameRate).map((o) => ({ value: String(o.value), label: optionLabel(o, t) + ' FPS', disabled: !o.selectable })),
+      options: (c, eff) => visibleOptions(c?.frameRates, eff.frameRate).map((o) => ({ value: String(o.value), label: optionLabel(o, ' FPS', t), disabled: !o.selectable })),
     },
     { key: 'bitRate', label: t('settingsCaptureItem14'), kind: 'number' },
     {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BookmarkType } from './bookmarkType';
-import { momentsOf, tallyOf } from './moments';
+import { hasScore, momentsOf, tallyOf } from './moments';
 
 describe('the moments of a match', () => {
   it('places each mark in the line, with its type by number or by name', () => {
@@ -42,7 +42,19 @@ describe('the moments of a match', () => {
       ],
       60,
     );
-    expect(tallyOf({ kills: 7, deaths: 0 }, moments)).toEqual({ kills: 7, deaths: 0, marks: 1 });
-    expect(tallyOf({}, moments)).toEqual({ kills: 1, deaths: 1, marks: 1 });
+    expect(tallyOf({ kills: 7, deaths: 0 }, moments)).toEqual({ scored: true, kills: 7, deaths: 0, marks: 1 });
+    const counted = { scored: false, kills: 1, deaths: 1, marks: 1 };
+    expect(tallyOf({}, moments)).toEqual(counted);
+    // what the files have when no game gave a score
+    expect(
+      tallyOf({ kills: 0, assists: 0, deaths: 0, champion: null, win: null }, moments),
+    ).toEqual(counted);
+  });
+
+  it('takes zeros for a score when the game said something of the match', () => {
+    expect(hasScore({ kills: 0, assists: 0, deaths: 0, champion: null, win: null })).toBe(false);
+    expect(hasScore({ kills: 0, deaths: 0, champion: 'atlas' })).toBe(true);
+    expect(hasScore({ kills: 0, deaths: 0, win: false })).toBe(true);
+    expect(hasScore({ kills: 0, deaths: 0, assists: 3 })).toBe(true);
   });
 });

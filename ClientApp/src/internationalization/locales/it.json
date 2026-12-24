@@ -196,6 +196,8 @@
     "playerExport": "Esporta clip",
     "playerOpenEditor": "Apri nell'editor",
     "playerAudio": "Audio della clip",
-    "playerExtractOptions": "Opzioni di estrazione dell'audio"
+    "playerExtractOptions": "Opzioni di estrazione dell'audio",
+    "settingsReplayBufferNote": "Registra solo i momenti che salvi, invece dell'intera partita.",
+    "settingsReplayBufferOnly": "L'intera partita non viene registrata. Diventa video solo ciò che salvi con la scorciatoia o i momenti salienti automatici. Per avere l'intera partita, disattiva il replay buffer."
   }
 }

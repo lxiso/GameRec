@@ -72,6 +72,9 @@ namespace RePlays.Services {
         }
 
         public static void WindowDeletion(IntPtr hwnd, int processId = 0, [CallerMemberName] string memberName = "") {
+            // with no window, it is the process that ended
+            if (hwnd == 0 && processId != 0) RecordingService.StoppedByUser.Closed(processId);
+
             if (!RecordingService.IsRecording || RecordingService.IsStopping)
                 return;
 
@@ -294,6 +297,10 @@ namespace RePlays.Services {
                 // the title is final now: the profile the session will start with decides if it starts by itself
                 recordingMode = ModeFor(gameTitle, gameDetection.gameTitle, fileName);
                 bool allowed = RecordingModePolicy.StartsByItself(recordingMode) && RecordingModePolicy.Admits(recordingMode, userListed);
+                if (allowed && RecordingService.StoppedByUser.Holds(processId, executablePath)) {
+                    Logger.WriteLine($"The user stopped the recording of this game, not starting by itself: {detailedWindowStr}");
+                    return false;
+                }
                 Logger.WriteLine($"{(allowed ? "Starting capture for" : "Ready to capture")} application: {detailedWindowStr}");
                 RecordingService.SetCurrentSession(processId, windowHandle, gameTitle, executablePath, gameDetection.forceDisplayCapture);
                 if (allowed) RecordingService.StartRecording(false);

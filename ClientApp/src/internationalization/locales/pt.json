@@ -956,6 +956,8 @@
     "settingsClipItem04": "Qualidade",
     "settingsClipItem05": "Codec",
     "settingsClipItem07": "Quadros por segundo",
-    "settingsUploadItem20": "Abrir no navegador depois de enviar"
+    "settingsUploadItem20": "Abrir no navegador depois de enviar",
+    "settingsReplayBufferNote": "Grava só os momentos que você salvar, em vez da partida inteira.",
+    "settingsReplayBufferOnly": "A partida inteira não está sendo gravada. Só vira vídeo o que você salvar com o atalho ou os destaques automáticos. Para ter a partida inteira, desligue o replay buffer."
   }
 }

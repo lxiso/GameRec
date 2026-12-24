@@ -19,6 +19,7 @@ import { Icon, IconButton } from '../components/Icon';
 import { useLibraryMutations } from '../helpers/libraryMutate';
 import { gameLabel } from '../helpers/libraryImport';
 import { daysAgo } from '../helpers/libraryRows';
+import { hasScore } from '../helpers/moments';
 import { makeClip } from '../helpers/montage';
 import { createProject } from '../helpers/montageSession';
 import { montageErrorKey } from './Editor';
@@ -820,9 +821,10 @@ export const Player: React.FC<Props> = ({ videos }) => {
     return `${recorded.toLocaleDateString(i18n.language)}, ${hour}`;
   };
   const { win, kills, deaths } = current?.metadata ?? {};
+  const scored = hasScore(current?.metadata ?? {});
   const score = [
     win == null ? null : t(win ? 'cardWin' : 'cardLoss'),
-    kills != null && deaths != null ? `${kills}/${deaths}` : null,
+    scored ? `${kills ?? 0}/${deaths ?? 0}` : null,
   ]
     .filter(Boolean)
     .join(', ');

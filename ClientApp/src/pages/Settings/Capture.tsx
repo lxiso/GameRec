@@ -172,13 +172,13 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
         <SelectRow
           label={t('settingsCaptureItem12')}
           value={String(settings.resolution)}
-          options={visibleOptions(capabilities?.resolutions, settings.resolution).map((o) => ({ value: String(o.value), label: optionLabel(o, t) + 'p', disabled: !o.selectable }))}
+          options={visibleOptions(capabilities?.resolutions, settings.resolution).map((o) => ({ value: String(o.value), label: optionLabel(o, 'p', t), disabled: !o.selectable }))}
           onChange={(v) => set({ resolution: Number(v) })}
         />
         <SelectRow
           label={t('settingsCaptureItem13')}
           value={String(settings.frameRate)}
-          options={visibleOptions(capabilities?.frameRates, settings.frameRate).map((o) => ({ value: String(o.value), label: optionLabel(o, t) + ' FPS', disabled: !o.selectable }))}
+          options={visibleOptions(capabilities?.frameRates, settings.frameRate).map((o) => ({ value: String(o.value), label: optionLabel(o, ' FPS', t), disabled: !o.selectable }))}
           onChange={(v) => set({ frameRate: Number(v) })}
         />
         <SelectRow
@@ -203,7 +203,12 @@ export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) =
       </Group>
 
       <Group title={t('settingsCaptureItem30')} note={t('settingsCaptureItem31')}>
-        <Toggle label={t('settingsCaptureItem32')} checked={settings.useReplayBuffer} onChange={(useReplayBuffer) => set({ useReplayBuffer })} />
+        <Toggle label={t('settingsCaptureItem32')} note={t('settingsReplayBufferNote')} checked={settings.useReplayBuffer} onChange={(useReplayBuffer) => set({ useReplayBuffer })} />
+        {buffer && (
+          <Block>
+            <Notice>{t('settingsReplayBufferOnly')}</Notice>
+          </Block>
+        )}
         {buffer && (
           <NumberRow
             label={t('settingsCaptureItem33')}

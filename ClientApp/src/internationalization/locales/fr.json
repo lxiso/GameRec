@@ -196,6 +196,8 @@
     "playerExport": "Exporter le clip",
     "playerOpenEditor": "Ouvrir dans l'éditeur",
     "playerAudio": "Audio du clip",
-    "playerExtractOptions": "Options d'extraction de l'audio"
+    "playerExtractOptions": "Options d'extraction de l'audio",
+    "settingsReplayBufferNote": "N'enregistre que les moments que vous sauvegardez, au lieu de la partie entière.",
+    "settingsReplayBufferOnly": "La partie entière n'est pas enregistrée. Seuls les moments sauvegardés avec le raccourci, ou les temps forts automatiques, deviennent des vidéos. Pour avoir la partie entière, désactivez le replay buffer."
   }
 }

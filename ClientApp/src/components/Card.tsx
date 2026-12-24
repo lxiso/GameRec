@@ -92,7 +92,7 @@ export const Card: React.FC<Props> = ({
   const canLocate = state === 'missing' && external === true && onLocate !== undefined;
   const isMatch = videoType === 'Sessions';
   const moments = momentsOf(bookmarks, duration);
-  const tally = tallyOf({ kills, deaths }, moments);
+  const tally = tallyOf({ kills, assists, deaths, champion, win }, moments);
   const heroIcon =
     game === 'League of Legends' && champion && champion !== 'TFTChampion'
       ? `https://ddragon.leagueoflegends.com/cdn/${latestLeagueVersion}/img/champion/${champion}.png`
@@ -105,7 +105,7 @@ export const Card: React.FC<Props> = ({
   const clipName = /^\d{4}_\d\d_\d\d_/.test(video) ? '' : video.replace(/\.[^.]+$/, '');
   const summary = isMatch
     ? [
-        ...(tally.kills || tally.deaths || kills != null
+        ...(tally.kills || tally.deaths || tally.scored
           ? [t('cardKills', { count: tally.kills }), t('cardDeaths', { count: tally.deaths })]
           : []),
       ].join(', ') || (tally.marks ? t('cardMarks', { count: tally.marks }) : '')
@@ -114,7 +114,7 @@ export const Card: React.FC<Props> = ({
   const details = [
     summary,
     ...(assists ? [t('cardAssists', { count: assists })] : []),
-    ...(tally.marks && (tally.kills || tally.deaths || kills != null)
+    ...(tally.marks && (tally.kills || tally.deaths || tally.scored)
       ? [t('cardMarks', { count: tally.marks })]
       : []),
   ]

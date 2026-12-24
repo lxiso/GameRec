@@ -80,10 +80,11 @@ export function useCapabilities(scope: string, refreshKey?: unknown): Capabiliti
 
 // "keep what the user already has": an option that is not selectable is still shown when it is the current
 // value (an old profile with 144 fps), labelled, so nothing is changed behind the user's back
-export function optionLabel(option: Option, text: (key: string) => string): string {
-  if (option.state === 'Verified') return String(option.value);
-  if (option.state === 'Unverified') return `${option.value} (${text('stage2NotVerified')})`;
-  return `${option.value} (${text('stage2NeedsTest')})`;
+export function optionLabel(option: Option, unit: string, text: (key: string) => string): string {
+  const value = option.value + unit;
+  if (option.state === 'Verified') return value;
+  if (option.state === 'Unverified') return `${value} (${text('stage2NotVerified')})`;
+  return `${value} (${text('stage2NeedsTest')})`;
 }
 
 export function visibleOptions(options: Option[] | undefined, current: number): Option[] {

@@ -191,6 +191,8 @@
     "playerExport": "Clip exportieren",
     "playerOpenEditor": "Im Editor öffnen",
     "playerAudio": "Audio des Clips",
-    "playerExtractOptions": "Optionen zum Extrahieren des Tons"
+    "playerExtractOptions": "Optionen zum Extrahieren des Tons",
+    "settingsReplayBufferNote": "Nimmt nur die Momente auf, die du speicherst, statt des ganzen Spiels.",
+    "settingsReplayBufferOnly": "Das ganze Spiel wird nicht aufgenommen. Nur was du mit dem Tastenkürzel speicherst oder automatische Highlights werden zu Videos. Für das ganze Spiel schalte den Replay Buffer aus."
   }
 }
