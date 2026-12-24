@@ -266,7 +266,9 @@ namespace RePlays.Utils {
         public List<string> _extraVideoSaveDir = new();
         public List<string> extraVideoSaveDir { get { return _extraVideoSaveDir; } set { _extraVideoSaveDir = value; } }
 
-        public bool _autoManageSpace = true;
+        // off until asked for: it deletes the oldest sessions for good when the disk is nearly full, and a new install can find
+        // the sessions of another app (RePlays uses the same folder). What is already saved is kept
+        public bool _autoManageSpace = false;
         public bool autoManageSpace { get { return _autoManageSpace; } set { _autoManageSpace = value; } }
         public int _manageSpaceLimit = -1;
         public int manageSpaceLimit { get { return _manageSpaceLimit; } set { _manageSpaceLimit = value; } }

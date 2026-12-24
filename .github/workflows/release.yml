@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Version to release as MAJOR.MINOR.PATCH (for example 1.0.0)"
+        description: "Version to release: MAJOR.MINOR.PATCH (1.0.0), or MAJOR.MINOR.PATCH-beta.N (1.0.0-beta.1) for a test version"
         required: true
         type: string
       draft:
@@ -23,6 +23,7 @@ jobs:
     outputs:
       version: ${{ steps.validate.outputs.version }}
       previous: ${{ steps.validate.outputs.previous }}
+      beta: ${{ steps.validate.outputs.beta }}
 
     steps:
       - uses: actions/checkout@v3
@@ -35,22 +36,31 @@ jobs:
           INPUT_VERSION: ${{ inputs.version }}
         run: |
           version="${INPUT_VERSION#v}"
-          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::'$INPUT_VERSION' is not a MAJOR.MINOR.PATCH version"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]; then
+            echo "::error::'$INPUT_VERSION' is not a MAJOR.MINOR.PATCH or MAJOR.MINOR.PATCH-beta.N version"
             exit 1
           fi
           if git rev-parse -q --verify "refs/tags/$version" >/dev/null; then
             echo "::error::A tag named $version already exists"
             exit 1
           fi
-          latest=$(git tag --list '[0-9]*' | sort -V | tail -n 1)
-          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$version" | sort -V | tail -n 1)" != "$version" ]]; then
+          # sort -V puts 1.0.0-beta.1 after 1.0.0, and 1.0.0~beta.1 before it, which is the right order
+          newest() { sed 's/-/~/' | sort -V | tail -n 1 | sed 's/~/-/'; }
+          latest=$(git tag --list '[0-9]*' | newest)
+          if [[ -n "$latest" && "$(printf '%s\n' "$latest" "$version" | newest)" != "$version" ]]; then
             echo "::error::$version is not higher than the latest release $latest"
             exit 1
           fi
           echo "Releasing version $version"
           echo "version=$version" >> $GITHUB_OUTPUT
-          echo "previous=$latest" >> $GITHUB_OUTPUT
+          if [[ "$version" == *-beta.* ]]; then
+            echo "beta=true" >> $GITHUB_OUTPUT
+            echo "previous=$latest" >> $GITHUB_OUTPUT
+          else
+            echo "beta=false" >> $GITHUB_OUTPUT
+            # the notes of a stable release cover the betas before it
+            echo "previous=$(git tag --list '[0-9]*' | sed '/-/d' | newest)" >> $GITHUB_OUTPUT
+          fi
 
   build:
     needs: prep
@@ -84,7 +94,7 @@ jobs:
       # delta rather than failing (same as the nightly workflow)
       - name: Download previous release to create delta
         continue-on-error: true
-        run: dotnet vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} --outputDir bin/Deployment/Releases
+        run: dotnet vpk download github --repoUrl https://github.com/${{ github.repository }} --token ${{ secrets.GITHUB_TOKEN }} ${{ needs.prep.outputs.beta == 'true' && '--pre' || '' }} --outputDir bin/Deployment/Releases
 
       # libobs is built once per version of build-libobs.cmd and kept on the
       # "libobs" release, so this normally only downloads it (see libobs.yml)
@@ -93,10 +103,12 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
+      # a beta is made for the channel that reads prereleases, so whoever installs it gets the next
+      # betas and then the stable version, which is higher than its betas
       - name: Build ReClutch
         env:
           CI: false
-        run: dotnet publish /p:Configuration=Release /p:Version=${{needs.prep.outputs.version}} /p:PublishProfile=FolderProfile -v d
+        run: dotnet publish /p:Configuration=Release /p:Version=${{needs.prep.outputs.version}} /p:UpdateChannel=${{ needs.prep.outputs.beta == 'true' && 'Nightly' || 'Stable' }} /p:PublishProfile=FolderProfile -v d
 
       # the setup executable keeps its plain name so the README download badge
       # and "releases/latest" links keep working
@@ -111,7 +123,8 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: ${{ format('ReClutch v{0}', needs.prep.outputs.version) }}
           draft: ${{ inputs.draft }}
-          prerelease: false
+          # the stable channel and the releases/latest links ignore a prerelease
+          prerelease: ${{ needs.prep.outputs.beta == 'true' }}
           # the notes are written by the step below
           generate_release_notes: false
           files: |
@@ -121,7 +134,8 @@ jobs:
             ./bin/Deployment/Releases/ReClutch-${{needs.prep.outputs.version}}-full.nupkg
             ./bin/Deployment/Releases/ReClutch-${{needs.prep.outputs.version}}-delta.nupkg
 
-      # the notes list everything since the previous stable release. the previous tag
+      # the notes written for this version (.github/release-notes) are used when there are any.
+      # otherwise they list everything since the previous stable release (or beta, for a beta). the previous tag
       # is given explicitly because, left to pick it, GitHub takes whichever tag it
       # considers the previous release, and the nightly and libobs tags are candidates.
       # target_commitish only matters for a draft, whose tag does not exist yet
@@ -132,6 +146,10 @@ jobs:
           VERSION: ${{ needs.prep.outputs.version }}
           PREVIOUS: ${{ needs.prep.outputs.previous }}
         run: |
+          if [[ -f ".github/release-notes/$VERSION.md" ]]; then
+            gh release edit "$VERSION" --notes-file ".github/release-notes/$VERSION.md"
+            exit 0
+          fi
           args=(-f "tag_name=$VERSION" -f "target_commitish=$GITHUB_SHA")
           if [[ -n "$PREVIOUS" ]]; then args+=(-f "previous_tag_name=$PREVIOUS"); fi
           gh api --method POST "repos/$GITHUB_REPOSITORY/releases/generate-notes" "${args[@]}" --jq .body > notes.md
