@@ -126,8 +126,12 @@ namespace RePlays.Services {
             if (WindowService.GetForegroundWindow(out int processId, out nint hwid)) {
                 if (processId != 0 || hwid != 0) {
                     WindowService.GetExecutablePathFromProcessId(processId, out string executablePath);
-                    DetectionService.AutoDetectGame(processId, executablePath, hwid, autoRecord: false);
-                    return true;
+                    if (DetectionService.AutoDetectGame(processId, executablePath, hwid, autoRecord: false)) return true;
+                    // never the session that was there before: it is of another game, perhaps closed already
+                    Logger.WriteLine($"The shortcut was used on a program that is not recorded: [{processId}][{executablePath}]");
+                    string program = Path.GetFileNameWithoutExtension(executablePath);
+                    Notify.Balloon($"{(string.IsNullOrEmpty(program) ? "This program" : program)} is not a game that can be recorded. Switch to the game and press the shortcut again.", "Not recording");
+                    return false;
                 }
                 return false;
             }
@@ -160,7 +164,6 @@ namespace RePlays.Services {
             }
 
             IsPreRecording = true;
-            if (manual) StoppedByUser.Clear();
             bool result = true;
 
             if (manual) result = HandleManualRecord();
@@ -182,6 +185,7 @@ namespace RePlays.Services {
                 Logger.WriteLine($"Start Recording: {currentSession.Pid}, {currentSession.GameTitle}");
                 IsRecording = true;
                 IsPreRecording = false;
+                if (manual) StoppedByUser.Release(currentSession.Pid);
                 GameInFocus = true;
 
                 if (SettingsService.Settings.captureSettings.useRecordingStartSound) {
@@ -205,7 +209,7 @@ namespace RePlays.Services {
             }
         }
 
-        public static readonly StoppedGame StoppedByUser = new();
+        public static readonly StoppedGames StoppedByUser = new();
 
         public static async void StopRecording(bool user = false) {
             await StopRecordingAsync(user);

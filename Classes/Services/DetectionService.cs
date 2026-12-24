@@ -73,7 +73,7 @@ namespace RePlays.Services {
 
         public static void WindowDeletion(IntPtr hwnd, int processId = 0, [CallerMemberName] string memberName = "") {
             // with no window, it is the process that ended
-            if (hwnd == 0 && processId != 0) RecordingService.StoppedByUser.Closed(processId);
+            if (hwnd == 0 && processId != 0) RecordingService.StoppedByUser.Release(processId);
 
             if (!RecordingService.IsRecording || RecordingService.IsStopping)
                 return;
@@ -187,7 +187,12 @@ namespace RePlays.Services {
             string fileName = Path.GetFileNameWithoutExtension(executablePath);
             string recordingMode = ModeFor(gameDetection.gameTitle, fileName);
 
-            if (!RecordingModePolicy.Admits(recordingMode, userListed)) { return false; }
+            if (!autoRecord) {
+                // the shortcut is an order, so the list of the whitelist mode does not limit it. But it is also
+                // pressed over the desktop or this app, which are no games
+                if (!RecordingModePolicy.ShortcutAdmits(executablePath, userListed, processId == Environment.ProcessId)) return false;
+            }
+            else if (!RecordingModePolicy.Admits(recordingMode, userListed)) { return false; }
 
             // If the windowHandle we captured is problematic, just return nothing
             // Problematic handles are created if the application for example,

@@ -37,13 +37,14 @@ namespace RePlays.Services {
     // notice goes to the tray balloon
     public static class Notify {
         // true when the notice was shown as a tray balloon, which is what happens while the window is
-        // closed to the tray (there is no page to receive it)
-        public static bool TryBalloon(string title, string message) {
+        // closed to the tray (there is no page to receive it). withWindow: even with the window open, for a
+        // notice to someone who is looking at another program
+        public static bool TryBalloon(string title, string message, bool withWindow = false) {
 #if WINDOWS
             try {
                 var webView = WindowsInterface.webView2;
                 bool hasWebView = webView != null && !webView.IsDisposed;
-                if (!hasWebView && WindowsInterface.Instance != null && !WindowsInterface.Instance.IsDisposed) {
+                if ((withWindow || !hasWebView) && WindowsInterface.Instance != null && !WindowsInterface.Instance.IsDisposed) {
                     WindowsInterface.Instance.Invoke(new Action(() => WindowsInterface.Instance.DisplayNotification(title, message)));
                     return true;
                 }
@@ -53,6 +54,11 @@ namespace RePlays.Services {
             }
 #endif
             return false;
+        }
+
+        public static void Balloon(string message, string title) {
+            string clean = message.Replace('"', '\'').Replace('\\', '/');
+            if (!TryBalloon(title, clean, withWindow: true)) WebMessage.DisplayModal(clean, title, "none");
         }
 
         public static void Toast(string message, string title = "Clip") {
