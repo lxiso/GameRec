@@ -15,7 +15,7 @@ vi.mock('../helpers/messenger', () => ({
     if (i >= 0) listeners.splice(i, 1);
   },
 }));
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, o?: any) => (o ? `${key}${JSON.stringify(o)}` : key) }) }));
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string, o?: any) => (o ? `${key}${JSON.stringify(o)}` : key) }) }));
 
 import { Editor, EditorProjects } from './Editor';
 import { SAVE_AFTER_MS, resetProjectsForTests } from '../helpers/montageSession';
@@ -26,10 +26,13 @@ const B = 'b'.repeat(32);
 const deliver = (message: string, body: any) => act(() => listeners.slice().forEach((l) => l({ data: { message, data: JSON.stringify(body) } } as unknown as Event)));
 const sent = (message: string) => posted.filter((p) => p.message === message);
 const last = (message: string) => sent(message)[sent(message).length - 1].data;
-const item = (id: string, over: any = {}) => ({ id, kind: 'Session', game: 'My #1 Game', fileName: `${id[0]}-ses.mp4`, capturedAt: '2026-12-01T00:00:00Z', size: 1, durationSec: 60, state: 'ok', folder: 'http://media', thumbnail: 't.jpg', tags: [], badges: [], ...over });
+const item = (id: string, over: any = {}) => ({ id, kind: 'Session', game: 'My #1 Game', fileName: `${id[0]}-ses.mp4`, title: `${id[0]}-ses.mp4`, capturedAt: '2026-12-01T00:00:00Z', size: 1, durationSec: 60, state: 'ok', folder: 'http://media', thumbnail: 't.jpg', tags: [], badges: [], ...over });
 const slide = (name: string, value: string) => fireEvent.change(screen.getByRole('slider', { name }), { target: { value } });
 const streams = (list: any[]) => deliver('MediaStreams', { requestId: last('MediaStreams').requestId, mediaId: last('MediaStreams').mediaId, ok: true, durationSec: 60, hasVideo: true, streams: list });
 const project = (over: any = {}) => ({ version: 1, id: 'p1', revision: 4, name: 'Best', height: 1080, clips: [{ mediaId: A, start: 0, end: 10 }, { mediaId: B, start: 5, end: 7 }, { mediaId: A, start: 20, end: 25 }], ...over });
+// what the page asks the library for: the media of the project, and the videos that can be added
+const asked = (which: 'media' | 'picker') => sent('LibraryQuery').filter((p) => !!p.data.ids === (which === 'media')).at(-1)?.data;
+const choose = (group: string, name: string) => fireEvent.click(within(screen.getByRole('group', { name: group })).getByRole('button', { name }));
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 const strip = () => within(screen.getByRole('list', { name: 'editorClips' })).queryAllByRole('listitem').map((li) => li.textContent!.replace(/^.*?(\d+\. )/, '$1'));
 
@@ -65,6 +68,7 @@ beforeEach(() => {
 afterEach(() => {
   resetProjectsForTests();
   resetExportsForTests();
+  localStorage.clear();
   posted.length = 0;
   listeners.length = 0;
   vi.useRealTimers();
@@ -82,7 +86,7 @@ function open(over: any = {}, items = [item(A), item(B)]) {
     </Router>,
   );
   deliver('Project', { requestId: last('ProjectGet').requestId, ok: true, recovered: false, project: project(over) });
-  if (sent('LibraryQuery').length) deliver('LibraryPage', { requestId: last('LibraryQuery').requestId, items, total: items.length, facets: {} });
+  if (asked('media')) deliver('LibraryPage', { requestId: asked('media').requestId, items, total: items.length, facets: {} });
   return { history, ...view };
 }
 const saved = (revision: number, over: any = {}) => deliver('ProjectSaved', { requestId: last('ProjectSave').requestId, ok: true, project: { ...project(), ...last('ProjectSave'), revision }, ...over });
@@ -91,7 +95,7 @@ const wait = (ms = SAVE_AFTER_MS) => act(() => void vi.advanceTimersByTime(ms));
 describe('the editor', () => {
   it('asks for the media of the project by id, missing ones included, and shows the excerpts in order', () => {
     open();
-    expect(last('LibraryQuery')).toMatchObject({ ids: [A, B], states: expect.arrayContaining(['ok', 'missing', 'offline']) });
+    expect(asked('media')).toMatchObject({ ids: [A, B], states: expect.arrayContaining(['ok', 'missing', 'offline']) });
     expect(strip()).toEqual(['1. a-ses.mp40:10.0', '2. b-ses.mp40:02.0', '3. a-ses.mp40:05.0']);
     expect(video(0).src).toBe('http://media/My%20%231%20Game/a-ses.mp4');
     expect(screen.getByTestId('save-state').textContent).toBe('editorSave_saved');
@@ -214,7 +218,8 @@ describe('the editor', () => {
     fireEvent.click(button('editorSeparate'));
     slide('audioTrackInput{"name":"Mic"}', '0.25');
     expect(screen.getByText('editorSoundPartial')).toBeTruthy();
-    slide('editorFade', '1.5');
+    choose('editorFade', 'editorFadeSoft');
+    slide('editorFadeFor', '1.5');
     wait();
     expect(last('ProjectSave').clips[0]).toEqual({ mediaId: A, start: 0, end: 10, tracks: [{ index: 1, volume: 1 }, { index: 2, volume: 0.25 }], fade: 1.5 });
     fireEvent.click(button('editorTogether'));
@@ -252,14 +257,14 @@ describe('the editor', () => {
   it('makes a vertical video, with the part of each excerpt that stays, seen as it is chosen', () => {
     open();
     expect(video(0).style.objectFit).toBe('contain');
-    fireEvent.change(screen.getByLabelText('editorShape'), { target: { value: '9:16' } });
+    choose('editorShape', '9:16');
     expect([video(0).style.objectFit, video(0).style.objectPosition, screen.getByTestId('frame').style.aspectRatio]).toEqual(['cover', '50% 50%', '9 / 16']);
     slide('editorFramingPart', '0.2');
     expect(video(0).style.objectPosition).toBe('20% 20%');
     wait();
     expect(last('ProjectSave')).toMatchObject({ vertical: true, title: null });
     expect(last('ProjectSave').clips.map((c: any) => c.crop)).toEqual([0.2, 0.5, 0.5]);
-    fireEvent.change(screen.getByLabelText('editorFraming'), { target: { value: 'whole' } });
+    choose('editorFraming', 'editorFramingWhole');
     expect(video(0).style.objectFit).toBe('contain');
     expect(screen.queryByRole('slider', { name: 'editorFramingPart' })).toBeNull();
   });
@@ -271,7 +276,7 @@ describe('the editor', () => {
     open();
     expect(screen.queryByTestId('title')).toBeNull();
     fireEvent.change(screen.getByRole('textbox', { name: 'editorTitle' }), { target: { value: 'Best of' } });
-    fireEvent.change(screen.getByLabelText('editorTitlePlace'), { target: { value: 'top' } });
+    choose('editorTitlePlace', 'editorTitle_top');
     slide('editorTitleFor', '3');
     const canvas = screen.getByTestId('title') as HTMLCanvasElement;
     expect([canvas.width, canvas.height, canvas.className.includes('invisible'), texts[0]]).toEqual([1920, 1080, false, 'Best of']);
@@ -408,11 +413,79 @@ describe('the editor', () => {
     open({ clips: [] });
     expect(screen.getByText('editorNoClips')).toBeTruthy();
     fireEvent.click(button('editorAdd'));
-    expect(last('LibraryQuery')).toMatchObject({ kinds: ['Session'], states: ['ok'] });
-    deliver('LibraryPage', { requestId: last('LibraryQuery').requestId, items: [item(B)], total: 1, facets: {} });
+    expect(asked('picker')).toMatchObject({ kinds: ['Session'], states: ['ok'] });
+    deliver('LibraryPage', { requestId: asked('picker').requestId, items: [item(B)], total: 1, facets: {} });
     fireEvent.click(screen.getByText('b-ses.mp4'));
     wait();
     expect(last('ProjectSave').clips).toEqual([{ mediaId: B, start: 0, end: 60 }]);
+  });
+
+  describe('the timeline', () => {
+    const wide = (el: HTMLElement, width: number) => vi.spyOn(el, 'getBoundingClientRect').mockReturnValue({ left: 0, width } as DOMRect);
+    const items = () => within(screen.getByRole('list', { name: 'editorClips' })).getAllByRole('listitem');
+    const pointer = (type: string, el: HTMLElement, clientX: number) => fireEvent(el, new MouseEvent(type, { bubbles: true, clientX, button: 0 }));
+
+    it('has each excerpt as long as it lasts, a dissolve over the next one', () => {
+      open({ clips: [{ mediaId: A, start: 0, end: 10, fade: 2 }, { mediaId: B, start: 0, end: 12 }] });
+      expect(items().map((li) => [li.style.left, li.style.width])).toEqual([['0%', '50%'], ['40%', '60%']]);
+    });
+
+    it('goes to the moment of the excerpt under the mouse, and to its beginning from the keyboard', () => {
+      open();
+      const second = within(items()[1]).getByRole('button');
+      wide(second, 100);
+      fireEvent.click(second, { clientX: 50, detail: 1 });
+      expect(screen.getByText('0:11.0 / 0:17.0')).toBeTruthy();
+      fireEvent.click(second, { detail: 0 });
+      expect(screen.getByText('0:10.0 / 0:17.0')).toBeTruthy();
+    });
+
+    it('pulls an end with the same scale until it is let go, and each pull is undone at once', () => {
+      open();
+      wide(items()[0].closest<HTMLElement>('ol')!.parentElement!, 170);
+      const end = screen.getByTestId('pull-end');
+      pointer('pointerdown', end, 100);
+      pointer('pointermove', end, 110);
+      pointer('pointermove', end, 130);
+      expect(strip()[0]).toContain('0:13.0');
+      expect(parseFloat(items()[0].style.width)).toBeCloseTo((13 / 17) * 100, 3);
+      pointer('pointerup', end, 130);
+      expect(parseFloat(items()[0].style.width)).toBeCloseTo((13 / 20) * 100, 3);
+      pointer('pointermove', end, 170);
+      expect(strip()[0]).toContain('0:13.0');
+      const start = screen.getByTestId('pull-start');
+      pointer('pointerdown', start, 0);
+      pointer('pointermove', start, 17);
+      // its end stays in place while the beginning is pulled
+      expect(parseFloat(items()[0].style.left)).toBeCloseTo(10, 3);
+      expect(parseFloat(items()[1].style.left)).toBeCloseTo((13 / 20) * 100, 3);
+      pointer('pointerup', start, 17);
+      expect(items()[0].style.left).toBe('0%');
+      fireEvent.click(button('editorUndo'));
+      expect(strip()[0]).toContain('0:13.0');
+      fireEvent.click(button('editorUndo'));
+      expect(strip()[0]).toContain('0:10.0');
+    });
+
+    it('removes the selected excerpt with Delete, but not while a text is written', () => {
+      open();
+      fireEvent.keyDown(screen.getByRole('textbox', { name: 'editorTitle' }), { key: 'Delete' });
+      expect(strip()).toHaveLength(3);
+      fireEvent.keyDown(document, { key: 'Delete' });
+      expect(strip().map((s) => s.slice(3, 4))).toEqual(['b', 'a']);
+    });
+  });
+
+  it('the volume of the preview is not of the project, and is kept', () => {
+    const { unmount } = open();
+    slide('editorVolume', '0.4');
+    expect(video(0).volume).toBe(0.4);
+    slide('editorSound', '0.5');
+    expect(video(0).volume).toBe(0.2);
+    wait();
+    expect(last('ProjectSave').clips[0].tracks).toEqual([{ index: 0, volume: 0.5 }]);
+    unmount();
+    expect(localStorage.getItem('editorVolume')).toBe('0.4');
   });
 });
 

@@ -11,12 +11,12 @@ interface Props {
 }
 
 const iconColors = {
-  none: 'blue',
-  info: 'blue',
-  warning: 'red',
-  question: 'blue',
-  success: 'green',
-  update: 'blue'
+  none: 'text-accent-text',
+  info: 'text-accent-text',
+  warning: 'text-danger',
+  question: 'text-accent-text',
+  success: 'text-good',
+  update: 'text-accent-text',
 };
 
 export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) => {
@@ -48,7 +48,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
             leaveFrom='opacity-100'
             leaveTo='opacity-0'
           >
-            <Dialog.Overlay className='fixed inset-0 bg-gray-500 bg-opacity-75 transition-opacity' />
+            <Dialog.Overlay className='fixed inset-0 bg-black/60 transition-opacity' />
           </Transition.Child>
 
           {/* This element is to trick the browser into centering the modal contents. */}
@@ -64,16 +64,14 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
             leaveFrom='opacity-100 translate-y-0 sm:scale-100'
             leaveTo='opacity-0 translate-y-4 sm:translate-y-0 sm:scale-95'
           >
-            <div className='inline-block align-bottom bg-white rounded-lg text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full'>
-              <div className='bg-white px-4 pt-5 pb-4 sm:p-6 sm:pb-4'>
+            <div className='inline-block align-bottom bg-panel border border-line rounded-xl text-left overflow-hidden shadow-xl transform transition-all sm:my-8 sm:align-middle sm:max-w-lg sm:w-full'>
+              <div className='px-4 pt-5 pb-4 sm:p-6 sm:pb-4'>
                 <div className='sm:flex sm:items-start'>
                   {icon !== 'none' && icon !== undefined && (
                     <div
-                      className={`mx-auto flex-shrink-0 flex items-center justify-center h-12 w-12 rounded-full sm:mx-0 sm:w-10 bg-${
-                        iconColors[icon!]
-                      }-100`}
+                      className={`mx-auto flex-shrink-0 flex items-center justify-center h-12 w-12 rounded-full sm:mx-0 sm:w-10 bg-raised`}
                     >
-                      <div className={`h-6 w-6 text-${iconColors[icon!]}-600`} aria-hidden='true'>
+                      <div className={`h-6 w-6 ${iconColors[icon!]}`} aria-hidden='true'>
                         {icon === 'info' && (
                           <svg
                             xmlns='http://www.w3.org/2000/svg'
@@ -142,26 +140,24 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                           <svg
                             xmlns='http://www.w3.org/2000/svg'
                             className='h-6 w-6'
-                            fill='#17b2b0'
+                            fill='currentColor'
                             viewBox='0 0 24 24'
                           >
-                            <path
-                              d="M 20.382812 15.296875 L 20.382812 20.777344 L 3.613281 20.777344 L 3.613281 15.296875 L 0.390625 15.296875 L 0.390625 22.390625 C 0.390625 23.277344 1.113281 24 2.003906 24 L 21.992188 24 C 22.886719 24 23.609375 23.28125 23.609375 22.390625 L 23.609375 15.296875 Z M 11.703125 14.75 L 7.089844 9.175781 C 7.089844 9.175781 6.386719 8.511719 7.148438 8.511719 L 9.75 8.511719 L 9.75 0.394531 C 9.75 0.394531 9.644531 0 10.242188 0 L 13.902344 0 C 14.332031 0 14.320312 0.332031 14.320312 0.332031 L 14.320312 8.34375 L 16.722656 8.34375 C 17.644531 8.34375 16.949219 9.039062 16.949219 9.039062 L 12.476562 14.796875 C 12.082031 15.195312 11.703125 14.75 11.703125 14.75 Z M 11.703125 14.75 "
-                            />
+                            <path d='M 20.382812 15.296875 L 20.382812 20.777344 L 3.613281 20.777344 L 3.613281 15.296875 L 0.390625 15.296875 L 0.390625 22.390625 C 0.390625 23.277344 1.113281 24 2.003906 24 L 21.992188 24 C 22.886719 24 23.609375 23.28125 23.609375 22.390625 L 23.609375 15.296875 Z M 11.703125 14.75 L 7.089844 9.175781 C 7.089844 9.175781 6.386719 8.511719 7.148438 8.511719 L 9.75 8.511719 L 9.75 0.394531 C 9.75 0.394531 9.644531 0 10.242188 0 L 13.902344 0 C 14.332031 0 14.320312 0.332031 14.320312 0.332031 L 14.320312 8.34375 L 16.722656 8.34375 C 17.644531 8.34375 16.949219 9.039062 16.949219 9.039062 L 12.476562 14.796875 C 12.082031 15.195312 11.703125 14.75 11.703125 14.75 Z M 11.703125 14.75 ' />
                           </svg>
                         )}
                       </div>
                     </div>
                   )}
                   <div className='mt-3 text-center sm:mt-0 sm:ml-4 sm:mr-4 sm:text-left w-full'>
-                    <Dialog.Title as='h3' className='text-lg leading-6 font-medium text-gray-900'>
+                    <Dialog.Title as='h3' className='text-lg leading-6 font-semibold text-ink'>
                       {title}
                     </Dialog.Title>
                     <div className='mt-2'>
-                      <div className='text-sm text-gray-700'>
+                      <div className='text-sm text-muted'>
                         {context}
                         {progressMax !== 0 && progressMax !== undefined && (
-                          <div className='w-full bg-gray-200 rounded'>
+                          <div className='w-full bg-raised rounded'>
                             <div
                               style={{
                                 width: `${(progress! / progressMax!) * 100}%`,
@@ -175,11 +171,11 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                   </div>
                 </div>
               </div>
-              <div className='bg-gray-50 px-4 py-3 sm:px-6 sm:flex sm:flex-row-reverse'>
+              <div className='px-4 pb-5 pt-1 sm:px-6 sm:flex sm:flex-row-reverse'>
                 {title !== 'Downloading' && (
                   <button
                     type='button'
-                    className='w-full inline-flex justify-center rounded-md border border-transparent shadow-sm px-4 py-2 bg-blue-600 text-base font-medium text-white hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500 sm:ml-3 sm:w-auto sm:text-sm'
+                    className='btn btn-accent w-full sm:ml-3 sm:w-auto'
                     onClick={() => {
                       setOpen(false);
                       if (onConfirm !== undefined) onConfirm();
@@ -191,7 +187,7 @@ export const Modal: React.FC<Props> = ({ modalData, open, setOpen, onConfirm }) 
                 {(icon === 'question' || icon === 'update' || cancel) && (
                   <button
                     type='button'
-                    className='mt-3 w-full inline-flex justify-center rounded-md border border-gray-300 shadow-sm px-4 py-2 bg-white text-base font-medium text-gray-700 hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 sm:mt-0 sm:ml-3 sm:w-auto sm:text-sm'
+                    className='btn mt-3 w-full sm:mt-0 sm:ml-3 sm:w-auto'
                     onClick={() => setOpen(false)}
                   >
                     {t('componentModalItem02')}

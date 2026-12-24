@@ -1,5 +1,6 @@
 ﻿#if WINDOWS
 using Microsoft.Web.WebView2.Core;
+using RePlays.Identity;
 using RePlays.Recorders;
 using RePlays.Services;
 using RePlays.Utils;
@@ -203,7 +204,7 @@ namespace RePlays {
         }
 
         private static void StartSocketServer() {
-            int port = 3333;
+            int port = AppIdentity.InstancePort;
             IPAddress ipAddress = IPAddress.Parse("127.0.0.1");
             IPEndPoint localEndPoint = new(ipAddress, port);
             listener = new(ipAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp);

@@ -31,7 +31,7 @@ export function codeText(t: TFunction, i18n: I18n, prefix: string, code: string)
   return i18n.exists(key) ? t(key) : t('rootsErrorUnknown', { code });
 }
 
-const FIELD = 'px-2 py-1 rounded border border-gray-400 bg-transparent';
+const FIELD = 'field';
 
 // add a folder or change one. The folder of an existing entry is not edited: the host keeps the items of a folder by its place,
 // so another folder is another entry (stop monitoring this one, add the new one)
@@ -67,7 +67,7 @@ export const RootForm: React.FC<{
   return (
     <form
       noValidate
-      className='flex flex-col gap-2 border rounded p-3'
+      className='flex flex-col gap-3 rounded-lg bg-panel p-4'
       aria-label={editing ? t('rootsEditTitle') : t('rootsAddTitle')}
       onSubmit={(e) => {
         e.preventDefault();
@@ -76,8 +76,8 @@ export const RootForm: React.FC<{
       }}
     >
       <span className='font-semibold'>{editing ? t('rootsEditTitle') : t('rootsAddTitle')}</span>
-      <div className='flex flex-col'>
-        <label htmlFor={`${uid}-path`} className='text-gray-700 dark:text-gray-400'>
+      <div className='flex flex-col gap-1'>
+        <label htmlFor={`${uid}-path`} className='text-muted'>
           {t('rootsFieldPath')}
         </label>
         <div className='flex flex-row gap-2'>
@@ -93,32 +93,32 @@ export const RootForm: React.FC<{
             onChange={(e) => patch({ path: e.target.value })}
           />
           {canPick && !editing && (
-            <button type='button' className='underline' disabled={picking || busy} onClick={onPick}>
+            <button type='button' className='btn px-3 py-1.5' disabled={picking || busy} onClick={onPick}>
               {picking ? t('rootsPicking') : t('rootsChoose')}
             </button>
           )}
         </div>
-        <span id={`${uid}-path-hint`} className='text-sm font-normal'>
+        <span id={`${uid}-path-hint`} className='text-[13px] text-muted'>
           {editing ? t('rootsPathFixedHint') : canPick ? t('rootsPathHint') : t('rootsPathTypedHint')}
         </span>
         {show === 'path' && (
-          <span role='alert' className='text-sm text-red-600'>
+          <span role='alert' className='text-sm text-danger'>
             {t('rootsProblemPath')}
           </span>
         )}
       </div>
-      <div className='flex flex-col'>
-        <label htmlFor={`${uid}-label`} className='text-gray-700 dark:text-gray-400'>
+      <div className='flex flex-col gap-1'>
+        <label htmlFor={`${uid}-label`} className='text-muted'>
           {t('rootsFieldLabel')}
         </label>
         <input id={`${uid}-label`} type='text' maxLength={60} className={FIELD} value={draft.label ?? ''} onChange={(e) => patch({ label: e.target.value })} />
       </div>
       <label className='inline-flex items-center'>
-        <input type='checkbox' className='form-checkbox h-4 w-4' checked={draft.recursive} onChange={(e) => patch({ recursive: e.target.checked })} />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('rootsFieldRecursive')}</span>
+        <input type='checkbox' className='h-4 w-4' checked={draft.recursive} onChange={(e) => patch({ recursive: e.target.checked })} />
+        <span className='ml-2 text-muted'>{t('rootsFieldRecursive')}</span>
       </label>
-      <div className='flex flex-col'>
-        <label htmlFor={`${uid}-game`} className='text-gray-700 dark:text-gray-400'>
+      <div className='flex flex-col gap-1'>
+        <label htmlFor={`${uid}-game`} className='text-muted'>
           {t('rootsFieldGame')}
         </label>
         <select id={`${uid}-game`} className={FIELD} value={draft.gameFrom} onChange={(e) => patch({ gameFrom: e.target.value as GameFrom })}>
@@ -129,7 +129,7 @@ export const RootForm: React.FC<{
       </div>
       {draft.gameFrom === 'fixed' && (
         <div className='flex flex-col'>
-          <label htmlFor={`${uid}-fixed`} className='text-gray-700 dark:text-gray-400'>
+          <label htmlFor={`${uid}-fixed`} className='text-muted'>
             {t('rootsFieldFixedGame')}
           </label>
           <input
@@ -142,14 +142,14 @@ export const RootForm: React.FC<{
             onChange={(e) => patch({ fixedGame: e.target.value })}
           />
           {show === 'fixedGame' && (
-            <span role='alert' className='text-sm text-red-600'>
+            <span role='alert' className='text-sm text-danger'>
               {t('rootsProblemFixedGame')}
             </span>
           )}
         </div>
       )}
-      <div className='flex flex-col'>
-        <label htmlFor={`${uid}-stable`} className='text-gray-700 dark:text-gray-400'>
+      <div className='flex flex-col gap-1'>
+        <label htmlFor={`${uid}-stable`} className='text-muted'>
           {t('rootsFieldStable')}
         </label>
         <input
@@ -163,24 +163,24 @@ export const RootForm: React.FC<{
           aria-describedby={`${uid}-stable-hint`}
           onChange={(e) => patch({ stableSeconds: e.target.value === '' ? NaN : Number(e.target.value) })}
         />
-        <span id={`${uid}-stable-hint`} className='text-sm font-normal'>
+        <span id={`${uid}-stable-hint`} className='text-[13px] text-muted'>
           {t('rootsStableHint', { min: MIN_STABLE_SECONDS, max: MAX_STABLE_SECONDS })}
         </span>
         {show === 'stable' && (
-          <span role='alert' className='text-sm text-red-600'>
+          <span role='alert' className='text-sm text-danger'>
             {t('rootsProblemStable', { min: MIN_STABLE_SECONDS, max: MAX_STABLE_SECONDS })}
           </span>
         )}
       </div>
       <label className='inline-flex items-center'>
-        <input type='checkbox' className='form-checkbox h-4 w-4' checked={draft.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('rootsFieldEnabled')}</span>
+        <input type='checkbox' className='h-4 w-4' checked={draft.enabled} onChange={(e) => patch({ enabled: e.target.checked })} />
+        <span className='ml-2 text-muted'>{t('rootsFieldEnabled')}</span>
       </label>
-      <div className='flex flex-row gap-4'>
-        <button type='submit' className='underline' disabled={busy}>
+      <div className='flex flex-row flex-wrap gap-2'>
+        <button type='submit' className='btn px-3 py-1.5' disabled={busy}>
           {t('rootsSave')}
         </button>
-        <button type='button' className='underline' onClick={onCancel}>
+        <button type='button' className='btn px-3 py-1.5' onClick={onCancel}>
           {t('rootsCancel')}
         </button>
       </div>
@@ -220,7 +220,7 @@ const RootRow: React.FC<{
   const references = root.references ?? 0;
 
   return (
-    <li className='border rounded p-2 flex flex-col gap-1' aria-label={name}>
+    <li className='flex flex-col gap-1 rounded-lg bg-panel p-4' aria-label={name}>
       <div className='flex flex-row flex-wrap gap-2 items-baseline'>
         <span className='font-semibold'>{name}</span>
         <span role='status' className='text-sm' data-testid={`root-state-${root.id}`}>
@@ -228,9 +228,9 @@ const RootRow: React.FC<{
         </span>
       </div>
       {unwatched && <span className='text-sm'>{t('rootsUnwatchedNote')}</span>}
-      {root.path && <span className='text-sm break-all text-gray-700 dark:text-gray-400'>{root.path}</span>}
+      {root.path && <span className='text-sm break-all text-muted'>{root.path}</span>}
       {rejected && (
-        <span role='alert' className='text-sm text-red-600'>
+        <span role='alert' className='text-sm text-danger'>
           {codeText(t, i18n, 'rootsRejection', root.rejection ?? 'Unknown')}
           {root.detail ? ` (${root.detail})` : ''}
         </span>
@@ -245,30 +245,30 @@ const RootRow: React.FC<{
       {!rejected && root.lastScanComplete === false && last && <span className='text-sm'>{t('rootsScanIncomplete')}</span>}
       {!unwatched && root.state === 'online' && root.watcher === 'unavailable' && <span className='text-sm'>{t('rootsWatcherUnavailable')}</span>}
       {root.lastError && (
-        <span role='alert' className='text-sm text-red-600'>
+        <span role='alert' className='text-sm text-danger'>
           {t('rootsLastError', { error: root.lastError })}
         </span>
       )}
-      <div className='flex flex-row flex-wrap gap-4'>
+      <div className='flex flex-row flex-wrap gap-2'>
         {unwatched ? (
           !starting && (
-            <button type='button' className='underline' disabled={!canAct || rejected} aria-label={t('rootsStartAria', { name })} onClick={() => setStarting(true)}>
+            <button type='button' className='btn px-3 py-1.5' disabled={!canAct || rejected} aria-label={t('rootsStartAria', { name })} onClick={() => setStarting(true)}>
               {t('rootsStart')}
             </button>
           )
         ) : (
           <>
-            <button type='button' className='underline' disabled={!canAct} aria-label={t('rootsEditAria', { name })} onClick={onEdit}>
+            <button type='button' className='btn px-3 py-1.5' disabled={!canAct} aria-label={t('rootsEditAria', { name })} onClick={onEdit}>
               {t('rootsEdit')}
             </button>
-            <button type='button' className='underline' disabled={!canAct} aria-label={t(root.enabled ? 'rootsPauseAria' : 'rootsResumeAria', { name })} onClick={onTogglePause}>
+            <button type='button' className='btn px-3 py-1.5' disabled={!canAct} aria-label={t(root.enabled ? 'rootsPauseAria' : 'rootsResumeAria', { name })} onClick={onTogglePause}>
               {root.enabled ? t('rootsPause') : t('rootsResume')}
             </button>
           </>
         )}
         <button
           type='button'
-          className='underline'
+          className='btn px-3 py-1.5'
           disabled={busy || !canRescan || rejected || !!root.scanQueued}
           aria-label={t(offline ? 'rootsRetryAria' : 'rootsRescanAria', { name })}
           onClick={onRescan}
@@ -276,18 +276,18 @@ const RootRow: React.FC<{
           {t(offline ? 'rootsRetry' : 'rootsRescan')}
         </button>
         {!confirming && (
-          <button type='button' className='underline' disabled={busy} aria-label={t('rootsStopAria', { name })} onClick={() => setConfirming(true)}>
+          <button type='button' className='btn px-3 py-1.5' disabled={busy} aria-label={t('rootsStopAria', { name })} onClick={() => setConfirming(true)}>
             {t(unwatched ? 'rootsRemoveFromList' : 'rootsStop')}
           </button>
         )}
       </div>
       {starting && (
-        <div role='alertdialog' aria-label={t('rootsStartTitle', { name })} className='flex flex-col gap-1 border border-yellow-600 rounded p-2'>
+        <div role='alertdialog' aria-label={t('rootsStartTitle', { name })} className='flex flex-col gap-1 border border-warn rounded-lg p-3'>
           <span>{t('rootsStartConfirm', { name })}</span>
-          <div className='flex flex-row gap-4'>
+          <div className='flex flex-row flex-wrap gap-2'>
             <button
               type='button'
-              className='underline'
+              className='btn px-3 py-1.5'
               disabled={busy}
               onClick={() => {
                 setStarting(false);
@@ -296,19 +296,19 @@ const RootRow: React.FC<{
             >
               {t('rootsStartYes')}
             </button>
-            <button type='button' className='underline' onClick={() => setStarting(false)}>
+            <button type='button' className='btn px-3 py-1.5' onClick={() => setStarting(false)}>
               {t('rootsStartNo')}
             </button>
           </div>
         </div>
       )}
       {confirming && (
-        <div role='alertdialog' aria-label={t('rootsStopTitle', { name })} className='flex flex-col gap-1 border border-yellow-600 rounded p-2'>
+        <div role='alertdialog' aria-label={t('rootsStopTitle', { name })} className='flex flex-col gap-1 border border-warn rounded-lg p-3'>
           <span>{t(unwatched ? 'rootsRemoveConfirm' : 'rootsStopConfirm', { name })}</span>
-          <div className='flex flex-row flex-wrap gap-4'>
+          <div className='flex flex-row flex-wrap gap-2'>
             <button
               type='button'
-              className='underline'
+              className='btn px-3 py-1.5'
               disabled={busy}
               onClick={() => {
                 setConfirming(false);
@@ -320,7 +320,7 @@ const RootRow: React.FC<{
             {references > 0 && (
               <button
                 type='button'
-                className='underline'
+                className='btn px-3 py-1.5'
                 disabled={busy}
                 aria-describedby={`root-forget-${root.id}`}
                 onClick={() => {
@@ -331,7 +331,7 @@ const RootRow: React.FC<{
                 {t('rootsStopForget', { count: references })}
               </button>
             )}
-            <button type='button' className='underline' onClick={() => setConfirming(false)}>
+            <button type='button' className='btn px-3 py-1.5' onClick={() => setConfirming(false)}>
               {t(unwatched ? 'rootsRemoveNo' : 'rootsStopNo')}
             </button>
           </div>
@@ -401,12 +401,12 @@ export const RootsPanel: React.FC = () => {
   const when = state ? (running ? null : state.running ? 'rootsNotWorking' : 'rootsNotStarted') : 'rootsLoading';
 
   return (
-    <section className='flex flex-col gap-2 pb-7' aria-labelledby='roots-title'>
-      <h1 id='roots-title' className='font-semibold text-2xl'>
+    <section className='flex flex-col gap-2' aria-labelledby='roots-title'>
+      <h2 id='roots-title' className='text-base font-semibold'>
         {t('rootsTitle')}
-      </h1>
-      <span className='font-normal text-sm'>{t('rootsIntro')}</span>
-      <span className='font-normal text-sm'>{t('rootsNoDragNote')}</span>
+      </h2>
+      <span className='text-[13px] text-muted'>{t('rootsIntro')}</span>
+      <span className='text-[13px] text-muted'>{t('rootsNoDragNote')}</span>
       {when && (
         <span role='status' className='text-sm'>
           {t(when)}
@@ -419,27 +419,27 @@ export const RootsPanel: React.FC = () => {
         </span>
       )}
       {(roots.arrived.imported > 0 || roots.arrived.relinked > 0) && (
-        <div role='status' className='flex flex-row gap-3 items-center border rounded p-2 text-sm'>
+        <div role='status' className='flex flex-row gap-3 items-center rounded-lg bg-panel p-3 text-sm'>
           <span>
             {roots.arrived.imported > 0 && t('rootsArrivedImported', { count: roots.arrived.imported })}
             {roots.arrived.imported > 0 && roots.arrived.relinked > 0 ? ' ' : ''}
             {roots.arrived.relinked > 0 && t('rootsArrivedRelinked', { count: roots.arrived.relinked })}
           </span>
-          <button type='button' className='underline' onClick={roots.dismissArrived}>
+          <button type='button' className='btn px-3 py-1.5' onClick={roots.dismissArrived}>
             {t('libraryDismiss')}
           </button>
         </div>
       )}
       {outcome && (
-        <div role={outcome.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${outcome.ok ? '' : 'text-red-600'}`}>
+        <div role={outcome.ok ? 'status' : 'alert'} className={`flex flex-row gap-3 items-center text-sm ${outcome.ok ? '' : 'text-danger'}`}>
           <span>{outcomeText(t, i18n, outcome)}</span>
-          <button type='button' className='underline' onClick={roots.dismissOutcome}>
+          <button type='button' className='btn px-3 py-1.5' onClick={roots.dismissOutcome}>
             {t('libraryDismiss')}
           </button>
         </div>
       )}
       {roots.pickNotice && (
-        <span role='alert' className='text-sm text-red-600'>
+        <span role='alert' className='text-sm text-danger'>
           {codeText(t, i18n, 'rootsPick', roots.pickNotice)}
         </span>
       )}
@@ -487,12 +487,12 @@ export const RootsPanel: React.FC = () => {
           onCancel={() => setForm(null)}
         />
       ) : (
-        <div className='flex flex-row gap-4'>
-          <button type='button' className='underline' disabled={!state || listed.length >= 32} onClick={() => setForm('new')}>
+        <div className='flex flex-row flex-wrap gap-2'>
+          <button type='button' className='btn px-3 py-1.5' disabled={!state || listed.length >= 32} onClick={() => setForm('new')}>
             {t('rootsAdd')}
           </button>
           {watched.some((r) => r.enabled && r.state !== 'rejected') && (
-            <button type='button' className='underline' disabled={busy !== null} onClick={() => roots.rescan()}>
+            <button type='button' className='btn px-3 py-1.5' disabled={busy !== null} onClick={() => roots.rescan()}>
               {t('rootsRescanAll')}
             </button>
           )}

@@ -38,7 +38,7 @@ namespace RePlays.Integrations {
         async Task Prepare() {
             try {
                 using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
-                client.DefaultRequestHeaders.UserAgent.ParseAdd("RePlays");
+                client.DefaultRequestHeaders.UserAgent.ParseAdd(RePlays.Identity.AppIdentity.UserAgent);
                 using var releases = JsonDocument.Parse(await client.GetStringAsync(Releases, stop.Token));
                 string version = releases.RootElement.EnumerateArray().First().GetProperty("tag_name").GetString();
                 string zipUrl = $"https://github.com/redraskal/r6-dissect/releases/download/{version}/r6-dissect-{version}-windows-amd64.zip";

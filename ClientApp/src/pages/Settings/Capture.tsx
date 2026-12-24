@@ -1,10 +1,11 @@
+import { useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
-
-import { ChangeEvent, KeyboardEvent, useEffect, useRef, useState } from 'react';
-import DropDownMenu from '../../components/DropDownMenu';
-import AudioDevice from '../../components/AudioDevice';
 import AudioApplications from '../../components/AudioApplications';
-import HelpSymbol from '../../components/HelpSymbol';
+import AudioDevice from '../../components/AudioDevice';
+import { Segmented } from '../../components/MontageControls';
+import {
+  Advanced, Block, Choice, Group, Notice, NumberRow, Row, Select, SelectRow, SettingsPage, Toggle,
+} from '../../components/SettingsParts';
 import { optionLabel, useCapabilities, visibleOptions } from '../../helpers/capabilities';
 
 interface Props {
@@ -13,817 +14,256 @@ interface Props {
   device: Device | undefined;
 }
 
+// what App keeps when the settings arrive; without it, the one format that always works
+function savedFormats(): FileFormat[] {
+  const saved = localStorage.getItem('availableFileFormats');
+  if (saved?.trim()) return JSON.parse(saved);
+  return [{ title: 'Fragmented MPEG-4 (.mp4)', format: 'fragmented_mp4', isReplayBufferCompatible: false }];
+}
+const savedRateControls = () => (localStorage.getItem('availableRateControls') ?? '').split(',').filter(Boolean);
+
+// a recording in these can be read even when it did not end well
+const SAFE_FORMATS = ['mkv', 'fragmented_mp4', 'fragmented_mov'];
+
+const PRESETS: { [id: string]: string } = {
+  low: 'settingsCaptureItem07',
+  medium: 'settingsCaptureItem08',
+  high: 'settingsCaptureItem09',
+  ultra: 'settingsCaptureItem10',
+};
+
 export const Capture: React.FC<Props> = ({ settings, updateSettings, device }) => {
   const { t } = useTranslation();
-
-  const customVideoQuality = useRef<HTMLInputElement | null>(null);
-  const [audioDevices, setAudioDevices] = useState<any[]>();
-  const [availableEncoders, setAvailableEncoders] = useState<any[]>();
-  const [availableRateControls, setAvailableRateControls] = useState<any[]>();
-  const [availableFileFormats, setAvailableFileFormats] = useState<any[]>();
   // what this machine can offer (resolutions, frame rates, presets, source modes, the buffer capacity). The
   // settings object is changed in place, so the key says when to ask again
   const capabilitiesKey = [settings?.encoder, settings?.useReplayBuffer, settings?.replayBufferDuration, settings?.replayBufferSize, settings?.replayBufferSizeMode, settings?.bitRate, settings?.rateControl, settings?.resolution, settings?.frameRate].join('|');
   const capabilities = useCapabilities('global', capabilitiesKey);
 
+  // a recording has at least the default device of each kind, for as long as no other was chosen
   useEffect(() => {
-    if (settings == null) return;
-    if (settings.inputDevicesCache == null || settings.outputDevicesCache == null) return;
-
-    let ddmItems: any[] = [];
-
-    settings.inputDevicesCache.forEach((device) => {
-      // by default, if there does not exist any devices, we will push default device
-      // this behaviour may not be ideal if the user does not want any audio devices
-      //  (i.e. they removed all devices)
-      if (device.deviceId === 'default' && settings.inputDevices.length === 0) {
-        settings.inputDevices.push({
-          deviceId: device.deviceId,
-          deviceLabel: device.deviceLabel,
-          deviceVolume: 100,
-          denoiser: false,
-          isInput: true,
-        });
-        updateSettings();
-      }
-
-      ddmItems.push({
-        group: t('settingsCaptureItem26'), // Input
-        name: device.deviceLabel,
-        onClick: () => {
-          if (settings.inputDevices.find((d) => d.deviceId === device.deviceId)) return;
-
-          settings.inputDevices.push({
-            deviceId: device.deviceId,
-            deviceLabel: device.deviceLabel,
-            deviceVolume: 100,
-            denoiser: false,
-            isInput: true,
-          });
-          updateSettings();
-        },
-      });
-    });
-
-    settings.outputDevicesCache.forEach((device) => {
-      // by default, if there does not exist any devices, we will push default device
-      // this behaviour may not be ideal if the user does not want any audio devices
-      //  (i.e. they removed all devices)
-      if (device.deviceId === 'default' && settings.outputDevices.length === 0) {
-        settings.outputDevices.push({
-          deviceId: device.deviceId,
-          deviceLabel: device.deviceLabel,
-          deviceVolume: 100,
-        });
-        updateSettings();
-      }
-
-      ddmItems.push({
-        group: t('settingsCaptureItem25'), // Output
-        id: device.deviceId,
-        name: device.deviceLabel,
-        onClick: () => {
-          if (settings.outputDevices.find((d) => d.deviceId === device.deviceId)) return;
-
-          settings.outputDevices.push({
-            deviceId: device.deviceId,
-            deviceLabel: device.deviceLabel,
-            deviceVolume: 100,
-          });
-          updateSettings();
-        },
-      });
-    });
-
-    setAudioDevices(ddmItems);
-    return;
-  }, [setAudioDevices, updateSettings]);
-
-  useEffect(() => {
-    if (settings == null) return;
-    if (settings.encodersCache == null) return;
-
-    let ddmItems: any[] = [];
-
-    settings.encodersCache.forEach((encoder) => {
-      ddmItems.push({
-        name: encoder,
-        onClick: () => {
-          settings.encoder = encoder;
-          updateSettings();
-        },
-      });
-    });
-
-    setAvailableEncoders(ddmItems);
-    return;
-  }, [setAvailableEncoders]);
-
-  useEffect(() => {
-    if (settings == null) return;
-    if (settings.rateControlCache == null) return;
-
-    let rateControlsItems: any[] = [];
-
-    const rateControls = localStorage.getItem('availableRateControls')!.split(',');
-    rateControls.forEach((rateControl) => {
-      rateControlsItems.push({
-        name: rateControl,
-        onClick: () => {
-          settings.rateControl = rateControl;
-          updateSettings();
-        },
-      });
-    });
-
-    setAvailableRateControls(rateControlsItems);
-    return;
-  }, [setAvailableRateControls, updateSettings]);
-
-  useEffect(() => {
-    if (settings == null) return;
-    if (settings.fileFormatsCache == null) return;
-
-    let fileFormatItems: any[] = [];
-    var availableFormats = localStorage.getItem('availableFileFormats');
-
-    // If we dont have any file formats in the request, default to MP4 and MKV.
-    if (
-      availableFormats === null ||
-      availableFormats === undefined ||
-      availableFormats.toString().trim() === ''
-    ) {
-      fileFormatItems.push({
-        name: 'Fragmented MPEG-4 (.mp4) (Default)',
-        onClick: () => {
-          settings.fileFormat = {
-            title: 'MPEG-4 (.mp4)',
-            format: 'fragmented_mp4',
-            isReplayBufferCompatible: false
-          };
-          updateSettings();
-        },
-      });
-
-      // Disable the MKV file by default if no list provided, this may not be supported in PlaysTV
-      // fileFormatItems.push({
-      //   name: "Matroska Video (.mkv)",
-      //   onClick: () => {
-      //     settings.fileFormat = {
-      //       title: "Matroska Video (.mkv)",
-      //       format: "mkv"
-      //     };
-      //     updateSettings();
-      //   }
-      // })
+    if (!settings?.inputDevicesCache || !settings.outputDevicesCache) return;
+    const input = settings.inputDevicesCache.find((d) => d.deviceId === 'default');
+    const output = settings.outputDevicesCache.find((d) => d.deviceId === 'default');
+    let changed = false;
+    if (input && settings.inputDevices.length === 0) {
+      settings.inputDevices.push({ deviceId: input.deviceId, deviceLabel: input.deviceLabel, deviceVolume: 100, denoiser: false, isInput: true });
+      changed = true;
     }
-
-    // We recieved the file formats from the settings
-    else {
-      const fileFormats = JSON.parse(localStorage.getItem('availableFileFormats')!);
-      fileFormats.forEach((fmt: FileFormat) => {
-        fileFormatItems.push({
-          name: fmt.title,
-          onClick: () => {
-            settings.fileFormat = fmt;
-            updateSettings();
-          },
-          isReplayBufferCompatible: fmt.isReplayBufferCompatible
-        });
-      });
+    if (output && settings.outputDevices.length === 0) {
+      settings.outputDevices.push({ deviceId: output.deviceId, deviceLabel: output.deviceLabel, deviceVolume: 100, isInput: false });
+      changed = true;
     }
+    if (changed) updateSettings();
+  }, [settings, updateSettings]);
 
-    setAvailableFileFormats(fileFormatItems);
-    return;
-  }, [setAvailableFileFormats, updateSettings]);
+  if (!settings) return null;
 
-  // the presets the page always had keep their names; the new ones come from the backend's list
-  function presetLabel(id: string) {
-    const known: { [id: string]: string } = {
-      low: 'settingsCaptureItem07',
-      medium: 'settingsCaptureItem08',
-      high: 'settingsCaptureItem09',
-      ultra: 'settingsCaptureItem10',
-    };
-    return known[id] ? t(known[id]) : id;
-  }
+  const set = (change: Partial<CaptureSettings>) => {
+    Object.assign(settings, change);
+    updateSettings();
+  };
 
-  function getQualityPresetName(settings: CaptureSettings | undefined): string {
-    if (!settings) return 'custom';
-    const found = (capabilities?.presets ?? []).find(
-      (p) => p.resolution === settings.resolution && p.fps === settings.frameRate && p.bitRate === settings.bitRate,
+  const presets = capabilities?.presets ?? [];
+  const preset =
+    presets.find((p) => p.resolution === settings.resolution && p.fps === settings.frameRate && p.bitRate === settings.bitRate)?.id ?? 'custom';
+  const presetNote = (p: (typeof presets)[number]) =>
+    p.state === 'NeedsProbe' ? ` (${t('stage2NeedsTest')})` : p.state === 'Unverified' && !PRESETS[p.id] ? ` (${t('stage2NotVerified')})` : '';
+
+  const buffer = settings.useReplayBuffer;
+  const formats = savedFormats().filter((f) => !buffer || f.isReplayBufferCompatible);
+  const safe = buffer || SAFE_FORMATS.includes(settings.fileFormat?.format);
+  const rate = settings.rateControl ?? 'VBR';
+
+  // the devices that can still be added, each kind apart
+  const free = (kind: 'inputDevices' | 'outputDevices'): Choice[] =>
+    (settings[kind === 'inputDevices' ? 'inputDevicesCache' : 'outputDevicesCache'] ?? [])
+      .filter((d) => !settings[kind].some((x) => x.deviceId === d.deviceId))
+      .map((d) => ({ value: d.deviceId, label: d.deviceLabel }));
+
+  const devices = (kind: 'inputDevices' | 'outputDevices', name: string) => {
+    const isInput = kind === 'inputDevices';
+    const list = settings[kind] ?? [];
+    const choices = free(kind);
+    return (
+      <Block>
+        <div className='flex items-center justify-between gap-4'>
+          <span className='font-medium'>{name}</span>
+          {choices.length > 0 && (
+            <Select
+              label={`${t('settingsCaptureItem23')}: ${name}`}
+              value=''
+              options={[{ value: '', label: t('settingsAddDevice') }, ...choices]}
+              onChange={(id) => {
+                const found = choices.find((c) => c.value === id);
+                if (!found) return;
+                list.push({ deviceId: id, deviceLabel: found.label, deviceVolume: 100, isInput, ...(isInput && { denoiser: false }) });
+                updateSettings();
+              }}
+            />
+          )}
+        </div>
+        {list.map((item) => (
+          <AudioDevice
+            key={item.deviceId}
+            item={item}
+            isInput={isInput}
+            device={device}
+            hasNvidiaAudioSDK={settings.hasNvidiaAudioSDK}
+            isRemovable={!(list.length === 1 && item.deviceId === 'default')}
+            onVolume={(volume) => {
+              item.deviceVolume = volume;
+              updateSettings();
+            }}
+            onDenoiser={(denoiser) => {
+              item.denoiser = denoiser;
+              updateSettings();
+            }}
+            onRemove={() => {
+              settings[kind] = list.filter((d) => d.deviceId !== item.deviceId);
+              updateSettings();
+            }}
+          />
+        ))}
+      </Block>
     );
-    return found ? found.id : 'custom';
-  }
-  var current_format: any = settings?.fileFormat?.format;
-  var is_interupttable: boolean = (
-    current_format === 'mkv' ||
-    current_format === 'fragmented_mp4' ||
-    current_format === 'fragmented_mov') ||
-    settings?.useReplayBuffer == true;
-
-
-  const validate = (e: ChangeEvent<HTMLInputElement>) => {
-    let value: number | string = parseInt(e.target.value);
-    if (isNaN(value) || value <= 0) {
-      value = -1;
-      e.target.value = '';
-    }
-  }
-
-  const validateAndUpdateSettings = (e: ChangeEvent<HTMLInputElement>, field: keyof CaptureSettings) => {
-    let value: number | string = parseInt(e.target.value);
-    if (field == "replayBufferDuration" || field == "replayBufferSize") {
-      if (isNaN(value) || value <= 10) {
-        value = 10;
-        e.target.value = '10';
-      }
-    }
-
-    if (field == "bitRate" || field == "maxBitRate") {
-      if (isNaN(value) || value <= 1) {
-        value = 1;
-        e.target.value = '1';
-      }
-    }
-
-    if (field == "cqLevel") {
-      if (isNaN(value) || value <= 1) {
-        value = 1;
-        e.target.value = '1';
-      }
-      else if (value >= 51) {
-        value = 51;
-        e.target.value = '51';
-      }
-    }
-
-    if (settings) {
-      (settings[field] as number) = value;
-      updateSettings();
-    }
-  };
-
-  const handleOnChange = (e: ChangeEvent<HTMLInputElement>) => {
-    validate(e);
-  };
-
-  const handleInputBlur = (e: ChangeEvent<HTMLInputElement>, field: keyof CaptureSettings) => {
-    validateAndUpdateSettings(e, field);
-  };
-
-  const handleInputKeyPress = (e: KeyboardEvent<HTMLInputElement>, field: keyof CaptureSettings) => {
-    if (e.key === 'Enter') {
-      validateAndUpdateSettings(e as unknown as ChangeEvent<HTMLInputElement>, field);
-      e.preventDefault();
-    }
   };
 
   return (
-    <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl'>{t('settingsCaptureItem01')}</h1>
-      <div
-        onChange={(e) => {
-          if (settings) settings.recordingMode = (e?.target as HTMLInputElement).value;
-          updateSettings();
-        }}
-      >
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='automatic'
-            defaultChecked={settings?.recordingMode === 'automatic' ? true : false}
+    <SettingsPage>
+      <Group title={t('settingsCaptureItem01')}>
+        <Row as='div' label={t('settingsRecordGames')} note={t(`settingsMode_${settings.recordingMode}`)}>
+          <Segmented fit
+            label={t('settingsCaptureItem01')}
+            value={settings.recordingMode}
+            options={[
+              ['automatic', t('settingsCaptureItem02')],
+              ['whitelist', t('settingsCaptureItem03')],
+              ['manual', t('settingsCaptureItem04')],
+              ['off', t('settingsCaptureItem05')],
+            ]}
+            onChange={(recordingMode) => set({ recordingMode })}
           />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem02')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='whitelist'
-            defaultChecked={settings?.recordingMode === 'whitelist' ? true : false}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem03')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='manual'
-            defaultChecked={settings?.recordingMode === 'manual' ? true : false}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem04')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='recordMode'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='off'
-            defaultChecked={settings?.recordingMode === 'off' ? true : false}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem05')}
-          </span>
-        </label>
-      </div>
+        </Row>
+        <Toggle label={t('settingsCaptureItem28')} checked={settings.useRecordingStartSound} onChange={(useRecordingStartSound) => set({ useRecordingStartSound })} />
+      </Group>
 
-      <h1 className='font-semibold text-2xl'>{t('settingsCaptureItem30')}</h1>
-      <div className='flex flex-col gap-2'>
-        <span className='text-gray-700 dark:text-gray-400'>
-          {t('settingsCaptureItem31')}
-        </span>
-        <label className='inline-flex items-center'>
-          <input
-            type='checkbox'
-            name='enableReplayBuffer'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            defaultChecked={settings === undefined ? false : settings.useReplayBuffer}
-            onChange={e => {
-              settings!.useReplayBuffer = (e?.target as HTMLInputElement).checked
-              updateSettings()
-            }}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem32')}
-          </span>
-        </label>
-
-        {
-          settings?.useReplayBuffer && <div className='flex flex-row items-center gap-4'>
-            <div className='flex flex-col'>
-              {t('settingsCaptureItem33')}
-              <div className='flex flex-row items-center'>
+      <Group title={t('settingsCaptureItem06')}>
+        <Block>
+          <div role='radiogroup' aria-label={t('settingsCaptureItem06')} className='flex flex-wrap gap-x-5 gap-y-2'>
+            {[...presets.map((p) => ({ id: p.id, label: (PRESETS[p.id] ? t(PRESETS[p.id]) : p.id) + presetNote(p), disabled: !p.selectable })), { id: 'custom', label: t('settingsCaptureItem11'), disabled: preset !== 'custom' }].map((p) => (
+              <label key={p.id} className={`inline-flex items-center gap-2 ${p.disabled ? 'text-muted' : ''}`}>
                 <input
-                  className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
-                  type="number"
-                  min="10"
-                  defaultValue={settings?.replayBufferDuration}
-                  onBlur={(e) => handleInputBlur(e, 'replayBufferDuration')}
-                  onKeyPress={(e) => handleInputKeyPress(e, 'replayBufferDuration')}
-                  onChange={(e) => handleOnChange(e)}
+                  type='radio'
+                  name='quality'
+                  className='m-0 h-4 w-4'
+                  value={p.id}
+                  disabled={p.disabled}
+                  checked={preset === p.id}
+                  onChange={() => {
+                    const chosen = presets.find((x) => x.id === p.id);
+                    if (chosen?.selectable) set({ resolution: chosen.resolution, frameRate: chosen.fps, bitRate: chosen.bitRate });
+                  }}
                 />
-                <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm rounded-r-md">
-                  seconds
-                </span>
-              </div>
-            </div>
-            <div className='flex flex-col'>
-              {t('settingsCaptureItem34')}
-              <div className='flex flex-row items-center'>
-                <input
-                  className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-300 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
-                  type="number"
-                  min="10"
-                  defaultValue={settings?.replayBufferSize}
-                  onBlur={(e) => handleInputBlur(e, 'replayBufferSize')}
-                  onKeyPress={(e) => handleInputKeyPress(e, 'replayBufferSize')}
-                  onChange={(e) => handleOnChange(e)}
-                />
-                <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-300 bg-gray-50 text-gray-500 text-sm rounded-r-md">
-                  MB
-                </span>
-              </div>
-            </div>
+                {p.label}
+              </label>
+            ))}
           </div>
-        }
-      </div>
-
-      {settings?.useReplayBuffer && (
-        <div className='flex flex-col gap-1 text-sm font-normal' data-testid='replay-buffer-extra'>
-          <label className='inline-flex items-center'>
-            <input
-              type='checkbox'
-              className='form-checkbox h-4 w-4 text-gray-600'
-              checked={settings.replayBufferSizeMode === 'auto'}
-              onChange={(e) => {
-                settings.replayBufferSizeMode = e.target.checked ? 'auto' : 'manual';
-                updateSettings();
-              }}
-            />
-            <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2SizeAuto')}</span>
-          </label>
-          <label className='inline-flex items-center'>
-            <input
-              type='checkbox'
-              className='form-checkbox h-4 w-4 text-gray-600'
-              checked={settings.bookmarkSavesClip !== false}
-              onChange={(e) => {
-                settings.bookmarkSavesClip = e.target.checked;
-                updateSettings();
-              }}
-            />
-            <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2FieldBookmarkSavesClip')}</span>
-          </label>
-          {capabilities && (
-            <span className='text-gray-700 dark:text-gray-400' data-testid='global-buffer-capacity'>
-              {t('stage2BufferCapacity', { seconds: Math.floor(capabilities.buffer.capacitySec), size: capabilities.buffer.maxSizeMb })}
-              {capabilities.buffer.uncertain ? ' ' + t('stage2CapacityUncertain') : ''}
-              {capabilities.buffer.warnings.includes('size_limits_buffer') ? ' ' + t('stage2SizeLimitsBuffer') : ''}
-            </span>
-          )}
-        </div>
-      )}
-
-      {capabilities && capabilities.sourceModes.length > 0 && (
-        <div className='flex flex-col'>
-          <span>{t('stage2FieldSourceMode')}</span>
-          <select
-            aria-label={t('stage2FieldSourceMode')}
-            className='w-48 px-2 py-1 text-sm bg-white text-gray-700 border border-gray-500 rounded-md'
-            value={settings?.sourceMode ?? 'game'}
-            onChange={(e) => {
-              settings!.sourceMode = e.target.value;
-              updateSettings();
-            }}
-          >
-            {capabilities.sourceModes
-              .filter((m) => m.selectable || m.mode === (settings?.sourceMode ?? 'game'))
-              .map((m) => (
-                <option key={m.mode} value={m.mode} disabled={!m.selectable}>
-                  {m.mode}
-                  {m.selectable ? '' : ` (${t('stage2Unavailable')})`}
-                </option>
-              ))}
-          </select>
-        </div>
-      )}
-
-      {capabilities?.features.idleDesktop && (
-        <label className='inline-flex items-center text-sm'>
-          <input
-            type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            checked={settings?.idleCapture === 'desktop'}
-            onChange={(e) => {
-              settings!.idleCapture = e.target.checked ? 'desktop' : 'off';
-              updateSettings();
-            }}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>{t('stage2IdleDesktop')}</span>
-        </label>
-      )}
-
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem06')}</h1>
-      <div
-        className='flex gap-4 flex-wrap'
-        onChange={(e) => {
-          const value = (e?.target as HTMLInputElement).value;
-          const preset = capabilities?.presets.find((p) => p.id === value);
-          if (!preset || !preset.selectable || !settings) return;
-          settings.resolution = preset.resolution;
-          settings.frameRate = preset.fps;
-          settings.bitRate = preset.bitRate;
-          updateSettings();
-        }}
-      >
-        {(capabilities?.presets ?? []).map((preset) => (
-          <label key={preset.id} className='inline-flex items-center'>
-            <input
-              type='radio'
-              name='quality'
-              className='form-checkbox h-4 w-4 text-gray-600'
-              value={preset.id}
-              disabled={!preset.selectable}
-              defaultChecked={getQualityPresetName(settings) === preset.id}
-            />
-            <span className='px-2 text-gray-700 dark:text-gray-400'>
-              {presetLabel(preset.id)}
-              {preset.state === 'Unverified' && preset.id !== 'low' && preset.id !== 'medium' && preset.id !== 'high' && preset.id !== 'ultra' ? ` (${t('stage2NotVerified')})` : ''}
-              {preset.state === 'NeedsProbe' ? ` (${t('stage2NeedsTest')})` : ''}
-            </span>
-          </label>
-        ))}
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='quality'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='custom'
-            ref={customVideoQuality}
-            defaultChecked={getQualityPresetName(settings) === 'custom'}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem11')}
-          </span>
-        </label>
-      </div>
-      <div className='flex gap-2'>
-        <div className='flex flex-col'>
-          {t('settingsCaptureItem12')}
-          <DropDownMenu
-            text={settings === undefined ? '1080p' : settings.resolution + 'p'}
-            width={'auto'}
-            items={visibleOptions(capabilities?.resolutions, settings?.resolution ?? 1080).map((o) => ({
-              name: optionLabel(o, t) + 'p',
-              onClick: () => {
-                if (!o.selectable) return;
-                settings!.resolution = o.value;
-                if (customVideoQuality.current) customVideoQuality.current.checked = true;
-                updateSettings();
-              },
-            }))}          />
-        </div>
-        <div className='flex flex-col'>
-          {t('settingsCaptureItem13')}
-          <DropDownMenu
-            text={settings === undefined ? '60 FPS' : settings.frameRate + ' FPS'}
-            width={'auto'}
-            items={visibleOptions(capabilities?.frameRates, settings?.frameRate ?? 60).map((o) => ({
-              name: optionLabel(o, t) + ' FPS',
-              onClick: () => {
-                if (!o.selectable) return;
-                settings!.frameRate = o.value;
-                if (customVideoQuality.current) customVideoQuality.current.checked = true;
-                updateSettings();
-              },
-            }))}          />
-        </div>
-      </div>
-
-      <div className='flex gap-2'>
-        <div className='flex flex-col'>
-          {t('settingsCaptureItem15')}
-          <DropDownMenu
-            text={settings === undefined ? 'x264' : settings!.encoder}
-            width={'auto'}
-            items={availableEncoders}
-          />
-        </div>
-
-
-        <div className='flex flex-col'>
-          {t('settingsCaptureItem17')}
-          <DropDownMenu
-            text={settings?.fileFormat === undefined ? 'MPEG-4 (.mp4)' : settings!.fileFormat.title}
-            width={'auto'}
-            items={settings?.useReplayBuffer
-              ? availableFileFormats?.filter(format => format.isReplayBufferCompatible)
-              : availableFileFormats}
-          />
-        </div>
-      </div>
-
-      <div className='flex gap-2'>
-        <div className='flex flex-col'>
-          {t('settingsCaptureItem16')}
-          <DropDownMenu
-            text={settings?.rateControl === undefined ? 'VBR' : settings!.rateControl}
-            width={'auto'}
-            items={availableRateControls}
-          />
-        </div>
-        {(settings?.rateControl == "CBR" || settings?.rateControl == "VBR") &&
-        <div className='flex flex-col'>
-          {t('settingsCaptureItem14')}
-          <div className='flex flex-row items-center'>
-            <input
-              className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-500 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
-              type="number"
-              min="1"
-              defaultValue={settings?.bitRate}
-              onBlur={(e) => handleInputBlur(e, 'bitRate')}
-              onKeyPress={(e) => handleInputKeyPress(e, 'bitRate')}
-              onChange={(e) => handleOnChange(e)}
-            />
-            <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-500 bg-gray-50 text-gray-500 text-sm rounded-r-md">
-              MB/s
-            </span>
-          </div>
-        </div>
-        }
-        {
-          settings?.rateControl == "VBR" &&
-          <div className='flex flex-col'>
-          {t('settingsCaptureItem35')}
-          <div className='flex flex-row items-center'>
-            <input
-              className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-500 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
-              type="number"
-              min="1"
-              defaultValue={settings?.maxBitRate}
-              onBlur={(e) => handleInputBlur(e, 'maxBitRate')}
-              onKeyPress={(e) => handleInputKeyPress(e, 'maxBitRate')}
-              onChange={(e) => handleOnChange(e)}
-            />
-            <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-500 bg-gray-50 text-gray-500 text-sm rounded-r-md">
-              MB/s
-            </span>
-          </div>
-        </div>
-        }
-        {
-          (settings?.rateControl == "CQP" || settings?.rateControl == "CRF") &&
-          <div className='flex flex-col'>
-          {t('settingsCaptureItem36')}
-          <div className='flex flex-row items-center'>
-            <input
-              className="inline-flex w-24 px-2 py-2 text-sm font-medium leading-5 text-gray-700 dark:text-gray-600 transition duration-150 ease-in-out bg-white border border-gray-500 rounded-l-md hover:text-gray-700 focus:outline-none focus:border-blue-300 focus:shadow-outline-blue"
-              type="number"
-              min="1"
-              max="51"
-              defaultValue={settings?.cqLevel}
-              onBlur={(e) => handleInputBlur(e, 'cqLevel')}
-              onKeyPress={(e) => handleInputKeyPress(e, 'cqLevel')}
-              onChange={(e) => handleOnChange(e)}
-            />
-            <span className="inline-flex items-center py-2 px-3 border border-l-0 border-gray-500 bg-gray-50 text-gray-500 text-sm rounded-r-md">
-              CQP
-            </span>
-          </div>
-        </div>
-        }
-      </div>
-
-      {is_interupttable == false && (
-        <div
-          className='flex flex-col items-center bg-blue-500 text-white px-3 py-3 max-w-md'
-          role='alert'
-        >
-          <div className='flex pb-2'>
-            <svg
-              className='fill-current h-6 w-6 text-white mr-4'
-              xmlns='http://www.w3.org/2000/svg'
-              viewBox='0 0 20 20'
-            >
-              <path d='M2.93 17.07A10 10 0 1 1 17.07 2.93 10 10 0 0 1 2.93 17.07zm12.73-1.41A8 8 0 1 0 4.34 4.34a8 8 0 0 0 11.32 11.32zM9 11V9h2v6H9v-4zm0-6h2v2H9V5z' />
-            </svg>
-            <p className='font-bold'>
-              {settings!.fileFormat.title} {t('settingsCaptureItem18')}
-            </p>
-          </div>
-          <div>
-            <p className='text-xs text-center'>{t('settingsCaptureItem19')}</p>
-          </div>
-        </div>
-      )}
-
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem20')}</h1>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings === undefined ? false : settings.captureGameAudio}
-          onChange={(e) => {
-            settings!.captureGameAudio = e.target.checked;
-            updateSettings();
+        </Block>
+        <SelectRow
+          label={t('settingsCaptureItem12')}
+          value={String(settings.resolution)}
+          options={visibleOptions(capabilities?.resolutions, settings.resolution).map((o) => ({ value: String(o.value), label: optionLabel(o, 'p', t), disabled: !o.selectable }))}
+          onChange={(v) => set({ resolution: Number(v) })}
+        />
+        <SelectRow
+          label={t('settingsCaptureItem13')}
+          value={String(settings.frameRate)}
+          options={visibleOptions(capabilities?.frameRates, settings.frameRate).map((o) => ({ value: String(o.value), label: optionLabel(o, ' FPS', t), disabled: !o.selectable }))}
+          onChange={(v) => set({ frameRate: Number(v) })}
+        />
+        <SelectRow
+          label={t('settingsCaptureItem17')}
+          value={settings.fileFormat?.format ?? ''}
+          options={formats.map((f) => ({ value: f.format, label: f.title }))}
+          onChange={(format) => {
+            const fileFormat = formats.find((f) => f.format === format);
+            if (fileFormat) set({ fileFormat });
           }}
         />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>
-          {t('settingsCaptureItem37')}
-        </span>
-      </label>
-      {settings?.captureGameAudio == false && (
-        <>
-        <div className='flex flex-col'>{t('settingsCaptureItem21')}</div>
-        <div className='flex flex-col gap-4'>
-          {settings?.outputDevices &&
-            settings.outputDevices.map((item, i) => {
-              const isRemovable = !(
-                settings.outputDevices.length === 1 && item.deviceId === 'default'
-              );
+        {!safe && (
+          <Block>
+            <Notice>
+              <span className='block font-semibold'>
+                {settings.fileFormat?.title} {t('settingsCaptureItem18')}
+              </span>
+              {t('settingsCaptureItem19')}
+            </Notice>
+          </Block>
+        )}
+      </Group>
 
-              return (
-                <AudioDevice
-                  key={item.deviceId}
-                  item={item}
-                  defaultValue={
-                    settings === undefined ? 100 : settings!.outputDevices[i].deviceVolume
-                  }
-                  device={device}
-                  hasNvidiaAudioSDK={settings === undefined ? false : settings!.hasNvidiaAudioSDK}
-                  isRemovable={isRemovable}
-                  onChange={(e) => {
-                    let value = parseInt((e.target as HTMLInputElement).value);
-                    settings!.outputDevices[i].deviceVolume = value;
-                  }}
-                  onCheck={(e) => {
-                    let value = (e.target as HTMLInputElement).checked;
-                    settings!.inputDevices[i].denoiser = value;
-                  }}
-                  onMouseUpCapture={(e) => {
-                    updateSettings();
-                  }}
-                  onRemove={() => {
-                    settings!.outputDevices = settings!.outputDevices.filter(
-                      (d) => d.deviceId !== item.deviceId,
-                    );
-                    updateSettings();
-                  }}
-                />
-              );
-            })}
-        </div>
-
-        <div className='flex flex-col'>{t('settingsCaptureItem22')}</div>
-        <div className='flex flex-col gap-4'>
-          {settings?.inputDevices &&
-            settings.inputDevices.map((item, i) => {
-              item.isInput = true;
-
-              const isRemovable = !(
-                settings.inputDevices.length === 1 && item.deviceId === 'default'
-              );
-
-              return (
-                <AudioDevice
-                  key={item.deviceId}
-                  item={item}
-                  defaultValue={settings === undefined ? 100 : settings!.inputDevices[i].deviceVolume}
-                  device={device}
-                  hasNvidiaAudioSDK={settings === undefined ? false : settings!.hasNvidiaAudioSDK}
-                  isRemovable={isRemovable}
-                  onChange={(e) => {
-                    let value = parseInt((e.target as HTMLInputElement).value);
-                    settings!.inputDevices[i].deviceVolume = value;
-                  }}
-                  onCheck={(e) => {
-                    let value = (e.target as HTMLInputElement).checked;
-                    settings!.inputDevices[i].denoiser = value;
-                    updateSettings();
-                  }}
-                  onMouseUpCapture={() => {
-                    updateSettings();
-                  }}
-                  onRemove={() => {
-                    settings!.inputDevices = settings!.inputDevices.filter(
-                      (d) => d.deviceId !== item.deviceId,
-                    );
-                    updateSettings();
-                  }}
-                />
-              );
-            })}
-        </div>
-
-        <div className='flex flex-col'>
-          {t('settingsCaptureItem23')}
-          <DropDownMenu
-            text={t('settingsCaptureItem24')}
-            width={'auto'}
-            items={audioDevices}
-            groups={[t('settingsCaptureItem25'), t('settingsCaptureItem26')]}
+      <Group title={t('settingsCaptureItem30')} note={t('settingsCaptureItem31')}>
+        <Toggle label={t('settingsCaptureItem32')} note={t('settingsReplayBufferNote')} checked={settings.useReplayBuffer} onChange={(useReplayBuffer) => set({ useReplayBuffer })} />
+        {buffer && (
+          <Block>
+            <Notice>{t('settingsReplayBufferOnly')}</Notice>
+          </Block>
+        )}
+        {buffer && (
+          <NumberRow
+            label={t('settingsCaptureItem33')}
+            note={
+              capabilities && (
+                <span data-testid='global-buffer-capacity'>
+                  {t('stage2BufferCapacity', { seconds: Math.floor(capabilities.buffer.capacitySec), size: capabilities.buffer.maxSizeMb })}
+                  {capabilities.buffer.uncertain ? ' ' + t('stage2CapacityUncertain') : ''}
+                  {capabilities.buffer.warnings.includes('size_limits_buffer') ? ' ' + t('stage2SizeLimitsBuffer') : ''}
+                </span>
+              )
+            }
+            value={settings.replayBufferDuration}
+            min={10}
+            unit='s'
+            onCommit={(replayBufferDuration) => set({ replayBufferDuration })}
           />
-        </div>
-        {capabilities?.features.appAudio && <AudioApplications settings={settings} updateSettings={updateSettings} />}
-        </>
-      )}
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsCaptureItem27')}</h1>
-      <div className='flex flex-col gap-1'>
-        <label className='inline-flex items-center'>
-          <input
-            type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            defaultChecked={settings === undefined ? false : settings.useRecordingStartSound}
-            onChange={(e) => {
-              settings!.useRecordingStartSound = e.target.checked;
-              updateSettings();
-            }}
+        )}
+        {buffer && <Toggle label={t('stage2FieldBookmarkSavesClip')} checked={settings.bookmarkSavesClip !== false} onChange={(bookmarkSavesClip) => set({ bookmarkSavesClip })} />}
+      </Group>
+
+      <Group title={t('settingsCaptureItem20')}>
+        <Toggle label={t('settingsCaptureItem37')} note={t('settingsGameAudioNote')} checked={settings.captureGameAudio} onChange={(captureGameAudio) => set({ captureGameAudio })} />
+        {settings.captureGameAudio === false && devices('outputDevices', t('settingsCaptureItem21'))}
+        {settings.captureGameAudio === false && devices('inputDevices', t('settingsCaptureItem22'))}
+        {settings.captureGameAudio === false && capabilities?.features.appAudio && (
+          <Block>
+            <AudioApplications settings={settings} updateSettings={updateSettings} />
+          </Block>
+        )}
+      </Group>
+
+      <Advanced>
+        {(capabilities?.sourceModes.length ?? 0) > 0 && (
+          <SelectRow
+            label={t('stage2FieldSourceMode')}
+            value={settings.sourceMode ?? 'game'}
+            options={capabilities!.sourceModes
+              .filter((m) => m.selectable || m.mode === (settings.sourceMode ?? 'game'))
+              .map((m) => ({ value: m.mode, label: t(`settingsSource_${m.mode}`, { defaultValue: m.mode }) + (m.selectable ? '' : ` (${t('stage2Unavailable')})`), disabled: !m.selectable }))}
+            onChange={(sourceMode) => set({ sourceMode })}
           />
-          <span className='ml-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem28')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            defaultChecked={settings === undefined ? false : settings.useDisplayCapture}
-            onChange={(e) => {
-              settings!.useDisplayCapture = e.target.checked;
-              updateSettings();
-            }}
-          />
-          <span className='ml-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem29')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='checkbox'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            defaultChecked={settings === undefined ? false : settings.captureHdr}
-            onChange={(e) => {
-              settings!.captureHdr = e.target.checked;
-              updateSettings();
-            }}
-          />
-          <span className='ml-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsCaptureItem38')}
-          </span>
-        </label>
-      </div>
-    </div>
+        )}
+        <SelectRow label={t('settingsCaptureItem15')} value={settings.encoder} options={(settings.encodersCache ?? []).map((e) => ({ value: e, label: e }))} onChange={(encoder) => set({ encoder })} />
+        <SelectRow label={t('settingsCaptureItem16')} value={rate} options={savedRateControls().map((r) => ({ value: r, label: r }))} onChange={(rateControl) => set({ rateControl })} />
+        {(rate === 'CBR' || rate === 'VBR') && <NumberRow label={t('settingsCaptureItem14')} value={settings.bitRate} min={1} unit='Mb/s' onCommit={(bitRate) => set({ bitRate })} />}
+        {rate === 'VBR' && <NumberRow label={t('settingsCaptureItem35')} value={settings.maxBitRate} min={1} unit='Mb/s' onCommit={(maxBitRate) => set({ maxBitRate })} />}
+        {(rate === 'CQP' || rate === 'CRF') && <NumberRow label={t('settingsCaptureItem36')} value={settings.cqLevel} min={1} max={51} onCommit={(cqLevel) => set({ cqLevel })} />}
+        {buffer && <NumberRow label={t('settingsCaptureItem34')} value={settings.replayBufferSize} min={10} unit='MB' onCommit={(replayBufferSize) => set({ replayBufferSize })} />}
+        {buffer && <Toggle label={t('stage2SizeAuto')} checked={settings.replayBufferSizeMode === 'auto'} onChange={(auto) => set({ replayBufferSizeMode: auto ? 'auto' : 'manual' })} />}
+        <Toggle label={t('settingsCaptureItem29')} checked={settings.useDisplayCapture} onChange={(useDisplayCapture) => set({ useDisplayCapture })} />
+        <Toggle label={t('settingsCaptureItem38')} checked={settings.captureHdr} onChange={(captureHdr) => set({ captureHdr })} />
+        {capabilities?.features.idleDesktop && <Toggle label={t('stage2IdleDesktop')} checked={settings.idleCapture === 'desktop'} onChange={(on) => set({ idleCapture: on ? 'desktop' : 'off' })} />}
+      </Advanced>
+    </SettingsPage>
   );
 };
 

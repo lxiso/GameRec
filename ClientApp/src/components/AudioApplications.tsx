@@ -88,12 +88,11 @@ export const AudioApplications: React.FC<Props> = ({ settings, updateSettings })
     updateSettings();
   };
   const free = (choices ?? []).filter((c) => !chosen.some((a) => a.name === c.name));
-  const button = 'rounded border border-gray-500 px-2 py-1 hover:bg-gray-200 dark:hover:bg-gray-700 disabled:opacity-50';
 
   return (
     <div data-testid='audio-applications' className='flex flex-col items-start gap-2'>
-      <div>{t('audioAppsTitle')}</div>
-      <p className='text-sm text-gray-500'>{t('audioAppsNote')}</p>
+      <div className='font-medium'>{t('audioAppsTitle')}</div>
+      <p className='-mt-1 text-[13px] text-muted'>{t('audioAppsNote')}</p>
       {chosen.map((a) => (
         <div key={a.name} data-testid={`audio-app-${a.name}`} className='flex items-center gap-2'>
           <span>{a.name}</span>
@@ -101,33 +100,33 @@ export const AudioApplications: React.FC<Props> = ({ settings, updateSettings })
             type='number'
             min={0}
             max={200}
-            className='w-20 rounded border px-1 dark:bg-gray-900'
+            className='field w-20'
             aria-label={t('audioAppsVolume', { name: a.name })}
             defaultValue={a.applicationVolume}
             onBlur={(e) => setVolume(a.name, parseInt(e.target.value))}
           />
           %
-          <button type='button' className={button} aria-label={t('audioAppsRemoveNamed', { name: a.name })} onClick={() => remove(a.name)}>
+          <button type='button' className='btn' aria-label={t('audioAppsRemoveNamed', { name: a.name })} onClick={() => remove(a.name)}>
             {t('audioAppsRemove')}
           </button>
         </div>
       ))}
       {sources > MAX_AUDIO_SOURCES && (
-        <p role='status' data-testid='audio-apps-limit' className='text-sm text-yellow-700 dark:text-yellow-400'>
+        <p role='status' data-testid='audio-apps-limit' className='text-sm text-warn'>
           {t('audioAppsLimit', { max: MAX_AUDIO_SOURCES })}
         </p>
       )}
-      <button type='button' data-testid='audio-apps-add' className={button} disabled={status === 'loading'} onClick={ask}>
+      <button type='button' data-testid='audio-apps-add' className='btn' disabled={status === 'loading'} onClick={ask}>
         {status === 'loading' ? t('audioAppsLoading') : status === 'open' ? t('audioAppsRefresh') : t('audioAppsAdd')}
       </button>
       {status === 'failed' && <p role='alert'>{t('audioAppsFailed')}</p>}
       {status === 'open' && free.length === 0 && <p role='status'>{t('audioAppsNone')}</p>}
       {status === 'open' && free.length > 0 && (
-        <ul className='max-h-60 w-full max-w-xl overflow-y-auto rounded border'>
+        <ul className='max-h-60 w-full overflow-y-auto rounded-lg border'>
           {free.map((c) => (
             <li key={c.name}>
-              <button type='button' data-testid={`audio-app-pick-${c.name}`} className='w-full truncate px-2 py-1 text-left hover:bg-gray-200 dark:hover:bg-gray-700' onClick={() => add(c)}>
-                {c.name} <span className='text-gray-500'>{c.title}</span>
+              <button type='button' data-testid={`audio-app-pick-${c.name}`} className='w-full truncate px-3 py-2 text-left hover:bg-raised' onClick={() => add(c)}>
+                {c.name} <span className='text-muted'>{c.title}</span>
               </button>
             </li>
           ))}

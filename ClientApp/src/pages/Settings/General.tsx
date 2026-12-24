@@ -1,9 +1,15 @@
 import { useTranslation } from 'react-i18next';
-
-import Button from '../../components/Button';
-import DropDownMenu from '../../components/DropDownMenu';
+import { Segmented } from '../../components/MontageControls';
+import {
+  Advanced,
+  Group,
+  Row,
+  SelectRow,
+  SettingsPage,
+  Toggle,
+} from '../../components/SettingsParts';
 import { postMessage } from '../../helpers/messenger';
-import {languages, getLanguageName } from '../../internationalization/i18n';
+import { languages } from '../../internationalization/i18n';
 
 interface Props {
   updateSettings: () => void;
@@ -12,222 +18,108 @@ interface Props {
 
 export const General: React.FC<Props> = ({ settings, updateSettings }) => {
   const { t } = useTranslation();
+  if (!settings) return null;
+
+  const set = (change: Partial<GeneralSettings>) => {
+    Object.assign(settings, change);
+    updateSettings();
+  };
+  const upToDate = settings.currentVersion === settings.latestVersion;
+  // the version is not known until the first answer of GitHub, and never without a network
+  const known = /^\d/.test(settings.latestVersion ?? '');
 
   return (
-    <div className='flex flex-col gap-2 font-medium text-base pb-7'>
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsGeneralItem19')}</h1>
-      <DropDownMenu
-        text={getLanguageName(settings!.language)}
-        width='auto'
-        items={[
-          {
-            name: 'English',
-            onClick: () => {
-              settings!.language = 'en';
-              updateSettings();
-            },
-          },
-          {
-            name: 'German',
-            onClick: () => {
-              settings!.language = 'de';
-              updateSettings();
-            },
-          },
-          {
-            name: 'Spanish',
-            onClick: () => {
-              settings!.language = 'es';
-              updateSettings();
-            },
-          },
-          {
-            name: 'French',
-            onClick: () => {
-              settings!.language = 'fr';
-              updateSettings();
-            },
-          },
-          {
-            name: 'Italian',
-            onClick: () => {
-              settings!.language = 'it';
-              updateSettings();
-            },
-          },
-          {
-            name: 'Portuguese',
-            onClick: () => {
-              settings!.language = 'pt';
-              updateSettings();
-            },
-          },
-          {
-            name: 'Russian',
-            onClick: () => {
-              settings!.language = 'ru';
-              updateSettings();
-            },
-          },
-        ]}
-      />
-      <h1 className='font-semibold text-2xl'>{t('settingsGeneralItem01')}</h1>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings === undefined ? false : settings.launchStartup}
-          onChange={(e) => {
-            settings!.launchStartup = e.target.checked;
-            updateSettings();
-          }}
+    <SettingsPage>
+      <Group>
+        <SelectRow
+          label={t('settingsGeneralItem19')}
+          value={settings.language}
+          options={languages.map((l) => ({ value: l.code, label: l.name }))}
+          onChange={(language) => set({ language: language as GeneralSettings['language'] })}
         />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('settingsGeneralItem02')}</span>
-      </label>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings === undefined ? false : settings.startMinimized}
-          onChange={(e) => {
-            settings!.startMinimized = e.target.checked;
-            updateSettings();
-          }}
+        <Row as='div' label={t('settingsGeneralItem04')}>
+          <Segmented
+            fit
+            label={t('settingsGeneralItem04')}
+            value={settings.theme}
+            options={[
+              ['System', t('settingsGeneralItem05')],
+              ['Light', t('settingsGeneralItem06')],
+              ['Dark', t('settingsGeneralItem07')],
+            ]}
+            onChange={(theme) => set({ theme })}
+          />
+        </Row>
+      </Group>
+
+      <Group title={t('settingsGeneralItem01')}>
+        <Toggle
+          label={t('settingsGeneralItem02')}
+          checked={settings.launchStartup}
+          onChange={(launchStartup) => set({ launchStartup })}
         />
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>{t('settingsGeneralItem03')}</span>
-      </label>
-      <label className='inline-flex items-center'>
-        <input
-          type='checkbox'
-          className='form-checkbox h-4 w-4 text-gray-600'
-          defaultChecked={settings === undefined ? false : settings.closeToTray}
-          onChange={(e) => {
-            settings!.closeToTray = e.target.checked;
-            updateSettings();
-          }}
+        <Toggle
+          label={t('settingsGeneralItem03')}
+          checked={settings.startMinimized}
+          onChange={(startMinimized) => set({ startMinimized })}
         />
-        {/* This setting does not have translations, this is temporary */}
-        <span className='ml-2 text-gray-700 dark:text-gray-400'>Close to Tray</span>
-      </label>
+        <Toggle
+          label={t('settingsCloseToTray')}
+          note={t('settingsCloseToTrayNote')}
+          checked={settings.closeToTray}
+          onChange={(closeToTray) => set({ closeToTray })}
+        />
+      </Group>
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsGeneralItem04')}</h1>
-      <DropDownMenu
-        text={settings === undefined ? 'System' : settings.theme}
-        width={'auto'}
-        items={[
-          {
-            name: t('settingsGeneralItem05'),
-            onClick: () => {
-              settings!.theme = 'System';
-              updateSettings();
-            },
-          },
-          {
-            name: t('settingsGeneralItem06'),
-            onClick: () => {
-              settings!.theme = 'Light';
-              updateSettings();
-            },
-          },
-          {
-            name: t('settingsGeneralItem07'),
-            onClick: () => {
-              settings!.theme = 'Dark';
-              updateSettings();
-            },
-          },
-        ]}
-      />
+      <Group title={t('settingsGeneralItem08')}>
+        <Row
+          as='div'
+          label={`GameRec ${settings.currentVersion}`}
+          note={
+            known
+              ? upToDate
+                ? t('settingsUpToDate')
+                : t('settingsNewVersion', { version: settings.latestVersion })
+              : t('settingsVersionUnknown')
+          }
+        >
+          <button
+            type='button'
+            className={`btn ${known && !upToDate ? 'btn-accent' : ''}`}
+            // true also downloads what is found
+            onClick={() => postMessage('CheckForUpdates', String(!upToDate))}
+          >
+            {t(known && !upToDate ? 'settingsGeneralItem18' : 'settingsGeneralItem17')}
+          </button>
+        </Row>
+        <Row as='div' label={t('settingsUpdateMode')}>
+          <Segmented
+            fit
+            label={t('settingsUpdateMode')}
+            value={settings.update}
+            options={[
+              ['automatic', t('settingsGeneralItem09')],
+              ['prompt', t('settingsGeneralItem10')],
+              ['off', t('settingsGeneralItem11')],
+            ]}
+            onChange={(update) => set({ update })}
+          />
+        </Row>
+      </Group>
 
-      <h1 className='font-semibold text-2xl mt-4'>{t('settingsGeneralItem08')}</h1>
-      <div
-        onChange={(e) => {
-          if (settings) settings.update = (e?.target as HTMLInputElement).value;
-          updateSettings();
-        }}
-      >
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='update'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='automatic'
-            defaultChecked={settings?.update === 'automatic' ? true : false}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsGeneralItem09')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='update'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='prompt'
-            defaultChecked={settings?.update === 'prompt' ? true : false}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsGeneralItem10')}
-          </span>
-        </label>
-        <label className='inline-flex items-center'>
-          <input
-            type='radio'
-            name='update'
-            className='form-checkbox h-4 w-4 text-gray-600'
-            value='off'
-            defaultChecked={settings?.update === 'off' ? true : false}
-          />
-          <span className='px-2 text-gray-700 dark:text-gray-400'>
-            {t('settingsGeneralItem11')}
-          </span>
-        </label>
-      </div>
-
-      <div className='flex flex-col gap-1'>
-        {t('settingsGeneralItem12')}
-        <DropDownMenu
-          text={settings === undefined ? 'Stable' : settings.updateChannel}
-          width={'auto'}
-          items={[
-            {
-              name: t('settingsGeneralItem13'),
-              onClick: () => {
-                settings!.updateChannel = 'Stable';
-                updateSettings();
-              },
-            },
-            {
-              name: t('settingsGeneralItem14'),
-              onClick: () => {
-                settings!.updateChannel = 'Nightly';
-                updateSettings();
-              },
-            },
+      <Advanced>
+        <SelectRow
+          label={t('settingsGeneralItem12')}
+          note={t('settingsChannelNote')}
+          value={settings.updateChannel}
+          options={[
+            { value: 'Stable', label: t('settingsGeneralItem13') },
+            { value: 'Nightly', label: t('settingsGeneralItem14') },
           ]}
+          onChange={(updateChannel) => set({ updateChannel })}
         />
-      </div>
-
-      <span className='text-gray-700 dark:text-gray-400'>
-        {t('settingsGeneralItem15')} {settings?.currentVersion}
-      </span>
-      <span className='text-gray-700 dark:text-gray-400'>
-        {t('settingsGeneralItem16')} {settings?.latestVersion}
-      </span>
-      {/* <Button text="Change logs" width={"auto"}/> */}
-      <Button
-        text={
-          settings?.currentVersion === settings?.latestVersion
-            ? t('settingsGeneralItem17')
-            : t('settingsGeneralItem18')
-        }
-        width={'auto'}
-        onClick={() => {
-          let forceUpdate = settings?.currentVersion !== settings?.latestVersion;
-          postMessage('CheckForUpdates', forceUpdate.toString());
-        }}
-      />
-    </div>
+      </Advanced>
+    </SettingsPage>
   );
 };
 

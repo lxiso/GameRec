@@ -12,7 +12,8 @@ interface Props {
 export const ExportStatus: React.FC<Props> = ({ state, onCancel, onDismiss }) => {
   const { t } = useTranslation();
   if (!state) return null;
-  const active = state.phase === 'starting' || state.phase === 'running' || state.phase === 'cancelling';
+  const active =
+    state.phase === 'starting' || state.phase === 'running' || state.phase === 'cancelling';
   const percent = Math.round(state.fraction * 100);
   const failed = state.phase === 'failed';
   const audio = state.kind === 'audio';
@@ -22,15 +23,21 @@ export const ExportStatus: React.FC<Props> = ({ state, onCancel, onDismiss }) =>
       role={failed ? 'alert' : 'status'}
       data-testid='export-status'
       data-kind={state.kind}
-      className={`mx-auto my-2 max-w-xl rounded-lg border-2 bg-white px-4 py-2 text-sm text-gray-700 ${failed ? 'border-red-400' : ''}`}
+      className={`rounded-lg border px-3 py-2 text-[13px] text-ink ${
+        failed ? 'border-danger' : ''
+      }`}
     >
       {active && (
         <>
           <div className='flex items-center justify-between'>
-            <span>{state.phase === 'cancelling' ? t('exportStage_cancelling') : t(exportStageKey(state.stage, state.kind))}</span>
+            <span>
+              {state.phase === 'cancelling'
+                ? t('exportStage_cancelling')
+                : t(exportStageKey(state.stage, state.kind))}
+            </span>
             <button
               type='button'
-              className='ml-4 rounded px-2 py-1 hover:bg-gray-200 disabled:opacity-50'
+              className='btn btn-quiet ml-2 px-2 py-1 disabled:opacity-50'
               disabled={state.phase === 'cancelling'}
               onClick={onCancel}
             >
@@ -42,20 +49,25 @@ export const ExportStatus: React.FC<Props> = ({ state, onCancel, onDismiss }) =>
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
-            className='mt-1 h-2 w-full overflow-hidden rounded bg-gray-200'
+            className='mt-1 h-2 w-full overflow-hidden rounded bg-pressed'
           >
-            <div className='h-2 bg-blue-500' style={{ width: `${percent}%` }} />
+            <div className='h-2 bg-accent' style={{ width: `${percent}%` }} />
           </div>
         </>
       )}
       {!active && (
         <div className='flex items-center justify-between'>
           <span>
-            {state.phase === 'done' && (audio ? (state.fileName ? t('exportAudioDoneNamed', { name: state.fileName }) : t('exportAudioDone')) : t('exportDone'))}
+            {state.phase === 'done' &&
+              (audio
+                ? state.fileName
+                  ? t('exportAudioDoneNamed', { name: state.fileName })
+                  : t('exportAudioDone')
+                : t('exportDone'))}
             {state.phase === 'cancelled' && t(audio ? 'exportAudioCancelled' : 'exportCancelled')}
             {failed && t(exportErrorKey(state.code, state.kind))}
           </span>
-          <button type='button' className='ml-4 rounded px-2 py-1 hover:bg-gray-200' onClick={onDismiss}>
+          <button type='button' className='btn btn-quiet ml-2 px-2 py-1' onClick={onDismiss}>
             {t('exportDismiss')}
           </button>
         </div>

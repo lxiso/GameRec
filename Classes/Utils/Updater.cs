@@ -1,4 +1,5 @@
-﻿using RePlays.Services;
+﻿using RePlays.Identity;
+using RePlays.Services;
 using System;
 using System.Diagnostics;
 using System.IO;
@@ -37,7 +38,7 @@ namespace RePlays.Utils {
             // releases.win.json feed is merged into one list (prereleases included on the nightly
             // channel), so the highest version across the stable and nightly releases wins
             bool nightly = SettingsService.Settings.generalSettings.updateChannel != "Stable";
-            return new UpdateManager(new GithubSource("https://github.com/lulzsun/RePlays", null, nightly));
+            return new UpdateManager(new GithubSource(AppIdentity.RepositoryUrl, null, nightly));
         }
 
         // true while running from an install that squirrel laid out (an app-x.y.z folder instead of
@@ -73,7 +74,7 @@ namespace RePlays.Utils {
                 manager = CreateManager();
                 if (!manager.IsInstalled) {
                     // running from a build folder rather than an installed copy, there is nothing to update
-                    Logger.WriteLine("RePlays is not installed, skipping the update check.");
+                    Logger.WriteLine("GameRec is not installed, skipping the update check.");
                     if (forceUpdate) WebMessage.DestroyToast("CheckUpdateProgress");
                     return;
                 }
@@ -92,13 +93,14 @@ namespace RePlays.Utils {
                 latestVersion = updateInfo?.TargetFullRelease.Version.ToString() ?? currentVersion;
                 SettingsService.SaveSettings();
                 WebMessage.SendMessage(GetUserSettings());
-                if (SettingsService.Settings.generalSettings.update == "none") return;
 
                 if (updateInfo == null) {
                     Logger.WriteLine($"Found no updates higher than current version {currentVersion}");
                     return;
                 }
-                if (SettingsService.Settings.generalSettings.update != "automatic" && !forceUpdate) {
+                var action = UpdatePolicy.ForNewVersion(SettingsService.Settings.generalSettings.update, forceUpdate);
+                if (action == UpdateAction.Nothing) return;
+                if (action == UpdateAction.Tell) {
                     WebMessage.DisplayToast("ManualUpdate", "New version available!", "Update", "info");
                     return;
                 }
@@ -118,7 +120,7 @@ namespace RePlays.Utils {
                 });
                 WebMessage.DestroyToast("UpdateProgress");
                 applyingUpdate = false;
-                // velopack installs a downloaded package while RePlays is not running, so the
+                // velopack installs a downloaded package while GameRec is not running, so the
                 // update only takes effect once the user restarts (see Restart below)
                 Logger.WriteLine($"Update to version {updateInfo.TargetFullRelease.Version} downloaded, it will be installed on the next restart");
                 WebMessage.DisplayModal("New update downloaded! Click Confirm to restart and complete the update.", "Update", "update");
@@ -144,7 +146,7 @@ namespace RePlays.Utils {
                     // "Update.exe start" performs the one time migration to the velopack layout,
                     // installs whatever full package is waiting in the packages folder (a newer
                     // one if an update was downloaded) and then launches the migrated RePlays
-                    Logger.WriteLine("Restarting RePlays through Update.exe to migrate the install");
+                    Logger.WriteLine("Restarting GameRec through Update.exe to migrate the install");
                     Process.Start(new ProcessStartInfo {
                         FileName = VelopackLocator.Current.UpdateExePath,
                         Arguments = $"start --waitPid {Environment.ProcessId}",
@@ -170,7 +172,7 @@ namespace RePlays.Utils {
             }
             catch (Exception exception) {
                 // better to keep the current instance running than to exit without a replacement
-                Logger.WriteLine("Error: Failed to restart RePlays: " + exception.ToString());
+                Logger.WriteLine("Error: Failed to restart GameRec: " + exception.ToString());
                 return;
             }
             Process.GetCurrentProcess().Kill(); // this is not a clean exit, need to look into why we can't cleanly exit

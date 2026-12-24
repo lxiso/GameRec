@@ -1,9 +1,13 @@
 import Card from '../components/Card';
 import ScreenshotCard from '../components/ScreenshotCard';
 import React, {Dispatch, SetStateAction, useEffect, useMemo, useRef, useState} from 'react';
-import {VirtuosoGrid} from 'react-virtuoso';
+import {Virtuoso} from 'react-virtuoso';
 import {postMessage} from '../helpers/messenger';
-import VideoSortControls from '../components/VideoSortControls';
+import {requestVideos} from '../helpers/retrieveVideos';
+import GameSidebar, {GameEntry} from '../components/GameSidebar';
+import DiskUsage from '../components/DiskUsage';
+import {CARD_GAP, buildRows, columnsFor, daysAgo, isByDay} from '../helpers/libraryRows';
+import {formatBytes} from '../helpers/utils';
 import SelectionBar from '../components/SelectionBar';
 import {fetchAndUpdateLatestLeagueVersionIfNeeded} from '../integrations/league';
 import {useTranslation} from 'react-i18next';
@@ -53,9 +57,26 @@ interface Props {
   revision?: number;
   // shows a toast of the application (the videos the watched folders brought in while this page is open)
   notify?: (toast: ModalData) => void;
+  // the oldest recordings are cleaned up when the disk fills (a setting of the user)
+  cleanup?: boolean;
 }
 
 export const AUTO_IMPORT_TOAST_ID = 'LibraryAutoImport';
+
+const TITLES: Record<string, string> = {
+  Sessions: 'menuItem01',
+  Clips: 'menuItem02',
+  Screenshots: 'menuItemScreenshots',
+};
+
+// a picture for each game, from the newest video seen of it: kept while the application is open, because the list of one game does
+// not have the others
+export const gamePictures = new Map<string, string>();
+
+function pictureOf(video: Video): string | undefined {
+  if (video.thumbUrl) return video.thumbUrl;
+  return video.thumbnail ? `${video.folder}/${encodeURIComponent(video.game)}/.thumbs/${video.thumbnail}` : undefined;
+}
 
 export const VideosPage: React.FC<Props> = ({
   videoType,
@@ -69,14 +90,15 @@ export const VideosPage: React.FC<Props> = ({
   probe,
   revision = 0,
   notify,
+  cleanup = false,
 }) => {
-  const {t} = useTranslation();
+  const {t, i18n} = useTranslation();
   // what is selected is a set of keys (game/file), not a position in a list: the list changes under the user (a new
   // clip, a search) and a position then points at another video
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
-  const [videoView, setVideoView] = useState('grid');
   const [customScrollParent, setCustomScrollParent] = useState<HTMLElement | null>(null);
+  const [columns, setColumns] = useState(1);
 
   const mutations = useLibraryMutations();
   const storage = useLibraryStorage();
@@ -120,6 +142,29 @@ export const VideosPage: React.FC<Props> = ({
     idPrefix: 'x',
     enabled: !missingOnly,
   });
+  // read by the sidebar in the same drawing the list came in
+  useMemo(() => {
+    const newest = new Map<string, Video>();
+    (legacyVideos ?? []).forEach((v) => {
+      const other = newest.get(v.game);
+      if (pictureOf(v) && (!other || new Date(v.date) > new Date(other.date))) newest.set(v.game, v);
+    });
+    newest.forEach((v, name) => gamePictures.set(name, pictureOf(v)!));
+  }, [legacyVideos]);
+
+  // how many of this tab each game has, whatever is being looked at now
+  const perGame = useLibraryQuery({tab: videoType, game: 'All Games', sortBy: 'Latest', text: '', favoritesOnly: false, month: null}, refresh, 1, {idPrefix: 'g'});
+  const games: GameEntry[] = useMemo(() => {
+    const counts = perGame.facets?.games;
+    const names = new Set([...gameList, ...Object.keys(counts ?? {})]);
+    if (game !== 'All Games') names.add(game);
+    return [...names]
+      .map((name) => ({name, count: counts ? (counts[name] ?? 0) : null, picture: gamePictures.get(name)}))
+      .filter((entry) => entry.count !== 0 || entry.name === game)
+      .sort((a, b) => (b.count ?? 0) - (a.count ?? 0) || a.name.localeCompare(b.name));
+    // the pictures come with the lists
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [perGame.facets, gameList, game, legacyVideos]);
   const unavailableVideos = useMemo(() => (askUnavailable ? unavailable.items.map(itemToVideo) : []), [askUnavailable, unavailable.items]);
   const videos: Video[] | null = useMemo(
     () =>
@@ -133,6 +178,30 @@ export const VideosPage: React.FC<Props> = ({
     [filtering, library.loading, library.items, legacyVideos, unavailableVideos, sortBy, unavailable.items.length, unavailable.total],
   );
 
+  const byDay = isByDay(sortBy);
+  const rows = useMemo(() => buildRows(videos ?? [], columns, byDay), [videos, columns, byDay]);
+  const dayName = (date: Date) => {
+    const now = new Date();
+    const name = new Intl.DateTimeFormat(i18n.language, {
+      day: 'numeric',
+      month: 'long',
+      year: date.getFullYear() === now.getFullYear() ? undefined : 'numeric',
+    }).format(date);
+    const ago = daysAgo(date, now);
+    return ago === 0 ? t('libraryToday', {date: name}) : ago === 1 ? t('libraryYesterday', {date: name}) : name;
+  };
+  useEffect(() => {
+    if (!customScrollParent || typeof ResizeObserver === 'undefined') return;
+    const measure = () => {
+      const style = getComputedStyle(customScrollParent);
+      setColumns(columnsFor(customScrollParent.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(customScrollParent);
+    return () => observer.disconnect();
+  }, [customScrollParent]);
+
   // what is missing is offered the file that looks like its remux (the host looks; the user decides). Only in the view of what is
   // missing, and only for what is kept by reference
   const missingRefs = useMemo(() => (missingOnly && videos ? videos.filter((v) => v.state === 'missing' && v.external && v.id) : []), [missingOnly, videos]);
@@ -143,11 +212,26 @@ export const VideosPage: React.FC<Props> = ({
   // page or one filter of the library, so an entry missing from it is not an entry of a video that is gone. They are cleared by
   // the draft store, one by one, once the host has taken them over or already holds a draft (helpers/libraryDraft.ts)
 
+  // back to where the user was. The list knows the height of a row only after drawing it, so the end moves away on the way there:
+  // it is tried again until it arrives
   useEffect(() => {
-    const timer = setTimeout(() => {
-      if (customScrollParent) customScrollParent.scrollTop = scrollPos;
-    }, 69); // (?) VirtuosoGrid takes too long to populate and so we need to wait a little before we set scrollPos
-    return () => clearTimeout(timer);
+    if (!customScrollParent || scrollPos <= 0) return;
+    const target = scrollPos;
+    let tries = 0;
+    const timer = setInterval(() => {
+      customScrollParent.scrollTop = target;
+      if (Math.abs(customScrollParent.scrollTop - target) < 2 || ++tries >= 15) clearInterval(timer);
+    }, 40);
+    // the user scrolls: they are not taken back
+    const stop = () => clearInterval(timer);
+    customScrollParent.addEventListener('wheel', stop, {passive: true});
+    customScrollParent.addEventListener('pointerdown', stop);
+    return () => {
+      stop();
+      customScrollParent.removeEventListener('wheel', stop);
+      customScrollParent.removeEventListener('pointerdown', stop);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customScrollParent]);
 
   useEffect(() => {
@@ -224,18 +308,84 @@ export const VideosPage: React.FC<Props> = ({
     setMissingOnly(false);
   }
 
+  const card = (video: Video) =>
+              isScreenshot(video, videoType) ? (
+                <ScreenshotCard
+                  key={selectionKey(video)}
+                  byDay={byDay}
+                  game={video.game}
+                  fileName={video.fileName}
+                  folder={video.folder}
+                  thumb={video.thumbnail}
+                  date={video.date}
+                  size={video.size}
+                  width={video.metadata.screenshot?.width}
+                  height={video.metadata.screenshot?.height}
+                  checked={selected.has(selectionKey(video))}
+                  state={video.state}
+                  external={video.external}
+                  mediaUrl={video.mediaUrl}
+                  thumbUrl={video.thumbUrl}
+                  onRemoveReference={() => removeReferences(video.id ? [video.id!] : [])}
+                  onChange={(e) => onVideoSelected(e, video)}
+                />
+              ) : (
+              <Card
+                key={selectionKey(video)}
+                  byDay={byDay}
+                game={video.game}
+                video={video.fileName}
+                videoType={videoTab(video, videoType)}
+                folder={video.folder}
+                date={video.date}
+                size={video.size}
+                duration={video.metadata.duration}
+                kills={video.metadata.kills}
+                assists={video.metadata.assists}
+                deaths={video.metadata.deaths}
+                champion={video.metadata.champion}
+                win={video.metadata.win}
+                thumb={video.thumbnail}
+                id={video.id}
+                external={video.external}
+                imported={video.imported}
+                mediaUrl={video.mediaUrl}
+                thumbUrl={video.thumbUrl}
+                state={video.state}
+                onRemoveReference={() => removeReferences(video.id ? [video.id!] : [])}
+                onLocate={canLocate && video.id ? () => relink.locate(video.id!) : undefined}
+                locating={relink.busyId !== null}
+                bookmarks={video.metadata.bookmarks}
+                autoClip={video.metadata.autoClip}
+                clipInfo={video.metadata.clip}
+                checked={selected.has(selectionKey(video))}
+                favorite={video.favorite}
+                onChange={(e) => onVideoSelected(e, video)}
+              />
+              );
+
   return (
-    <div className='flex flex-col h-full border-0 border-b'>
-      <div className='pb-4 flex-initial border-0 border-b'>
-        {videoType}
-        <VideoSortControls
-          gameList={gameList}
-          game={game}
-          sortBy={sortBy}
-          size={size}
-          setVideoView={setVideoView}
-        />
+    // under the top bar, over the margins the other pages have
+    <div className='absolute inset-x-0 bottom-0 top-14 flex'>
+      <GameSidebar
+        games={games}
+        selected={game}
+        total={perGame.facets ? perGame.total : null}
+        onSelect={(name) => requestVideos({game: name, sortBy})}
+      >
+        <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
+        <DiskUsage roots={storage.info?.overview.roots} cleanup={cleanup} />
+      </GameSidebar>
+    <div className='flex min-w-0 flex-auto flex-col'>
+      <div className='flex flex-none flex-col gap-3 px-8 pb-4 pt-6'>
+        <div className='flex flex-wrap items-center gap-x-4 gap-y-3'>
+        <div className='mr-auto flex items-baseline gap-3'>
+          <h1 className='page-title'>{t(TITLES[videoType] ?? videoType)}</h1>
+          {size > 0 && <span className='text-sm text-muted'>{formatBytes(size)}</span>}
+        </div>
         <LibraryToolbar
+          sortBy={sortBy}
+          onSort={(by) => requestVideos({game, sortBy: by})}
           text={text}
           favoritesOnly={favoritesOnly}
           filtering={filtering}
@@ -247,13 +397,14 @@ export const VideosPage: React.FC<Props> = ({
           onMissingOnly={setMissingOnly}
           missingCount={missingOnly ? (library.loading ? null : library.total) : missingCount.loading ? null : missingCount.total}
         />
+        </div>
         {missingOnly && (
-          <div role='status' className='text-sm text-gray-500'>
+          <div role='status' className='text-sm text-muted'>
             {t('libraryMissingView')}
           </div>
         )}
         {probe && probe.pending > 0 && (
-          <div role='status' className='text-sm text-gray-500'>
+          <div role='status' className='text-sm text-muted'>
             {t(probe.paused ? 'libraryProbePaused' : 'libraryProbeWorking', {count: probe.pending})}
           </div>
         )}
@@ -288,7 +439,6 @@ export const VideosPage: React.FC<Props> = ({
         <LocateDialog relink={relink} />
         <RelinkNotice relink={relink} />
         {missingOnly && libraryCaps?.remux === true && <RemuxPanel remux={remux} names={missingNames} />}
-        <TimelineRail years={library.facets?.years} selected={month} onSelect={setMonth} />
         {(selected.size > 0 || mutations.busy || mutations.result) && (
           <SelectionBar
             length={selected.size}
@@ -326,96 +476,33 @@ export const VideosPage: React.FC<Props> = ({
         </div>
       )}
 
+      {videos != null && videos.length === 0 && !filtering && (
+        <div className='flex h-full items-center justify-center text-muted'>{t('libraryEmpty')}</div>
+      )}
+
       {videos != null ? (
         <div
           ref={setCustomScrollParent}
           onScroll={(e) => setScrollPos((e.target as HTMLElement).scrollTop)}
-          className='-ml-1 pl-1 h-full overflow-y-auto'
+          className='min-h-0 flex-auto overflow-y-auto px-8 pt-px'
         >
-          <VirtuosoGrid
-            //@ts-ignore
-            customScrollParent={customScrollParent}
-            totalCount={videos.length}
+          <Virtuoso
+            customScrollParent={customScrollParent ?? undefined}
+            totalCount={rows.length}
+            computeItemKey={(index) => rows[index]?.key ?? index}
             // the list the application pushed is whole; what is asked of the library comes by pages, as the user reaches the end
             endReached={() => (filtering ? library.loadMore() : askUnavailable && unavailable.loadMore())}
-            overscan={4}
-            listClassName={
-              videoView === 'grid'
-                ? 'gap-x-8 grid grid-flow-row sm:grid-cols-2 md:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 pr-8'
-                : 'gap-x-8 grid grid-flow-row grid-cols-1 pr-8' // TODO, make this look better
-            }
-            itemClassName={'shadow-lg h-90 md:w-auto cursor-pointer m-auto my-4'}
-            itemContent={(index) =>
-              isScreenshot(videos[index], videoType) ? (
-                <ScreenshotCard
-                  key={videos[index].fileName}
-                  game={videos[index].game}
-                  fileName={videos[index].fileName}
-                  folder={videos[index].folder}
-                  thumb={videos[index].thumbnail}
-                  date={videos[index].date}
-                  size={videos[index].size}
-                  width={videos[index].metadata.screenshot?.width}
-                  height={videos[index].metadata.screenshot?.height}
-                  checked={selected.has(selectionKey(videos[index]))}
-                  state={videos[index].state}
-                  external={videos[index].external}
-                  mediaUrl={videos[index].mediaUrl}
-                  thumbUrl={videos[index].thumbUrl}
-                  onRemoveReference={() => removeReferences(videos[index].id ? [videos[index].id!] : [])}
-                  onChange={(e) => onVideoSelected(e, videos[index])}
-                />
-              ) : (
-              <Card
-                key={videos[index].fileName}
-                game={videos[index].game}
-                video={videos[index].fileName}
-                videoType={videoTab(videos[index], videoType)}
-                folder={videos[index].folder}
-                date={videos[index].date}
-                size={videos[index].size}
-                duration={videos[index].metadata.duration}
-                kills={
-                  videos[index].metadata.kills !== undefined
-                    ? videos[index].metadata.kills
-                    : undefined
-                }
-                assists={
-                  videos[index].metadata.assists !== undefined
-                    ? videos[index].metadata.assists
-                    : undefined
-                }
-                deaths={
-                  videos[index].metadata.deaths !== undefined
-                    ? videos[index].metadata.deaths
-                    : undefined
-                }
-                champion={
-                  videos[index].metadata.champion !== undefined
-                    ? videos[index].metadata.champion
-                    : undefined
-                }
-                win={
-                  videos[index].metadata.win !== undefined ? videos[index].metadata.win : undefined
-                }
-                thumb={videos[index].thumbnail}
-                id={videos[index].id}
-                external={videos[index].external}
-                imported={videos[index].imported}
-                mediaUrl={videos[index].mediaUrl}
-                thumbUrl={videos[index].thumbUrl}
-                state={videos[index].state}
-                onRemoveReference={() => removeReferences(videos[index].id ? [videos[index].id!] : [])}
-                onLocate={canLocate && videos[index].id ? () => relink.locate(videos[index].id!) : undefined}
-                locating={relink.busyId !== null}
-                autoClip={videos[index].metadata.autoClip}
-                clipInfo={videos[index].metadata.clip}
-                checked={selected.has(selectionKey(videos[index]))}
-                favorite={videos[index].favorite}
-                onChange={(e) => onVideoSelected(e, videos[index])}
-              />
-              )
-            }
+            overscan={600}
+            itemContent={(index) => {
+              const row = rows[index];
+              if (!row) return null;
+              if (row.kind === 'day') return <h2 className='pb-3 pt-1 text-[15px] font-semibold'>{dayName(row.date)}</h2>;
+              return (
+                <div className='grid' style={{gap: CARD_GAP, paddingBottom: CARD_GAP, gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`}}>
+                  {videos.slice(row.start, row.end).map((video) => card(video))}
+                </div>
+              );
+            }}
           />
         </div>
       ) : (
@@ -437,6 +524,7 @@ export const VideosPage: React.FC<Props> = ({
           </svg>
         </div>
       )}
+    </div>
     </div>
   );
 };

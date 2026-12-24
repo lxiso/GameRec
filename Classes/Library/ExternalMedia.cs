@@ -144,7 +144,7 @@ namespace RePlays.Library {
         readonly Func<string> serverBase;
         readonly Func<bool> fileUriAllowed;
 
-        // serverBase: where the media is served from, with the token in it (http://localhost:3001/media/<token>)
+        // serverBase: where the media is served from, with the token in it (http://localhost:3011/media/<token>)
         public ExternalMediaLinks(Func<string> serverBase, Func<bool> fileUriAllowed = null) {
             this.serverBase = serverBase;
             this.fileUriAllowed = fileUriAllowed ?? (() => false);

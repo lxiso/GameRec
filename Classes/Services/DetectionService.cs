@@ -1,4 +1,5 @@
 using RePlays.Capture;
+using RePlays.Identity;
 using RePlays.Utils;
 using System;
 using System.Collections.Generic;
@@ -71,6 +72,9 @@ namespace RePlays.Services {
         }
 
         public static void WindowDeletion(IntPtr hwnd, int processId = 0, [CallerMemberName] string memberName = "") {
+            // with no window, it is the process that ended
+            if (hwnd == 0 && processId != 0) RecordingService.StoppedByUser.Closed(processId);
+
             if (!RecordingService.IsRecording || RecordingService.IsStopping)
                 return;
 
@@ -123,8 +127,8 @@ namespace RePlays.Services {
                 if (File.Exists(dlPath)) {
                     var hash = GetGitSHA1Hash(dlPath);
                     using var httpClient = new HttpClient();
-                    httpClient.DefaultRequestHeaders.Add("User-Agent", "RePlays Client");
-                    var getTask = httpClient.GetAsync("https://api.github.com/repos/lulzsun/RePlays/contents/Resources/detections/" + file);
+                    httpClient.DefaultRequestHeaders.Add("User-Agent", AppIdentity.UserAgent);
+                    var getTask = httpClient.GetAsync(AppIdentity.DetectionsApiUrl(file));
                     getTask.Wait();
                     if (hash != "" && getTask.Result.Headers.ETag != null && getTask.Result.Headers.ETag.ToString().Contains(hash)) {
                         return JsonDocument.Parse(File.ReadAllText(dlPath)).RootElement.EnumerateArray().ToArray();
@@ -132,7 +136,7 @@ namespace RePlays.Services {
                 }
                 // download detections and verify hash
                 using (var httpClient = new HttpClient()) {
-                    var getTask = httpClient.GetStringAsync("https://raw.githubusercontent.com/lulzsun/RePlays/main/Resources/detections/" + file);
+                    var getTask = httpClient.GetStringAsync(AppIdentity.DetectionsDownloadUrl(file));
                     getTask.Wait();
                     result = getTask.Result;
                 }
@@ -293,6 +297,10 @@ namespace RePlays.Services {
                 // the title is final now: the profile the session will start with decides if it starts by itself
                 recordingMode = ModeFor(gameTitle, gameDetection.gameTitle, fileName);
                 bool allowed = RecordingModePolicy.StartsByItself(recordingMode) && RecordingModePolicy.Admits(recordingMode, userListed);
+                if (allowed && RecordingService.StoppedByUser.Holds(processId, executablePath)) {
+                    Logger.WriteLine($"The user stopped the recording of this game, not starting by itself: {detailedWindowStr}");
+                    return false;
+                }
                 Logger.WriteLine($"{(allowed ? "Starting capture for" : "Ready to capture")} application: {detailedWindowStr}");
                 RecordingService.SetCurrentSession(processId, windowHandle, gameTitle, executablePath, gameDetection.forceDisplayCapture);
                 if (allowed) RecordingService.StartRecording(false);

@@ -191,3 +191,27 @@ describe('"Locate..." on the card of a video that is missing', () => {
     expect(screen.getByText('libraryRemoveFromLibrary')).toBeInTheDocument();
   });
 });
+
+describe('the card of a match', () => {
+  const match = { videoType: 'Sessions', duration: 60 };
+
+  it('says the result and the score, and draws what happened', () => {
+    renderCard({ ...match, win: true, kills: 4, deaths: 2, bookmarks: [{ type: 1, time: 10 }, { type: 2, time: 20 }] });
+    expect(screen.getByText('cardWin')).toBeInTheDocument();
+    expect(screen.getByText(/cardKills, cardDeaths/)).toBeInTheDocument();
+    expect(Array.from(document.querySelectorAll('[data-moment]')).map((m) => m.getAttribute('data-moment'))).toEqual(['Kill', 'Death']);
+  });
+
+  it('says so when nothing was marked, and gives no result the game did not give', () => {
+    renderCard({ ...match, win: null });
+    expect(screen.getByText('cardNoMoments')).toBeInTheDocument();
+    expect(screen.queryByText('cardWin')).toBeNull();
+    expect(screen.queryByText('cardLoss')).toBeNull();
+  });
+
+  it('has no line for a clip', () => {
+    renderCard({ duration: 60, bookmarks: [{ type: 1, time: 10 }] });
+    expect(document.querySelector('[data-moment]')).toBeNull();
+    expect(screen.queryByText('cardNoMoments')).toBeNull();
+  });
+});
