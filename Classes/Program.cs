@@ -91,7 +91,7 @@ namespace RePlays {
             // prevent multiple instances
             var mutex = new Mutex(true, AppIdentity.InstanceMutex, out var createdNew);
             if (!createdNew) {
-                Logger.WriteLine("GameRec is already running! Exiting the application and bringing the other instance to foreground.");
+                Logger.WriteLine("ReClutch is already running! Exiting the application and bringing the other instance to foreground.");
                 try {
                     using (var sender = new Socket(AddressFamily.InterNetwork, SocketType.Stream, ProtocolType.Tcp)) {
                         sender.Connect(new IPEndPoint(IPAddress.Loopback, AppIdentity.InstancePort));

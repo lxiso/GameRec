@@ -108,7 +108,7 @@ namespace RePlays.Services {
 
         private static void ReportProtected(string why) {
             try {
-                WebMessage.DisplayModal($"Your settings file {why} and could not be set aside. GameRec is running with default settings and will not overwrite the file until it is restarted.", "Settings", "warning");
+                WebMessage.DisplayModal($"Your settings file {why} and could not be set aside. ReClutch is running with default settings and will not overwrite the file until it is restarted.", "Settings", "warning");
             }
             catch (Exception e) {
                 Logger.WriteLine("Could not show the settings warning: " + e.Message);
@@ -221,14 +221,14 @@ namespace RePlays.Services {
             var options = new JsonSerializerOptions { WriteIndented = true };
             if (FileProtected) {
                 Logger.WriteLine("userSettings.json holds settings that could not be read or set aside, it was not overwritten");
-                WebMessage.DisplayModal("Your settings were not written to disk: the file on disk could not be read and is kept as it is. They apply until GameRec is closed.", "Settings", "warning");
+                WebMessage.DisplayModal("Your settings were not written to disk: the file on disk could not be read and is kept as it is. They apply until ReClutch is closed.", "Settings", "warning");
             }
             else if (SettingsFiles.WriteAtomic(DiskFileOps.Instance, settingsFile, JsonSerializer.Serialize(settings, options), m => Logger.WriteLine(m))) {
                 Logger.WriteLine("Saved userSettings.json");
                 written = true;
             }
             else {
-                WebMessage.DisplayModal("Your settings could not be written to disk, the previous file was kept. They apply until GameRec is closed.", "Settings", "warning");
+                WebMessage.DisplayModal("Your settings could not be written to disk, the previous file was kept. They apply until ReClutch is closed.", "Settings", "warning");
             }
             if (oldSettings.captureSettings.encoder != Settings.captureSettings.encoder) {
                 ((LibObsRecorder)RecordingService.ActiveRecorder).GetAvailableRateControls();

@@ -249,7 +249,7 @@ namespace RePlays.Library {
                 if (disposed || started) return;
                 started = true;
                 ThreadsStarted++;
-                thread = new Thread(Loop) { IsBackground = true, Name = "GameRec library watch", Priority = ThreadPriority.BelowNormal };
+                thread = new Thread(Loop) { IsBackground = true, Name = "ReClutch library watch", Priority = ThreadPriority.BelowNormal };
             }
             thread.Start();
         }

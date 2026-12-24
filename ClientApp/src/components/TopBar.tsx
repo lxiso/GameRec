@@ -75,7 +75,7 @@ export const TopBar: React.FC<Props> = ({ recording, showScreenshots, onRecentLi
           className='hidden text-[19px] font-bold tracking-tight md:inline'
           style={{ fontStretch: '112%' }}
         >
-          GameRec
+          ReClutch
         </span>
       </Link>
       <nav aria-label={t('menuMain')} className='flex h-full flex-none'>

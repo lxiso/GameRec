@@ -64,6 +64,7 @@ namespace RePlays.Editing {
     // (pv-<id>.m4a and pv-<id>.part.m4a, directly in the folder). Directories, links to directories and files with any other
     // name are not touched. A file is written under the .part name and becomes final by a rename that never replaces
     public sealed class AudioPreviewStore {
+        // the former name of the app, kept so that the folders already on the disk are still recognized
         public const string MarkerName = ".gamerec-preview-cache.json";
         public const string MarkerKind = "gamerec-preview-cache";
         public const int MarkerVersion = 1;

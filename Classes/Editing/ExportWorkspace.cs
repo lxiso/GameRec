@@ -78,6 +78,7 @@ namespace RePlays.Editing {
     // it is on the volume of the final file and the publish is an atomic rename). Owned by a marker created with CreateNew
     // and kept open for the whole job. It deletes only what it registered, and publishes without replacing anything
     public sealed class ExportWorkspace : IDisposable {
+        // the former name of the app, kept so that what an interrupted export left on the disk is still found and removed
         public const string FolderPrefix = ".gamerec-export-";
         public const string MarkerName = ".gamerec-export.json";
         public const int MarkerVersion = 1;
