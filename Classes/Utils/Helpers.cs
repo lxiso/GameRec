@@ -19,6 +19,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using System.Timers;
+using static RePlays.Identity.Texts;
 using Process = System.Diagnostics.Process;
 using Timer = System.Timers.Timer;
 
@@ -114,10 +115,10 @@ namespace RePlays.Utils {
                 SettingsService.SaveSettings();
 #if WINDOWS
                 if (WindowsInterface.webView2 == null) {
-                    Task.Run(() => SendDisplayModalWithDelay("The program was unable to access the drive. As a result, the storage location has been reverted to the default location.", "Drive Disconnected", "info", 10000));
+                    Task.Run(() => SendDisplayModalWithDelay(T("The program was unable to access the drive. As a result, the storage location has been reverted to the default location."), T("Drive Disconnected"), "info", 10000));
                 }
                 else {
-                    WebMessage.DisplayModal("The program was unable to access the drive. As a result, the storage location has been reverted to the default location.", "Drive Disconnected", "info");
+                    WebMessage.DisplayModal(T("The program was unable to access the drive. As a result, the storage location has been reverted to the default location."), T("Drive Disconnected"), "info");
                 }
 #endif
                 return SettingsService.Settings.storageSettings.videoSaveDir.Replace('\\', '/');
@@ -1182,7 +1183,7 @@ namespace RePlays.Utils {
             }
 
             if (gpuRTX == null) {
-                WebMessage.DisplayModal("You must have an RTX graphics card to use NVIDIA Noise Removal", "Warning", "warning");
+                WebMessage.DisplayModal(T("You must have an RTX graphics card to use NVIDIA Noise Removal"), T("Warning"), "warning");
                 return;
             }
 
@@ -1200,7 +1201,7 @@ namespace RePlays.Utils {
                     url = "https://international.download.nvidia.com/Windows/broadcast/sdk/AFX/2022-12-22_nvidia_afx_sdk_win_v1.3.0.21_ada.exe";
                     break;
                 default:
-                    WebMessage.DisplayModal("You must have an RTX graphics card to use NVIDIA Noise Removal", "Warning", "warning");
+                    WebMessage.DisplayModal(T("You must have an RTX graphics card to use NVIDIA Noise Removal"), T("Warning"), "warning");
                     return;
             }
 
@@ -1283,7 +1284,7 @@ namespace RePlays.Utils {
 
                     if (totalBytes.HasValue) {
                         int progressPercentage = (int)((totalDownloaded * 100) / totalBytes.Value);
-                        WebMessage.DisplayToast("Nvidia", "Nvidia Audio SDK", "Downloading", "none", progressPercentage, 100);
+                        WebMessage.DisplayToast("Nvidia", "Nvidia Audio SDK", T("Downloading"), "none", progressPercentage, 100);
                     }
                 }
             }

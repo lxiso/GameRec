@@ -44,7 +44,7 @@ namespace RePlays {
 #if DEBUG
                 WebMessage.DisplayModal("Missing obs.dll, make sure to check to wiki to learn how to build libobs", "Warning", "warning");
 #else
-                WebMessage.DisplayModal("Missing obs.dll, recording may not be functional", "Warning", "warning");
+                WebMessage.DisplayModal(T("Missing obs.dll, recording may not be functional"), T("Warning"), "warning");
 #endif
                 if (File.Exists(Path.Join(GetPlaysLtcFolder(), "PlaysTVComm.exe"))) {
                     RecordingService.Start(typeof(PlaysLTCRecorder));
@@ -115,8 +115,8 @@ namespace RePlays {
                 Logger.WriteLine("Prompting user to install WebView2");
                 DialogResult result =
                     MessageBox.Show(
-                        "Microsoft Edge WebView2 Runtime is required to run this application.",
-                        "Missing Microsoft Edge WebView2 Runtime", MessageBoxButtons.OK);
+                        T("Microsoft Edge WebView2 Runtime is required to run this application."),
+                        T("Missing Microsoft Edge WebView2 Runtime"), MessageBoxButtons.OK);
             }
 
             if (webView2 == null || webView2.IsDisposed) {

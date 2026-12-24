@@ -10,6 +10,7 @@ using System.Management;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Services {
@@ -101,14 +102,14 @@ namespace RePlays.Services {
                 default:
                     FileProtected = true;
                     Logger.WriteLine($"The {why} settings could not be kept aside, they stay in {file} and are not overwritten, using default values");
-                    ReportProtected(why);
+                    ReportProtected();
                     break;
             }
         }
 
-        private static void ReportProtected(string why) {
+        private static void ReportProtected() {
             try {
-                WebMessage.DisplayModal($"Your settings file {why} and could not be set aside. ReClutch is running with default settings and will not overwrite the file until it is restarted.", "Settings", "warning");
+                WebMessage.DisplayModal(T("Your settings file could not be read. ReClutch is running with default settings and will not overwrite the file until it is restarted."), T("Settings"), "warning");
             }
             catch (Exception e) {
                 Logger.WriteLine("Could not show the settings warning: " + e.Message);
@@ -152,7 +153,7 @@ namespace RePlays.Services {
                     Logger.WriteLine("Could not read userSettings.json: " + ex.Message);
                     _Settings = NewDefaults();
                     FileProtected = true;
-                    ReportProtected("could not be read");
+                    ReportProtected();
                 }
             }
             else {
@@ -205,7 +206,7 @@ namespace RePlays.Services {
             if (blocking.Count > 0) {
                 string what = string.Join(", ", blocking.Select(c => $"{c.ActionId} / {c.OtherActionId ?? "reserved"} ({c.Chord})"));
                 Logger.WriteLine("Settings refused, shortcut conflict: " + what);
-                WebMessage.DisplayModal("These shortcuts cannot be saved, " + what.Replace('"', '\''), "Shortcuts", "warning");
+                WebMessage.DisplayModal(T("These shortcuts are already in use or reserved, and were not saved: {0}", string.Join(", ", blocking.Select(c => c.Chord).Distinct()).Replace('"', '\'')), T("Shortcuts"), "warning");
                 return;
             }
             SaveSettings(data);
@@ -221,14 +222,14 @@ namespace RePlays.Services {
             var options = new JsonSerializerOptions { WriteIndented = true };
             if (FileProtected) {
                 Logger.WriteLine("userSettings.json holds settings that could not be read or set aside, it was not overwritten");
-                WebMessage.DisplayModal("Your settings were not written to disk: the file on disk could not be read and is kept as it is. They apply until ReClutch is closed.", "Settings", "warning");
+                WebMessage.DisplayModal(T("Your settings were not written to disk: the file on disk could not be read and is kept as it is. They apply until ReClutch is closed."), T("Settings"), "warning");
             }
             else if (SettingsFiles.WriteAtomic(DiskFileOps.Instance, settingsFile, JsonSerializer.Serialize(settings, options), m => Logger.WriteLine(m))) {
                 Logger.WriteLine("Saved userSettings.json");
                 written = true;
             }
             else {
-                WebMessage.DisplayModal("Your settings could not be written to disk, the previous file was kept. They apply until ReClutch is closed.", "Settings", "warning");
+                WebMessage.DisplayModal(T("Your settings could not be written to disk, the previous file was kept. They apply until ReClutch is closed."), T("Settings"), "warning");
             }
             if (oldSettings.captureSettings.encoder != Settings.captureSettings.encoder) {
                 ((LibObsRecorder)RecordingService.ActiveRecorder).GetAvailableRateControls();

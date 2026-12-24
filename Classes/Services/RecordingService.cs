@@ -147,7 +147,7 @@ namespace RePlays.Services {
                 Directory.CreateDirectory(dir);
             }
             catch (Exception e) {
-                WebMessage.DisplayModal(string.Format("Unable to create folder {0}. Do you have permission to create it?", dir), "Recording Error", "warning");
+                WebMessage.DisplayModal(T("Unable to create folder {0}. Do you have permission to create it?", dir.Replace('\\', '/')), T("Recording Error"), "warning");
                 Logger.WriteLine(e.ToString());
                 return false;
             }

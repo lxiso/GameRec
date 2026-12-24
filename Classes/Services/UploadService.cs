@@ -1,6 +1,7 @@
 ﻿using RePlays.Uploaders;
 using RePlays.Utils;
 using System;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Services {
@@ -20,7 +21,7 @@ namespace RePlays.Services {
             }
             catch (Exception exception) {
                 Logger.WriteLine("Failed to upload clip: " + exception.ToString());
-                WebMessage.DisplayModal("Failed to upload clip. More information written to logs.", "Error", "warning");
+                WebMessage.DisplayModal(T("Failed to upload clip. More information written to logs."), T("Error"), "warning");
             }
             WebMessage.DestroyToast(uploadId);
         }

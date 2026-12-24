@@ -3,7 +3,7 @@ using System.Collections.Generic;
 
 namespace RePlays.Identity {
     // the texts written on this side of the app, which the locale files of the interface cannot reach:
-    // the balloons and the menu of the tray, and the notices of the update. The English text is the key,
+    // the balloons and the menu of the tray, and the notices the window shows for the application. The English text is the key,
     // so a text or a language that is missing here is shown in English instead of not at all
     public static class Texts {
         // read at every text: the language can change while the app is open
@@ -86,6 +86,46 @@ namespace RePlays.Identity {
             ["Clip discarded: {0}, its moment is not in the saved replay"] = "Clipe descartado: {0}, o momento não está no replay salvo",
             ["Clip could not be cut: {0}"] = "Não foi possível cortar o clipe: {0}",
             ["Clip could not be cut: {0}, the full replay was kept"] = "Não foi possível cortar o clipe: {0}, o replay inteiro foi mantido",
+
+            // notices in the window
+            ["Warning"] = "Aviso",
+            ["Missing obs.dll, recording may not be functional"] = "Falta o arquivo obs.dll, a gravação pode não funcionar",
+            ["Success"] = "Pronto",
+            ["Settings"] = "Configurações",
+            ["Shortcuts"] = "Atalhos",
+            ["Upload"] = "Envio",
+            ["Downloading"] = "Baixando",
+            ["Compressing"] = "Comprimindo",
+            ["Creating clip"] = "Criando o clipe",
+            ["Recording Error"] = "Erro na gravação",
+            ["The recording could not start: {0}"] = "Não foi possível começar a gravação: {0}",
+            ["An unexpected error occurred. Details were written to the logs."] = "Ocorreu um erro inesperado. Os detalhes estão nos logs.",
+            ["This game could not be captured directly, and display capture is turned off. Turn it on in Settings > Capture to record it."] = "Não foi possível capturar este jogo diretamente, e a captura de monitor está desligada. Ligue em Configurações > Captura para gravar.",
+            ["Unable to create folder {0}. Do you have permission to create it?"] = "Não foi possível criar a pasta {0}. Você tem permissão para criá-la?",
+            ["Unable to save video"] = "Não foi possível salvar o vídeo",
+            ["No space left on drive {0}:. Free up some space by deleting files you do not need."] = "Não há mais espaço no disco {0}:. Libere espaço apagando arquivos de que você não precisa.",
+            ["Encoder warning"] = "Codificador",
+            ["The previously selected encoder is no longer available. The encoder has been reset to the default option: {0}."] = "O codificador escolhido não está mais disponível. Voltou a ser usado o padrão: {0}.",
+            ["Drive Disconnected"] = "Disco desconectado",
+            ["The program was unable to access the drive. As a result, the storage location has been reverted to the default location."] = "Não foi possível acessar o disco, por isso as gravações voltaram para a pasta padrão.",
+            ["You must have an RTX graphics card to use NVIDIA Noise Removal"] = "A remoção de ruído da NVIDIA precisa de uma placa de vídeo RTX",
+            ["Failed to upload clip. More information written to logs."] = "Não foi possível enviar o clipe. Os detalhes estão nos logs.",
+            ["Failed to delete video (in use by another process?)"] = "Não foi possível apagar o vídeo. Talvez outro programa esteja usando o arquivo.",
+            ["Delete Failed"] = "Não foi possível apagar",
+            ["A recording is in progress. Try creating the clip after it ends."] = "Há uma gravação em andamento. Tente criar o clipe quando ela terminar.",
+            ["Failed to create clip"] = "Não foi possível criar o clipe",
+            ["Successfully created clip"] = "Clipe criado",
+            ["Failed to compress the file"] = "Não foi possível comprimir o arquivo",
+            ["Compression size"] = "Tamanho do arquivo",
+            ["The compressed file turned out to be larger than the original file. We will keep the original file."] = "O arquivo comprimido ficou maior que o original, por isso o original foi mantido.",
+            ["Successfully compressed the file from {0} to {1}"] = "Arquivo comprimido de {0} para {1}",
+            ["That shortcut is already in use or reserved: {0}"] = "Este atalho já está em uso ou é reservado: {0}",
+            ["These shortcuts are already in use or reserved, and were not saved: {0}"] = "Estes atalhos já estão em uso ou são reservados, e não foram salvos: {0}",
+            ["Your settings file could not be read. ReClutch is running with default settings and will not overwrite the file until it is restarted."] = "Não foi possível ler o arquivo de configurações. O ReClutch está usando as configurações padrão e não vai alterar o arquivo até ser reiniciado.",
+            ["Your settings were not written to disk: the file on disk could not be read and is kept as it is. They apply until ReClutch is closed."] = "As configurações não foram salvas no disco: não foi possível ler o arquivo atual, e ele foi mantido como está. Elas valem até o ReClutch ser fechado.",
+            ["Your settings could not be written to disk, the previous file was kept. They apply until ReClutch is closed."] = "Não foi possível salvar as configurações no disco, e o arquivo anterior foi mantido. Elas valem até o ReClutch ser fechado.",
+            ["Microsoft Edge WebView2 Runtime is required to run this application."] = "O ReClutch precisa do Microsoft Edge WebView2 Runtime para funcionar.",
+            ["Missing Microsoft Edge WebView2 Runtime"] = "Falta o Microsoft Edge WebView2 Runtime",
 
             // reasons, given by the recorder and by the planner of the clips
             ["the recorder is not running"] = "o gravador não está funcionando",

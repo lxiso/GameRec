@@ -552,7 +552,7 @@ export const Player: React.FC<Props> = ({ videos }) => {
     thumb = current?.thumbUrl ?? (thumb.substr(0, thumb.lastIndexOf('.')) + '.jpg' || thumb + '.jpg');
 
     modalCtx?.setData({
-      title: 'Upload',
+      title: t('playerItem10'),
       context: <UploadModal video={video} game={game} thumb={thumb} />,
       cancel: true,
     });

@@ -13,6 +13,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using static LibObs.Obs;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 using Rect = RePlays.Services.WindowService.Rect;
 
@@ -243,7 +244,7 @@ namespace RePlays.Recorders {
                         signalGCHookAttempt++;
                     }
                     else if (formattedMsg.Contains("No space left on device")) {
-                        WebMessage.DisplayModal("No space left on " + SettingsService.Settings.storageSettings.videoSaveDir[..1] + ": drive. Please free up some space by deleting unnecessary files.", "Unable to save video", "warning");
+                        WebMessage.DisplayModal(T("No space left on drive {0}:. Free up some space by deleting files you do not need.", SettingsService.Settings.storageSettings.videoSaveDir[..1]), T("Unable to save video"), "warning");
                         RecordingService.StopRecording();
                     }
                 }
@@ -374,10 +375,12 @@ namespace RePlays.Recorders {
                 string error = obs_output_get_last_error(output).Trim();
                 Logger.WriteLine("LibObs output recording error: '" + error + "'");
                 if (error.Length <= 0) {
-                    WebMessage.DisplayModal("An unexpected error occured. Detailed information written in logs.", "Recording Error", "warning");
+                    WebMessage.DisplayModal(T("An unexpected error occurred. Details were written to the logs."), T("Recording Error"), "warning");
                 }
                 else {
-                    WebMessage.DisplayModal(error, "Recording Error", "warning");
+                    // the text of libobs goes in json made by hand, which a quote or a line break would end
+                    string clean = string.Concat(error.Select(c => char.IsControl(c) ? ' ' : c == '"' ? '\'' : c == '\\' ? '/' : c));
+                    WebMessage.DisplayModal(T("The recording could not start: {0}", clean), T("Recording Error"), "warning");
                 }
                 ReleaseAll();
                 return false;
@@ -420,7 +423,7 @@ namespace RePlays.Recorders {
             // another null check just incase
             if (output == IntPtr.Zero) {
                 Logger.WriteLine("LibObs output returned null, something really went wrong (this isn't suppose to happen)...");
-                WebMessage.DisplayModal("An unexpected error occured. Detailed information written in logs.", "Recording Error", "warning");
+                WebMessage.DisplayModal(T("An unexpected error occurred. Details were written to the logs."), T("Recording Error"), "warning");
                 ReleaseAll();
                 return false;
             }
@@ -596,7 +599,7 @@ namespace RePlays.Recorders {
                     // a game that is open and is not recorded, because of a setting: without this nothing says so
                     if (!processHasExited) {
                         Logger.WriteLine(forceDisplayCapture ? "This game is only recorded by display capture, and that is turned off in the settings" : "Display capture is turned off in the settings, so the game is not recorded");
-                        WebMessage.DisplayModal("This game could not be captured directly, and display capture is turned off. Turn it on in Settings > Capture to record it.", "Recording Error", "warning");
+                        WebMessage.DisplayModal(T("This game could not be captured directly, and display capture is turned off. Turn it on in Settings > Capture to record it."), T("Recording Error"), "warning");
                     }
                     ReleaseAll();
                     return false;
@@ -1195,7 +1198,7 @@ namespace RePlays.Recorders {
             globalSettings.encodersCache = availableEncoders;
             if (!availableEncoders.Contains(globalSettings.encoder)) {
                 if (!string.IsNullOrWhiteSpace(globalSettings.encoder))
-                    WebMessage.DisplayModal($"The previously selected encoder is no longer available. The encoder has been reset to the default option: {availableEncoders[0]}.", "Encoder warning", "warning");
+                    WebMessage.DisplayModal(T("The previously selected encoder is no longer available. The encoder has been reset to the default option: {0}.", availableEncoders[0]), T("Encoder warning"), "warning");
 
                 globalSettings.encoder = availableEncoders[0];
             }

@@ -2,6 +2,7 @@
 using RePlays.Utils;
 using System.IO;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 
 namespace RePlays.Uploaders {
     public class LocalFolderUploader : BaseUploader {
@@ -24,7 +25,7 @@ namespace RePlays.Uploaders {
                             dest.Write(buffer, 0, currentBlockSize);
 
                             cancelFlag = false;
-                            WebMessage.DisplayToast(id, title, "Upload", "none", (long)percentage, 100);
+                            WebMessage.DisplayToast(id, title, T("Upload"), "none", (long)percentage, 100);
 
                             if (cancelFlag == true) {
                                 File.Delete(destFile);

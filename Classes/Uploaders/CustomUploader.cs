@@ -9,6 +9,7 @@ using System.Net.Http.Headers;
 using System.Text.Json.Nodes;
 using System.Threading;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 
 namespace RePlays.Uploaders {
     public class CustomUploader : BaseUploader {
@@ -51,7 +52,7 @@ namespace RePlays.Uploaders {
                     var titleContent = new StringContent(title);
                     var fileContent = new ProgressableStreamContent(new StreamContent(File.OpenRead(file)), 4096,
                         (sent, total) => {
-                            WebMessage.DisplayToast(id, title, "Upload", "none", (long)((float)sent / total * 100),
+                            WebMessage.DisplayToast(id, title, T("Upload"), "none", (long)((float)sent / total * 100),
                                 100);
                         }
                     );

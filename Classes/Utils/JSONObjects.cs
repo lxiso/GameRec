@@ -18,7 +18,7 @@ namespace RePlays.Utils {
 
     // Settings Objects
     public class GeneralSettings {
-        private bool _launchStartup = true;
+        private bool _launchStartup; // off until asked for; what is already saved is kept
         public bool launchStartup {
             get { return _launchStartup; }
             set {
