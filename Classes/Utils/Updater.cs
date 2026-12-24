@@ -3,11 +3,13 @@ using RePlays.Services;
 using System;
 using System.Diagnostics;
 using System.IO;
+using System.Threading;
 using System.Threading.Tasks;
 using Velopack;
 using Velopack.Locators;
 using Velopack.Logging;
 using Velopack.Sources;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Utils {
@@ -63,29 +65,37 @@ namespace RePlays.Utils {
             settings.updateChannel = BuildChannel;
         }
 
-        public static async void CheckForUpdates(bool forceUpdate = false) {
+        public static async void CheckForUpdates(UpdateRequest request = UpdateRequest.Background) {
+            // someone is waiting for an answer: what is being done is shown, and so is how it ended
+            bool asked = request != UpdateRequest.Background;
             if (applyingUpdate) {
                 Logger.WriteLine($"Currently in the middle of applying an update. Cannot check for updates.");
                 return;
             }
             try {
-                if (forceUpdate) WebMessage.DisplayToast("CheckUpdateProgress", "Checking for updates", "Update", "none", (long)40, (long)100);
+                if (asked) {
+                    WebMessage.DestroyToast(ResultToast + resultCount);
+                    WebMessage.DisplayToast("CheckUpdateProgress", T("Checking for updates"), T("Update"), "none", (long)40, (long)100);
+                }
 
                 manager = CreateManager();
                 if (!manager.IsInstalled) {
                     // running from a build folder rather than an installed copy, there is nothing to update
                     Logger.WriteLine("ReClutch is not installed, skipping the update check.");
-                    if (forceUpdate) WebMessage.DestroyToast("CheckUpdateProgress");
+                    if (asked) {
+                        WebMessage.DestroyToast("CheckUpdateProgress");
+                        TellResult(T("This copy was not installed, so it cannot update itself."));
+                    }
                     return;
                 }
                 currentVersion = manager.CurrentVersion.ToString();
                 Logger.Version = $"[v{currentVersion}]";
 
-                if (forceUpdate) WebMessage.DisplayToast("CheckUpdateProgress", "Checking for updates", "Update", "none", (long)70, (long)100);
+                if (asked) WebMessage.DisplayToast("CheckUpdateProgress", T("Checking for updates"), T("Update"), "none", (long)70, (long)100);
 
                 var updateInfo = await manager.CheckForUpdatesAsync();
-                if (forceUpdate) {
-                    WebMessage.DisplayToast("CheckUpdateProgress", "Checking for updates", "Update", "none", (long)100, (long)100);
+                if (asked) {
+                    WebMessage.DisplayToast("CheckUpdateProgress", T("Checking for updates"), T("Update"), "none", (long)100, (long)100);
                     await Task.Delay(500);
                     WebMessage.DestroyToast("CheckUpdateProgress");
                 }
@@ -96,21 +106,27 @@ namespace RePlays.Utils {
 
                 if (updateInfo == null) {
                     Logger.WriteLine($"Found no updates higher than current version {currentVersion}");
+                    WebMessage.DestroyToast("ManualUpdate");
+                    if (asked) TellResult(T("ReClutch is up to date ({0}).", currentVersion));
                     return;
                 }
-                var action = UpdatePolicy.ForNewVersion(SettingsService.Settings.generalSettings.update, forceUpdate);
+                var action = UpdatePolicy.ForNewVersion(SettingsService.Settings.generalSettings.update, request);
                 if (action == UpdateAction.Nothing) return;
                 if (action == UpdateAction.Tell) {
-                    WebMessage.DisplayToast("ManualUpdate", "New version available!", "Update", "info");
+                    string found = T("Version {0} is available. Install it in Settings > General.", latestVersion);
+                    if (asked) Notify.TryBalloon(T("Update"), found);
+                    WebMessage.DisplayToast("ManualUpdate", found, T("Update"), "info");
                     return;
                 }
 
+                // a second check that was waiting while the first one began to download
+                if (applyingUpdate) return;
                 Logger.WriteLine($"New version found! Preparing to download version {updateInfo.TargetFullRelease.Version} from {currentVersion}");
                 WebMessage.DestroyToast("ManualUpdate");
                 applyingUpdate = true;
                 await manager.DownloadUpdatesAsync(updateInfo, (progressValue) => {
                     try {
-                        WebMessage.DisplayToast("UpdateProgress", "Downloading update", "Updating", "none", (long)progressValue, (long)100);
+                        WebMessage.DisplayToast("UpdateProgress", T("Downloading update"), T("Update"), "none", (long)progressValue, (long)100);
                     }
                     catch (Exception exception) {
                         // reporting progress must never abort the update itself, otherwise the
@@ -123,19 +139,32 @@ namespace RePlays.Utils {
                 // velopack installs a downloaded package while ReClutch is not running, so the
                 // update only takes effect once the user restarts (see Restart below)
                 Logger.WriteLine($"Update to version {updateInfo.TargetFullRelease.Version} downloaded, it will be installed on the next restart");
-                WebMessage.DisplayModal("New update downloaded! Click Confirm to restart and complete the update.", "Update", "update");
+                WebMessage.DisplayModal(T("The update was downloaded. Click Confirm to restart ReClutch and finish."), T("Update"), "update");
             }
             catch (System.Exception exception) {
                 Logger.WriteLine("Error: Issue fetching update releases: " + exception.ToString());
                 // otherwise the progress toast is stuck on screen (and replayed on every
                 // interface reload) with no way for the user to dismiss it
                 WebMessage.DestroyToast("UpdateProgress");
-                if (forceUpdate) {
+                if (asked) {
                     WebMessage.DestroyToast("CheckUpdateProgress");
-                    WebMessage.DisplayModal("Failed to check for update. More information written to logs.", "Error", "warning");
+                    string failed = T("Could not check for updates. Details were written to the logs.");
+                    if (!Notify.TryBalloon(T("Update"), failed)) WebMessage.DisplayModal(failed, T("Error"), "warning");
                 }
             }
             applyingUpdate = false;
+        }
+
+        private const string ResultToast = "CheckUpdateResult";
+        private static int resultCount;
+
+        // the answer to someone who asked, which goes away by itself
+        private static void TellResult(string message) {
+            if (Notify.TryBalloon(T("Update"), message)) return;
+            // an id for each answer, so that the end of an old one does not take the new one away
+            string id = ResultToast + Interlocked.Increment(ref resultCount);
+            WebMessage.DisplayToast(id, message, T("Update"), "info");
+            Task.Delay(8000).ContinueWith(_ => WebMessage.DestroyToast(id));
         }
 
         // restarts RePlays, installing a downloaded update on the way if there is one waiting

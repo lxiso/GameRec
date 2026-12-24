@@ -4,6 +4,7 @@ using RePlays.Utils;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using static RePlays.Identity.Texts;
 
 namespace RePlays.Services {
     // the one list of shortcuts: the fixed actions and the clip shortcuts, global and with the profile of
@@ -159,7 +160,7 @@ namespace RePlays.Services {
                 undo();
                 string what = string.Join(", ", blocking.Select(c => $"{c.ActionId} / {c.OtherActionId ?? "reserved"} ({c.Chord})"));
                 Logger.WriteLine("Shortcut refused: " + what);
-                WebMessage.DisplayModal("That shortcut is already in use or reserved, " + what.Replace('"', '\''), "Shortcuts", "warning");
+                WebMessage.DisplayModal(T("That shortcut is already in use or reserved: {0}", string.Join(", ", blocking.Select(c => c.Chord).Distinct()).Replace('"', '\'')), T("Shortcuts"), "warning");
                 return false;
             }
             Logger.WriteLine($"Set new keybind: Action={editId}, Keys={string.Join(",", keys)}");

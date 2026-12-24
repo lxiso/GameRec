@@ -1,9 +1,10 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+const posted: string[] = [];
 const listeners: ((e: Event) => void)[] = [];
 vi.mock('./helpers/messenger', () => ({
-  postMessage: () => {},
+  postMessage: (message: string) => posted.push(message),
   addEventListener: (_: string, handler: (e: Event) => void) => listeners.push(handler),
   removeEventListener: (_: string, handler: (e: Event) => void) => {
     const i = listeners.indexOf(handler);
@@ -18,7 +19,10 @@ vi.mock('./logo.svg?react', () => ({ default: () => null }));
 vi.mock('./pages/Player', () => ({ default: () => null }));
 vi.mock('./pages/Settings', () => ({ default: () => null }));
 vi.mock('./pages/VideosPage', () => ({ default: () => null }));
-vi.mock('./components/Modal', () => ({ default: () => null }));
+vi.mock('./components/Modal', () => ({
+  default: ({ open, onConfirm }: any) =>
+    open ? <button onClick={onConfirm}>confirm</button> : null,
+}));
 vi.mock('./components/ContextMenu', () => ({ default: () => null }));
 vi.mock('./components/Toast', () => ({
   default: ({ toastData }: any) => <div data-testid='toast'>{toastData.title}</div>,
@@ -41,14 +45,16 @@ const toast = (id: string, title: string, progress = 0) => ({
 });
 const toasts = () => screen.queryAllByTestId('toast').map((x) => x.textContent);
 
-const open = () => {
+const settings = (theme: string) => ({
+  generalSettings: { language: 'en', theme },
+  captureSettings: { rateControlCache: [], fileFormatsCache: [] },
+});
+
+const open = (theme = 'Light') => {
   render(<App />);
   // it listens once it has initialized
   act(() => void vi.advanceTimersByTime(1100));
-  send('UserSettings', {
-    generalSettings: { language: 'en', theme: 'Light' },
-    captureSettings: { rateControlCache: [], fileFormatsCache: [] },
-  });
+  send('UserSettings', settings(theme));
 };
 
 beforeEach(() => {
@@ -78,5 +84,24 @@ describe('the messages of the application', () => {
     expect(toasts()).toEqual(['second']);
     send('DestroyToast', { id: 'unknown' });
     expect(toasts()).toEqual(['second']);
+  });
+
+  // by its icon: the title comes in the language of the user
+  it.each([
+    ['update', true],
+    ['warning', false],
+  ])('restarts only when the notice of the update is confirmed (%s)', (icon, restarts) => {
+    open();
+    posted.length = 0;
+    send('DisplayModal', { title: 'Atualização', context: 'x', icon, progress: 0, progressMax: 0 });
+    fireEvent.click(screen.getByText('confirm'));
+    expect(posted.includes('Restart')).toBe(restarts);
+  });
+
+  it('puts the dark theme on the page, where the dialogs are drawn', () => {
+    open('Dark');
+    expect(document.documentElement.classList.contains('dark')).toBe(true);
+    send('UserSettings', settings('Light'));
+    expect(document.documentElement.classList.contains('dark')).toBe(false);
   });
 });

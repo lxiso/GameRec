@@ -9,6 +9,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Uploaders {
@@ -31,7 +32,7 @@ namespace RePlays.Uploaders {
                     var titleContent = new StringContent(title);
                     var fileContent = new ProgressableStreamContent(new StreamContent(File.OpenRead(file)), 4096,
                         (sent, total) => {
-                            WebMessage.DisplayToast(id, title, "Upload", "none", (long)((float)sent / total * 100), 100);
+                            WebMessage.DisplayToast(id, title, T("Upload"), "none", (long)((float)sent / total * 100), 100);
                         }
                     );
                     formDataContent.Add(fileContent, "file", "video.mp4");

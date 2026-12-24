@@ -15,6 +15,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 using static RePlays.Services.SettingsService;
 using static RePlays.Utils.Compression;
 using static RePlays.Utils.Functions;
@@ -267,7 +268,8 @@ namespace RePlays.Utils {
                     }
                     break;
                 case "CheckForUpdates": {
-                        Updater.CheckForUpdates(webMessage.data.Contains("true"));
+                        // true is the button that installs the version that was found
+                        Updater.CheckForUpdates(webMessage.data.Contains("true") ? RePlays.Identity.UpdateRequest.Install : RePlays.Identity.UpdateRequest.Look);
                     }
                     break;
                 case "UpdateSettings": {
@@ -531,7 +533,7 @@ namespace RePlays.Utils {
                         var result = await Task.Run(() => GetLibraryService().TrashByKeys(data.filePaths ?? []));
                         if (result.Failed.Count > 0) {
                             Logger.WriteLine($"Delete: {result.Failed.Count} failed: {string.Join(", ", result.Failed.Select(f => f.Code))}");
-                            DisplayModal("Failed to delete video (in use by another process?)", "Delete Failed", "warning");
+                            DisplayModal(T("Failed to delete video (in use by another process?)"), T("Delete Failed"), "warning");
                         }
                         var t = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
                         SendMessage(t);
@@ -562,13 +564,13 @@ namespace RePlays.Utils {
                         string toast = Guid.NewGuid().ToString();
                         // the file the host resolved is the source; the segments are the only thing taken from the message
                         var outcome = await GetClipExporter().ExportAsync(media.FullPath, data.clipSegments?.Select(s => s == null ? null : new ClipCut(s.start, s.duration)),
-                            p => DisplayToast(toast, game, "Creating clip", "none", (long)(p.Fraction * 1000), 1000));
+                            p => DisplayToast(toast, game, T("Creating clip"), "none", (long)(p.Fraction * 1000), 1000));
                         DestroyToast(toast);
                         if (!outcome.Ok) {
-                            DisplayModal(outcome.Code == "encoder_in_use" ? "A recording is in progress. Try creating the clip after it ends." : "Failed to create clip", "Error", "warning");
+                            DisplayModal(outcome.Code == "encoder_in_use" ? T("A recording is in progress. Try creating the clip after it ends.") : T("Failed to create clip"), T("Error"), "warning");
                         }
                         else {
-                            DisplayModal("Successfully created clip", "Success", "success");
+                            DisplayModal(T("Successfully created clip"), T("Success"), "success");
                             var t = await Task.Run(() => GetAllVideos(videoSortSettings.game, videoSortSettings.sortBy, isReplaysWebView));
                             SendMessage(t);
                         }

@@ -127,7 +127,7 @@ export const Card: React.FC<Props> = ({
     thumb = thumbUrl ?? (thumb.substr(0, thumb.lastIndexOf('.')) + '.jpg' || thumb + '.jpg');
 
     modalCtx?.setData({
-      title: 'Upload',
+      title: t('componentsCardItem04'),
       context: <UploadModal video={video} game={game} thumb={thumb} />,
       cancel: true,
     });
@@ -140,7 +140,7 @@ export const Card: React.FC<Props> = ({
     thumb = thumbUrl ?? (thumb.substr(0, thumb.lastIndexOf('.')) + '.jpg' || thumb + '.jpg');
 
     modalCtx?.setData({
-      title: 'Compress',
+      title: t('componentsCardItem01'),
       context: <CompressModal video={video} game={game} thumb={thumb} />,
       cancel: true,
     });

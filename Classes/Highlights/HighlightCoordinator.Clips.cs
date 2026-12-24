@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 
 namespace RePlays.Highlights {
     // what became of one press of a clip shortcut
@@ -54,7 +55,7 @@ namespace RePlays.Highlights {
             }
             if (refused) {
                 host.Log("Clip shortcut refused, the recording is ending or clips are not available");
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip not saved, the recording is ending"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not saved, the recording is ending")));
                 press.Done.TrySetResult(new ClipOutcome(false, null, 0, false, false, null, "refused"));
             }
             return press;
@@ -109,7 +110,7 @@ namespace RePlays.Highlights {
                 long? free = host.GetFreeBytes();
                 if (free != null && !ClipPlanner.HasRoom(free.Value, (long)Math.Ceiling(host.ReplayBufferSizeMb + cutsMb))) {
                     host.Log($"Clips skipped, {free.Value / 1024 / 1024} MB free");
-                    host.Notify(new HighlightNotice(HighlightNoticeKind.NoSpace, "Clip not saved, there is not enough free disk space"));
+                    host.Notify(new HighlightNotice(HighlightNoticeKind.NoSpace, T("Clip not saved, there is not enough free disk space")));
                     FailAll("no_space");
                     return false;
                 }
@@ -117,7 +118,7 @@ namespace RePlays.Highlights {
                 var save = await host.SaveReplayBufferAsync();
                 if (!save.Success) {
                     host.Log("Clips not saved: " + save.Message);
-                    host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip not saved: " + save.Message));
+                    host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not saved: {0}", T(save.Message))));
                     FailAll("save_failed");
                     return false;
                 }
@@ -125,10 +126,13 @@ namespace RePlays.Highlights {
                 var file = await host.InspectClipAsync(save.Path);
                 if (!file.Exists || !file.Settled || file.SizeBytes <= 0 || file.DurationSec <= 0) {
                     string why = !file.Exists ? "the file never appeared" : !file.Settled ? "the file was still being written" : "the file could not be verified";
+                    string message = !file.Exists ? T("Clip not saved, the file never appeared")
+                        : !file.Settled ? T("Clip not saved, the file was still being written")
+                        : T("Clip not saved, the file could not be verified");
                     host.Log($"Clips not cut, {why}: {save.Path}");
                     // a file that is still being written is left alone; an unusable one is not kept
                     if (file.Exists && file.Settled) host.DeleteClipFile(save.Path);
-                    host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip not saved, " + why));
+                    host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, message));
                     FailAll("file_unusable");
                     return false;
                 }
@@ -149,7 +153,7 @@ namespace RePlays.Highlights {
                     var request = press.Request;
                     if (!plan.Valid) {
                         host.Log($"Clip {request.ShortcutId} not cut: {plan.InvalidReason}");
-                        host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, $"Clip of {Describe(request)} discarded, its moment is not in the saved replay"));
+                        host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, T("Clip discarded: {0}, its moment is not in the saved replay", Describe(request))));
                         press.Done.TrySetResult(new ClipOutcome(false, null, 0, false, false, null, plan.InvalidReason));
                         continue;
                     }
@@ -171,13 +175,15 @@ namespace RePlays.Highlights {
                             failed.Add(request);
                             failReason = outcome.Reason;
                         }
-                        host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, $"Clip of {Describe(request)} could not be cut" + (outcome.TrimFailed ? ", the full replay was kept" : "")));
+                        host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, outcome.TrimFailed
+                            ? T("Clip could not be cut: {0}, the full replay was kept", Describe(request))
+                            : T("Clip could not be cut: {0}", Describe(request))));
                     }
                     else if (outcome.Shortened) {
-                        host.Notify(new HighlightNotice(HighlightNoticeKind.ClipShortened, $"Clip of {Describe(request)} saved with {outcome.ActualSec:0} s, the buffer held less"));
+                        host.Notify(new HighlightNotice(HighlightNoticeKind.ClipShortened, T("Clip saved: {0}, cut to {1} s because the buffer held less", Describe(request), outcome.ActualSec.ToString("0"))));
                     }
                     else {
-                        host.Notify(new HighlightNotice(HighlightNoticeKind.ClipSaved, $"Clip of {Describe(request)} saved"));
+                        host.Notify(new HighlightNotice(HighlightNoticeKind.ClipSaved, T("Clip saved: {0}", Describe(request))));
                     }
                 }
 
@@ -187,12 +193,12 @@ namespace RePlays.Highlights {
             }
             catch (Exception e) {
                 host.Log("Clip save failed: " + e);
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip failed, details were written to the logs"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip failed, details were written to the logs")));
                 FailAll("exception");
                 return false;
             }
         }
 
-        private static string Describe(ClipRequest request) => request.IsFull ? "the whole buffer" : request.Seconds.ToString("0.#") + " s";
+        private static string Describe(ClipRequest request) => request.IsFull ? T("the whole buffer") : request.Seconds.ToString("0.#") + " s";
     }
 }

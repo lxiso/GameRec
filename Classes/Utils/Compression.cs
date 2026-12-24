@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays.Utils {
@@ -23,7 +24,7 @@ namespace RePlays.Utils {
             // a file that already has the name of the result is not ours to write over, or to delete if this fails
             if (File.Exists(compressed.FullPath)) {
                 Logger.WriteLine("The video was not compressed: there is already a file with the name of the result");
-                WebMessage.DisplayModal("Failed to compress the file", "Error", "warning");
+                WebMessage.DisplayModal(T("Failed to compress the file"), T("Error"), "warning");
                 return;
             }
             ProcessStartInfo startInfo = new ProcessStartInfo {
@@ -49,7 +50,7 @@ namespace RePlays.Utils {
                 }
                 catch (Exception ex) {
                     Logger.WriteLine("The video could not be compressed: " + ex);
-                    WebMessage.DisplayModal("Failed to compress the file", "Error", "warning");
+                    WebMessage.DisplayModal(T("Failed to compress the file"), T("Error"), "warning");
                 }
             };
             process.Start();
@@ -57,7 +58,7 @@ namespace RePlays.Utils {
             process.BeginOutputReadLine();
             process.BeginErrorReadLine();
 
-            WebMessage.DisplayToast(process.Id.ToString(), data.game, "Compressing", "none", (long)0, 100);
+            WebMessage.DisplayToast(process.Id.ToString(), data.game, T("Compressing"), "none", (long)0, 100);
         }
 
         static void ffmpeg_input(string e, Process process, string game) {
@@ -70,7 +71,7 @@ namespace RePlays.Utils {
 
             if (e.Contains("frame=") && e.Contains("speed=") && !e.Contains("Lsize=")) {
                 if (FfmpegArgs.ProgressSeconds(e) is double done && fileTime.TryGetValue(process.Id, out double total))
-                    WebMessage.DisplayToast(process.Id.ToString(), game, "Compressing", "none", Convert.ToInt32(done), Convert.ToInt32(total));
+                    WebMessage.DisplayToast(process.Id.ToString(), game, T("Compressing"), "none", Convert.ToInt32(done), Convert.ToInt32(total));
             }
         }
 
@@ -84,7 +85,7 @@ namespace RePlays.Utils {
             if (process.ExitCode != 0 || !File.Exists(filePathCompressed)) {
                 Logger.WriteLine($"The video could not be compressed: ffmpeg ended with {process.ExitCode}");
                 if (File.Exists(filePathCompressed)) File.Delete(compressed.Revalidate().FullPath);
-                WebMessage.DisplayModal("Failed to compress the file", "Error", "warning");
+                WebMessage.DisplayModal(T("Failed to compress the file"), T("Error"), "warning");
                 return;
             }
 
@@ -106,8 +107,8 @@ namespace RePlays.Utils {
             verifyProcess.WaitForExit();
 
             if (compressedFileSize > originalFileSize || compressedFileSize == 0 || !string.IsNullOrWhiteSpace(output)) {
-                if (compressedFileSize == 0 || !string.IsNullOrWhiteSpace(output)) WebMessage.DisplayModal("Failed to compress the file", "Error", "warning");
-                if (compressedFileSize > originalFileSize) WebMessage.DisplayModal("The compressed file turned out to be larger than the original file. We will keep the original file.", "Compression size", "warning");
+                if (compressedFileSize == 0 || !string.IsNullOrWhiteSpace(output)) WebMessage.DisplayModal(T("Failed to compress the file"), T("Error"), "warning");
+                if (compressedFileSize > originalFileSize) WebMessage.DisplayModal(T("The compressed file turned out to be larger than the original file. We will keep the original file."), T("Compression size"), "warning");
                 File.Delete(compressed.Revalidate().FullPath);
                 return;
             }
@@ -118,7 +119,7 @@ namespace RePlays.Utils {
             }
             catch (Exception ex) {
                 Logger.WriteLine($"Error: {ex.Message}");
-                WebMessage.DisplayModal("Failed to compress the file", "Error", "warning");
+                WebMessage.DisplayModal(T("Failed to compress the file"), T("Error"), "warning");
                 return;
             }
 
@@ -131,7 +132,7 @@ namespace RePlays.Utils {
             Logger.WriteLine(t);
             WebMessage.SendMessage(t);
 
-            WebMessage.DisplayModal("Successfully compressed the file from " + GetReadableFileSize(originalFileSize) + " to " + GetReadableFileSize(compressedFileSize), "Success", "success");
+            WebMessage.DisplayModal(T("Successfully compressed the file from {0} to {1}", GetReadableFileSize(originalFileSize), GetReadableFileSize(compressedFileSize)), T("Success"), "success");
 
         }
     }

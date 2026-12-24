@@ -15,6 +15,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
+using static RePlays.Identity.Texts;
 using static RePlays.Utils.Functions;
 
 namespace RePlays {
@@ -43,7 +44,7 @@ namespace RePlays {
 #if DEBUG
                 WebMessage.DisplayModal("Missing obs.dll, make sure to check to wiki to learn how to build libobs", "Warning", "warning");
 #else
-                WebMessage.DisplayModal("Missing obs.dll, recording may not be functional", "Warning", "warning");
+                WebMessage.DisplayModal(T("Missing obs.dll, recording may not be functional"), T("Warning"), "warning");
 #endif
                 if (File.Exists(Path.Join(GetPlaysLtcFolder(), "PlaysTVComm.exe"))) {
                     RecordingService.Start(typeof(PlaysLTCRecorder));
@@ -59,7 +60,14 @@ namespace RePlays {
 
         private void WindowsInterface_Load(object sender, System.EventArgs e) {
             recentLinksMenu = new();
-            recentLinksMenu.Items.Add("Left click to copy to clipboard. Right click to open URL.").Enabled = false;
+            recentLinksMenu.Items.Add("").Enabled = false; // its text is set when the links are listed
+            label1.Text = T("Loading ReClutch");
+            // every time it opens: the language can change while the app is running
+            contextMenuStrip1.Opening += (_, _) => {
+                checkForUpdatesToolStripMenuItem.Text = T("Check for updates");
+                recentLinksToolStripMenuItem.Text = T("Recent links");
+                exitToolStripMenuItem.Text = T("Exit");
+            };
 
             if (SettingsService.Settings.generalSettings.startMinimized) {
                 this.Size = GetScaledWindowSize();
@@ -107,8 +115,8 @@ namespace RePlays {
                 Logger.WriteLine("Prompting user to install WebView2");
                 DialogResult result =
                     MessageBox.Show(
-                        "Microsoft Edge WebView2 Runtime is required to run this application.",
-                        "Missing Microsoft Edge WebView2 Runtime", MessageBoxButtons.OK);
+                        T("Microsoft Edge WebView2 Runtime is required to run this application."),
+                        T("Missing Microsoft Edge WebView2 Runtime"), MessageBoxButtons.OK);
             }
 
             if (webView2 == null || webView2.IsDisposed) {
@@ -261,7 +269,7 @@ namespace RePlays {
         }
 
         private void checkForUpdatesToolStripMenuItem_Click(object sender, System.EventArgs e) {
-            Updater.CheckForUpdates();
+            Updater.CheckForUpdates(UpdateRequest.Look);
         }
 
         bool moving;
@@ -300,6 +308,7 @@ namespace RePlays {
                 return;
             }
 
+            itemCollection[0].Text = T("Left click to copy to clipboard. Right click to open URL.");
             for (int i = 1; i < itemCollection.Count; i++) {
                 itemCollection.RemoveAt(i);
             }

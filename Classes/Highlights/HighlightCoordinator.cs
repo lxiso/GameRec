@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
+using static RePlays.Identity.Texts;
 
 namespace RePlays.Highlights {
     public sealed record ReplaySaveResult(bool Success, string Path, DateTime RequestedAt, string Message) {
@@ -230,7 +231,7 @@ namespace RePlays.Highlights {
             }
             if (refused) {
                 host.Log("Manual save refused, the recording is ending");
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Bookmark not saved, the recording is ending"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Bookmark not saved, the recording is ending")));
                 request.Done.TrySetResult(false);
             }
             return request;
@@ -296,8 +297,10 @@ namespace RePlays.Highlights {
         private bool KeepOrReport(HighlightEvent ev, bool recordingEnding) {
             if (!recordingEnding && IsRecoverable(ev)) return true;
             host.Log($"Manual marker {ev.EventId} lost (at {ev.R:0.#}s)");
-            string why = recordingEnding ? "the recording ended before it could be saved" : "its moment is no longer in the replay buffer";
-            host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, "A manual bookmark could not be saved, " + why));
+            string message = recordingEnding
+                ? T("A manual bookmark could not be saved, the recording ended before it could be saved")
+                : T("A manual bookmark could not be saved, its moment is no longer in the replay buffer");
+            host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, message));
             return false;
         }
 
@@ -339,7 +342,9 @@ namespace RePlays.Highlights {
                 int count = group.Events.Count;
                 host.Log($"Auto clip lost, {count} event(s) at {group.FirstR:0.#}s are older than the replay buffer (now {nowR:0.#}s)");
                 host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded,
-                    $"{count} auto highlight event(s) could not be saved, they were older than the replay buffer"));
+                    count == 1
+                        ? T("1 auto highlight event could not be saved, it was older than the replay buffer")
+                        : T("{0} auto highlight events could not be saved, they were older than the replay buffer", count)));
             }
 
             // the presses of this save, and the markers an earlier failed save kept
@@ -367,7 +372,7 @@ namespace RePlays.Highlights {
             }
             catch (Exception e) {
                 host.Log("Auto clip failed: " + e);
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Auto clip failed, details were written to the logs"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Auto clip failed, details were written to the logs")));
                 return SaveOutcome.Failed;
             }
         }
@@ -380,21 +385,21 @@ namespace RePlays.Highlights {
             double expected = ClipPlanner.ExpectedLength(R(host.Now), host.ReplayBufferDurationSec);
             if (!manualOnly && expected < settings.minClipSec) {
                 host.Log($"Auto clip skipped, the buffer holds about {expected:0.#}s");
-                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, "Auto clip skipped, not enough recorded yet"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, T("Auto clip skipped, not enough recorded yet")));
                 return SaveOutcome.Failed;
             }
 
             long? free = host.GetFreeBytes();
             if (free != null && !ClipPlanner.HasRoom(free.Value, host.ReplayBufferSizeMb)) {
                 host.Log($"Clip skipped, {free.Value / 1024 / 1024} MB free");
-                host.Notify(new HighlightNotice(HighlightNoticeKind.NoSpace, "Clip not saved, there is not enough free disk space"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.NoSpace, T("Clip not saved, there is not enough free disk space")));
                 return SaveOutcome.Failed;
             }
 
             var save = await host.SaveReplayBufferAsync();
             if (!save.Success) {
                 host.Log("Clip not saved: " + save.Message);
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip not saved: " + save.Message));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not saved: {0}", T(save.Message))));
                 return SaveOutcome.Failed;
             }
 
@@ -402,19 +407,19 @@ namespace RePlays.Highlights {
             if (!file.Exists) {
                 // nothing to delete: the path was reported but no file ever showed up
                 host.Log($"Clip file never appeared: {save.Path}");
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip not saved, the file never appeared"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not saved, the file never appeared")));
                 return SaveOutcome.Failed;
             }
             if (!file.Settled) {
                 // a writer may still be active: the file is left alone
                 host.Log($"Clip file is still being written, left in place: {save.Path}");
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip not verified, the file was still being written and was left in place"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not verified, the file was still being written and was left in place")));
                 return SaveOutcome.Failed;
             }
             if (file.SizeBytes <= 0 || file.DurationSec <= 0) {
                 host.Log($"Clip file is not usable: {save.Path}");
                 host.DeleteClipFile(save.Path);
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Clip not saved, the file could not be verified"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Clip not saved, the file could not be verified")));
                 return SaveOutcome.Failed;
             }
 
@@ -428,13 +433,13 @@ namespace RePlays.Highlights {
             if (manualOnly && manualMissing) {
                 host.Log("Manual clip discarded, its marker is outside the saved file");
                 host.DeleteClipFile(save.Path);
-                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, "Bookmark clip discarded, its moment is not in the saved replay"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, T("Bookmark clip discarded, its moment is not in the saved replay")));
                 return SaveOutcome.Failed;
             }
             if (!plan.Valid && !manualOnly) {
                 host.Log($"Auto clip discarded: {plan.InvalidReason}");
                 host.DeleteClipFile(save.Path);
-                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, "Auto clip discarded: " + plan.InvalidReason));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipDiscarded, T("Auto clip discarded: {0}", T(plan.InvalidReason))));
                 return SaveOutcome.Failed;
             }
 
@@ -469,7 +474,7 @@ namespace RePlays.Highlights {
             }
             catch (Exception e) {
                 host.Log("Auto clip failed: " + e);
-                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, "Auto clip failed, details were written to the logs"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.SaveFailed, T("Auto clip failed, details were written to the logs")));
             }
         }
 
@@ -491,14 +496,14 @@ namespace RePlays.Highlights {
             if (manualOnly) return;
 
             int autoMarkers = plan.Markers.Count(m => m.Source == "auto");
-            string events = autoMarkers == 1 ? "1 event" : autoMarkers + " events";
-            string missing = droppedAuto > 0 ? $", {droppedAuto} more could not be included" : "";
+            string saved = autoMarkers == 1 ? T("Auto clip saved with 1 event") : T("Auto clip saved with {0} events", autoMarkers);
+            string missing = droppedAuto > 0 ? T(", {0} more could not be included", droppedAuto) : "";
             if (plan.Shortened || droppedAuto > 0) {
-                string why = plan.Shortened ? $", shorter than requested ({plan.ShortenedReason})" : "";
-                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipShortened, $"Auto clip saved with {events}{why}{missing}"));
+                string why = plan.Shortened ? T(", shorter than requested ({0})", ShortenedReason(plan.ShortenedReason)) : "";
+                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipShortened, saved + why + missing));
             }
             else {
-                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipSaved, $"Auto clip saved with {events}"));
+                host.Notify(new HighlightNotice(HighlightNoticeKind.ClipSaved, saved));
             }
         }
     }

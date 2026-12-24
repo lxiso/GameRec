@@ -2,6 +2,7 @@ using RePlays.Capture;
 using RePlays.Utils;
 using System;
 using System.Collections.Concurrent;
+using static RePlays.Identity.Texts;
 
 namespace RePlays.Services {
     // a press of a clip shortcut, on the thread of the input hook: it only checks that a clip can be made,
@@ -16,7 +17,7 @@ namespace RePlays.Services {
             DateTime now = DateTime.Now;
             if (!RecordingService.IsRecording || !HighlightService.ReplayBufferRecording) {
                 Logger.WriteLine($"Clip shortcut {shortcutId} ignored, there is no replay buffer recording");
-                Notify.Toast("Clip shortcuts need a recording with the replay buffer on");
+                Notify.Toast(T("Clip shortcuts need a recording with the replay buffer on"), T("Clip"));
                 return;
             }
             if (lastPress.TryGetValue(shortcutId, out var last) && now - last < Debounce) return;
@@ -61,7 +62,7 @@ namespace RePlays.Services {
             if (!TryBalloon(title, clean, withWindow: true)) WebMessage.DisplayModal(clean, title, "none");
         }
 
-        public static void Toast(string message, string title = "Clip") {
+        public static void Toast(string message, string title) {
             string clean = message.Replace('"', '\'').Replace('\\', '/');
             if (TryBalloon(title, clean)) return;
             WebMessage.DisplayModal(clean, title, "none");
