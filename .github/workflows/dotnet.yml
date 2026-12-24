@@ -4,7 +4,7 @@ name: Build and Draft Nightly Release
 
 # Controls when the workflow will run
 on:
-  # there is no nightly schedule until the first release of GameRec
+  # there is no nightly schedule until the first release of Playreel
   # Allows you to run this workflow manually from the Actions tab
   workflow_dispatch:
 
@@ -74,7 +74,7 @@ jobs:
   build:
     needs: prep
     runs-on: windows-2022
-    name: Build GameRec
+    name: Build Playreel
 
     permissions:
       contents: write
@@ -126,13 +126,13 @@ jobs:
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build GameRec
+      - name: Build Playreel
         env:
           CI: false
         run: dotnet publish /p:Configuration=Release /p:Version=${{needs.prep.outputs.version}} /p:UpdateChannel=Nightly /p:PublishProfile=FolderProfile -v d
 
       - name: Append version to setup file
-        run: ren ./bin/Deployment/Releases/GameRec-win-Setup.exe GameRecSetup-${{needs.prep.outputs.version}}.exe
+        run: ren ./bin/Deployment/Releases/Playreel-win-Setup.exe PlayreelSetup-${{needs.prep.outputs.version}}.exe
 
       # the new packages are uploaded before anything is deleted or the tag is moved,
       # so a failure in the steps below leaves the previous nightly intact and
@@ -145,14 +145,14 @@ jobs:
           prerelease: true
           # the notes are written by the step below, once the tag has moved
           generate_release_notes: false
-          name: ${{ format('Nightly GameRec v{0}', needs.prep.outputs.version )}}
+          name: ${{ format('Nightly Playreel v{0}', needs.prep.outputs.version )}}
           body: "Nightly release, built with the latest and potentially breaking changes, test at your own risk."
           files: |
             ./bin/Deployment/Releases/RELEASES
             ./bin/Deployment/Releases/releases.win.json
-            ./bin/Deployment/Releases/GameRecSetup-${{needs.prep.outputs.version}}.exe
-            ./bin/Deployment/Releases/GameRec-${{needs.prep.outputs.version}}-full.nupkg
-            ./bin/Deployment/Releases/GameRec-${{needs.prep.outputs.version}}-delta.nupkg
+            ./bin/Deployment/Releases/PlayreelSetup-${{needs.prep.outputs.version}}.exe
+            ./bin/Deployment/Releases/Playreel-${{needs.prep.outputs.version}}-full.nupkg
+            ./bin/Deployment/Releases/Playreel-${{needs.prep.outputs.version}}-delta.nupkg
 
       # only moved once the release is up, so the "no new commits" check in prep
       # keeps retrying commits that a failed run never shipped
@@ -189,8 +189,8 @@ jobs:
         shell: bash
         run: |
           gh release view nightly --json assets --jq '.assets[].name' \
-            | grep -E '^GameRec-.*\.nupkg$' \
-            | { grep -v -F -e "GameRec-${{needs.prep.outputs.version}}-full.nupkg" -e "GameRec-${{needs.prep.outputs.version}}-delta.nupkg" || true; } \
+            | grep -E '^Playreel-.*\.nupkg$' \
+            | { grep -v -F -e "Playreel-${{needs.prep.outputs.version}}-full.nupkg" -e "Playreel-${{needs.prep.outputs.version}}-delta.nupkg" || true; } \
             | while read -r asset; do
                 echo "Deleting $asset"
                 gh release delete-asset nightly "$asset" --yes
@@ -204,7 +204,7 @@ jobs:
         shell: bash
         run: |
           gh release view nightly --json assets --jq '.assets[].name' \
-            | grep -E '^GameRecSetup-[0-9]+(\.[0-9]+)+\.exe$' \
+            | grep -E '^PlayreelSetup-[0-9]+(\.[0-9]+)+\.exe$' \
             | sort -V \
             | head -n -3 \
             | while read -r asset; do

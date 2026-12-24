@@ -3,17 +3,27 @@ using System.Collections.Generic;
 using System.IO;
 
 namespace RePlays.Identity {
-    // brings the data of an installed RePlays (settings, library, projects) to the folder of GameRec, once. RePlays may
-    // still be in use: nothing of it is changed or removed, and what it has open is read all the same
+    // brings the data (settings, library, projects) of the app under its former name, or else of an installed RePlays, to
+    // the folder of Playreel, once. The other app may still be in use: nothing of it is changed or removed, and what it
+    // has open is read all the same
     public static class DataFolderImport {
         // copied last. A copy that was interrupted has none, so the next start does it again
         public const string SettingsFile = "userSettings.json";
 
         // made again when they are needed
         static readonly HashSet<string> notCopied = new(StringComparer.OrdinalIgnoreCase) { "logs.txt", "preview-cache" };
-        // the profile of the interface. RePlays holds some of its files so that nobody else can read them, and it works
-        // without them
+        // the profile of the interface. An open app holds some of its files so that nobody else can read them, and the
+        // copy works without them
         const string WebViewProfile = "EBWebView";
+
+        // the first folder with data is the one used, even when it could not be copied: an older one would take its place
+        // for good, because this is only done while there are no settings
+        public static string RunFirst(IEnumerable<string> sources, string destination) {
+            foreach (string source in sources) {
+                if (Run(source, destination) is { } done) return done;
+            }
+            return null;
+        }
 
         // null when there was nothing to do, otherwise what to write to the log
         public static string Run(string source, string destination) {
@@ -24,10 +34,10 @@ namespace RePlays.Identity {
                 Copy(source, destination, top: true, optional: false, ref skipped);
                 CopyFile(Path.Combine(source, SettingsFile), Path.Combine(destination, SettingsFile));
                 string note = skipped == 0 ? "" : $" ({skipped} files of the interface profile were in use and left out)";
-                return $"Copied the data of RePlays from {source} to {destination}{note}";
+                return $"Copied the data from {source} to {destination}{note}";
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) {
-                return $"Could not copy the data of RePlays from {source} to {destination}: {e.Message}";
+                return $"Could not copy the data from {source} to {destination}: {e.Message}";
             }
         }
 

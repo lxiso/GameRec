@@ -43,7 +43,7 @@ namespace RePlays {
             // notifyIcon1
             // 
             notifyIcon1.ContextMenuStrip = contextMenuStrip1;
-            notifyIcon1.Text = "GameRec";
+            notifyIcon1.Text = "Playreel";
             notifyIcon1.Visible = true;
             notifyIcon1.DoubleClick += notifyIcon1_DoubleClick;
             // 
@@ -105,7 +105,7 @@ namespace RePlays {
             label1.Name = "label1";
             label1.Size = new System.Drawing.Size(276, 54);
             label1.TabIndex = 4;
-            label1.Text = "Loading GameRec";
+            label1.Text = "Loading Playreel";
             label1.TextAlign = System.Drawing.ContentAlignment.MiddleCenter;
             // 
             // WindowsInterface
@@ -122,7 +122,7 @@ namespace RePlays {
             Margin = new System.Windows.Forms.Padding(3, 2, 3, 2);
             Name = "WindowsInterface";
             StartPosition = System.Windows.Forms.FormStartPosition.CenterScreen;
-            Text = "GameRec";
+            Text = "Playreel";
             FormClosing += WindowsInterface_FormClosing;
             Load += WindowsInterface_Load;
             MouseDown += WindowsInterface_MouseDown;

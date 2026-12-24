@@ -12,7 +12,7 @@ namespace RePlays.Tests {
         [InlineData(@"C:\Windows\explorer.exe", false, false, false)]
         [InlineData(@"C:\Windows\explorer.exe", true, false, true)]
         [InlineData(@"C:\Windows Games\game.exe", false, false, true)]
-        [InlineData(@"D:\GameRec\RePlays.exe", true, true, false)]
+        [InlineData(@"D:\Playreel\RePlays.exe", true, true, false)]
         public void TheShortcutRecordsAnythingButWindowsAndThisApp(string exe, bool listed, bool thisApp, bool expected) {
             Assert.Equal(expected, RecordingModePolicy.ShortcutAdmits(exe, listed, thisApp));
         }

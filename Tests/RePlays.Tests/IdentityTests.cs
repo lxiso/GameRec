@@ -7,16 +7,16 @@ namespace RePlays.Tests {
     public class AppIdentityTests {
         [Fact]
         public void NothingIsReadFromTheRepositoryOfRePlays() {
-            Assert.Equal("https://github.com/lxiso/GameRec", AppIdentity.RepositoryUrl);
-            Assert.Equal("https://api.github.com/repos/lxiso/GameRec/contents/Resources/detections/a.json", AppIdentity.DetectionsApiUrl("a.json"));
-            Assert.Equal("https://raw.githubusercontent.com/lxiso/GameRec/main/Resources/detections/a.json", AppIdentity.DetectionsDownloadUrl("a.json"));
+            Assert.Equal("https://github.com/lxiso/Playreel", AppIdentity.RepositoryUrl);
+            Assert.Equal("https://api.github.com/repos/lxiso/Playreel/contents/Resources/detections/a.json", AppIdentity.DetectionsApiUrl("a.json"));
+            Assert.Equal("https://raw.githubusercontent.com/lxiso/Playreel/main/Resources/detections/a.json", AppIdentity.DetectionsDownloadUrl("a.json"));
         }
 
         // both apps open at the same time: what only one of them can hold is not shared
         [Fact]
         public void WhatOnlyOneAppCanHoldIsNotTheOneOfRePlays() {
             Assert.NotEqual(@"Global\RePlays", AppIdentity.InstanceMutex);
-            Assert.NotEqual(AppIdentity.RePlaysDataFolder, AppIdentity.DataFolder);
+            Assert.DoesNotContain(AppIdentity.DataFolder, AppIdentity.FormerDataFolders);
             int[] ports = [AppIdentity.InstancePort, AppIdentity.WebServerPort, AppIdentity.Cs2Port];
             Assert.Equal(3, new System.Collections.Generic.HashSet<int>(ports).Count);
             Assert.DoesNotContain(ports, port => port is 3333 or 3001 or 1337);
@@ -35,7 +35,7 @@ namespace RePlays.Tests {
     public sealed class DataFolderImportTests : IDisposable {
         readonly string root = Directory.CreateTempSubdirectory("gamerec-import").FullName;
         string Source => Path.Combine(root, "RePlays");
-        string Destination => Path.Combine(root, "GameRec");
+        string Destination => Path.Combine(root, "Playreel");
 
         public void Dispose() => Directory.Delete(root, true);
 
@@ -68,13 +68,52 @@ namespace RePlays.Tests {
         }
 
         [Fact]
-        public void DoesNotTouchTheSettingsGameRecAlreadyHas() {
+        public void DoesNotTouchTheSettingsPlayreelAlreadyHas() {
             Write("userSettings.json", "of RePlays");
             Directory.CreateDirectory(Destination);
-            File.WriteAllText(Path.Combine(Destination, "userSettings.json"), "of GameRec");
+            File.WriteAllText(Path.Combine(Destination, "userSettings.json"), "of Playreel");
 
             Assert.Null(DataFolderImport.Run(Source, Destination));
+            Assert.Equal("of Playreel", Read("userSettings.json"));
+        }
+
+        // both are there: the data of the former name is the newer one, it was made from RePlays
+        [Fact]
+        public void TheDataOfTheFormerNameComesBeforeTheOneOfRePlays() {
+            Write("userSettings.json", "of RePlays");
+            string former = Path.Combine(root, "GameRec");
+            Directory.CreateDirectory(Path.Combine(former, "projects"));
+            File.WriteAllText(Path.Combine(former, "userSettings.json"), "of GameRec");
+            File.WriteAllText(Path.Combine(former, "projects", "a.json"), "project");
+            Assert.Equal(["GameRec", "RePlays"], AppIdentity.FormerDataFolders);
+
+            Assert.Contains(former, DataFolderImport.RunFirst([former, Source], Destination));
+
             Assert.Equal("of GameRec", Read("userSettings.json"));
+            Assert.Equal("project", Read("projects/a.json"));
+            Assert.Equal("of GameRec", File.ReadAllText(Path.Combine(former, "userSettings.json")));
+            Assert.True(File.Exists(Path.Combine(former, "projects", "a.json")));
+        }
+
+        [Fact]
+        public void UsesRePlaysWhenThereIsNoFormerName() {
+            Write("userSettings.json", "of RePlays");
+            Assert.StartsWith("Copied", DataFolderImport.RunFirst([Path.Combine(root, "GameRec"), Source], Destination));
+            Assert.Equal("of RePlays", Read("userSettings.json"));
+        }
+
+        [Fact]
+        public void DoesNotFallBackToRePlaysWhenTheFormerDataCannotBeCopied() {
+            Write("userSettings.json", "of RePlays");
+            string former = Path.Combine(root, "GameRec");
+            Directory.CreateDirectory(former);
+            string locked = Path.Combine(former, "store.json");
+            File.WriteAllText(Path.Combine(former, "userSettings.json"), "of GameRec");
+            File.WriteAllText(locked, "library");
+            using (new FileStream(locked, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) {
+                Assert.StartsWith("Could not copy", DataFolderImport.RunFirst([former, Source], Destination));
+            }
+            Assert.False(File.Exists(Path.Combine(Destination, "userSettings.json")));
         }
 
         [Fact]

@@ -21,10 +21,10 @@ namespace RePlays.Tests {
         public void ThePackageAndTheReleaseHaveTheSameName() {
             string root = AppContext.BaseDirectory;
             while (!File.Exists(Path.Combine(root, "RePlays.csproj"))) root = Path.GetDirectoryName(root);
-            Assert.Contains("--packId GameRec --packTitle GameRec ", File.ReadAllText(Path.Combine(root, "RePlays.csproj")));
+            Assert.Contains("--packId Playreel --packTitle Playreel ", File.ReadAllText(Path.Combine(root, "RePlays.csproj")));
             string release = File.ReadAllText(Path.Combine(root, ".github/workflows/release.yml"));
-            Assert.Contains("Releases/GameRec-win-Setup.exe", release);
-            Assert.Contains("Releases/GameRec-${{needs.prep.outputs.version}}-full.nupkg", release);
+            Assert.Contains("Releases/Playreel-win-Setup.exe", release);
+            Assert.Contains("Releases/Playreel-${{needs.prep.outputs.version}}-full.nupkg", release);
             Assert.Contains("Releases/releases.win.json", release);
         }
     }

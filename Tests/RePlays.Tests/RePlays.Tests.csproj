@@ -15,7 +15,7 @@
   <ItemGroup>
     <Compile Include="..\..\Classes\Highlights\*.cs" LinkBase="Highlights" />
     <Compile Include="..\..\Classes\Capture\*.cs" LinkBase="Capture" />
-    <!-- the names and ports that tell GameRec from RePlays, and the copy of the data of an installed RePlays -->
+    <!-- the names and ports that tell Playreel from RePlays, and the copy of the data of an installed RePlays -->
     <Compile Include="..\..\Classes\Identity\*.cs" LinkBase="Identity" />
     <!-- stage 5: the rules of the game integrations (no network, no disk, no clock) -->
     <Compile Include="..\..\Classes\Integrations\Core\*.cs" LinkBase="Integrations" />

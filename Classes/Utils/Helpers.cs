@@ -145,9 +145,10 @@ namespace RePlays.Utils {
 
         // settings, logs, detections and the webview profile. they used to live in the install
         // folder (cfg next to the current version), which velopack's setup wipes when it installs
-        // over an existing install. an installed GameRec keeps them in the roaming AppData folder
-        // (AppData/Roaming/GameRec) instead and moves what it finds in the old place there once.
-        // the data of an installed RePlays is copied there too, RePlays keeps its own (see DataFolderImport).
+        // over an existing install. an installed Playreel keeps them in the roaming AppData folder
+        // (AppData/Roaming/Playreel) instead and moves what it finds in the old place there once.
+        // the data of the app under its former name, or of an installed RePlays, is copied there too and
+        // stays where it was (see DataFolderImport).
         // a development build is not installed and keeps using the cfg folder next to its output
         public static string GetCfgFolder() {
             lock (cfgFolderLock) {
@@ -175,7 +176,7 @@ namespace RePlays.Utils {
                         moved = $"Could not move the cfg folder from {legacyDir} to {dir}: {exception.Message}";
                     }
                 }
-                moved ??= DataFolderImport.Run(Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), AppIdentity.RePlaysDataFolder), dir);
+                moved ??= DataFolderImport.RunFirst(AppIdentity.FormerDataFolders.Select(name => Path.Join(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), name)), dir);
                 Directory.CreateDirectory(dir);
                 cfgFolder = dir;
                 if (moved != null) Logger.WriteLine(moved);

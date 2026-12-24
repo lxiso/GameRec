@@ -25,7 +25,7 @@
     <DisableWinExeOutputInference>true</DisableWinExeOutputInference>
     <SpaRoot>ClientApp\</SpaRoot>
     <ApplicationIcon>Resources\logo.ico</ApplicationIcon>
-    <RepositoryUrl>https://github.com/lxiso/GameRec</RepositoryUrl>
+    <RepositoryUrl>https://github.com/lxiso/Playreel</RepositoryUrl>
     <DebugSymbols>true</DebugSymbols>
     <DebugType>embedded</DebugType>
   </PropertyGroup>
@@ -192,7 +192,7 @@
       <!-- a full path without the trailing separator, which would otherwise escape the closing quote -->
       <VelopackPackDir>$([System.IO.Path]::GetFullPath('$(PublishDir)', '$(MSBuildProjectDirectory)').TrimEnd('\'))</VelopackPackDir>
     </PropertyGroup>
-    <Exec Command="dotnet vpk pack --packId GameRec --packTitle GameRec --packAuthors lxiso --packVersion $(Version) --packDir &quot;$(VelopackPackDir)&quot; --mainExe RePlays.exe --icon &quot;$(MSBuildProjectDirectory)\Resources\logo.ico&quot; --splashImage &quot;$(MSBuildProjectDirectory)\Resources\loading.gif&quot; --outputDir &quot;$(MSBuildProjectDirectory)\bin\Deployment\Releases&quot; --noPortable" />
+    <Exec Command="dotnet vpk pack --packId Playreel --packTitle Playreel --packAuthors lxiso --packVersion $(Version) --packDir &quot;$(VelopackPackDir)&quot; --mainExe RePlays.exe --icon &quot;$(MSBuildProjectDirectory)\Resources\logo.ico&quot; --splashImage &quot;$(MSBuildProjectDirectory)\Resources\loading.gif&quot; --outputDir &quot;$(MSBuildProjectDirectory)\bin\Deployment\Releases&quot; --noPortable" />
   </Target>
 
   <ItemGroup>
