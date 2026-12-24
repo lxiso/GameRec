@@ -24,4 +24,6 @@ Start-Sleep 1; Shot '2-after'
 "== log"; Get-Content "$data\logs.txt"
 Copy-Item "$data\userSettings.json","$data\logs.txt" $out -EA SilentlyContinue
 "== crash events"; Get-WinEvent -FilterHashtable @{LogName='Application';Level=2;StartTime=(Get-Date).AddMinutes(-10)} -EA SilentlyContinue | % { $_.ProviderName + ': ' + $_.Message.Substring(0,[math]::Min(600,$_.Message.Length)) }
+
+foreach($n in '0-setup','1-open','2-after'){ $f="$out\$n.png"; if(Test-Path $f){ $i=[Drawing.Image]::FromFile($f); $s=New-Object IO.MemoryStream; $i.Save($s,[Drawing.Imaging.ImageFormat]::Jpeg); $b=[Convert]::ToBase64String($s.ToArray()); for($k=0;$k -lt $b.Length;$k+=4000){ "IMG|$n|"+$b.Substring($k,[math]::Min(4000,$b.Length-$k)) } } }
 exit 0
