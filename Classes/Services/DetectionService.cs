@@ -215,7 +215,8 @@ namespace RePlays.Services {
 
             if (!autoRecord) {
                 // This is a manual/forced record event so lets just yolo it and assume user knows best
-                RecordingService.SetCurrentSession(processId, windowHandle, gameTitle, executablePath);
+                gameTitle = TitleOf(gameTitle, fileName, windowHandle);
+                RecordingService.SetCurrentSession(processId, windowHandle, gameTitle, executablePath, gameDetection.forceDisplayCapture, byShortcut: true);
                 Logger.WriteLine($"Forced record start: {detailedWindowStr}, prepared to record");
                 return true;
             }
@@ -266,26 +267,7 @@ namespace RePlays.Services {
                     );
                     if (!isWhitelistedClass && !isUserWhitelisted) return false;
                 }
-                // Set game title to executable. Better than Game Unknown
-                if (gameDetection.gameTitle == "Game Unknown" && !string.IsNullOrWhiteSpace(fileName)) {
-                    gameTitle = fileName;
-                    Logger.WriteLine($"Game title set to executable name: {gameTitle}");
-                }
-                // If game title is still unknown, that means filename could not be retrieved.
-                // The issue is mostly due to anti-cheat not allowing us to retrieve the filename.
-                // We can try to get the name of the game window title as another fallback, but
-                // it could prove not 100% reliable if the anticheat also blocks access to window handle.
-                // ...
-                // A future approach (for Steam games) could be to access the registry key:
-                //      HKEY_CURRENT_USER\SOFTWARE\Valve\Steam
-                // and read the 'RunningAppID', then do a lookup for a name.
-                if (gameDetection.gameTitle == "Game Unknown") {
-                    string windowTitle = WindowService.GetWindowTitle(windowHandle).Trim();
-                    if (!string.IsNullOrWhiteSpace(windowTitle)) {
-                        gameTitle = windowTitle;
-                        Logger.WriteLine($"Game title set to window title: {gameTitle}");
-                    }
-                }
+                gameTitle = TitleOf(gameDetection.gameTitle, fileName, windowHandle);
                 if (candidateOnly) {
                     SourceSwitchService.AddCandidate(new CaptureTarget(CaptureSourceKind.Game, processId, executablePath, WindowService.GetWindowTitle(windowHandle), className, GameName: gameTitle), windowHandle);
                     return true;
@@ -298,6 +280,28 @@ namespace RePlays.Services {
                 if (allowed) RecordingService.StartRecording(false);
             }
             return isGame;
+        }
+
+        // the title a session has: the one of the detections or, for a game that is not in them, the best name there is
+        private static string TitleOf(string detectedTitle, string fileName, nint windowHandle) {
+            if (detectedTitle != "Game Unknown") return detectedTitle;
+            // Set game title to executable. Better than Game Unknown
+            if (!string.IsNullOrWhiteSpace(fileName)) {
+                Logger.WriteLine($"Game title set to executable name: {fileName}");
+                return fileName;
+            }
+            // If game title is still unknown, that means filename could not be retrieved.
+            // The issue is mostly due to anti-cheat not allowing us to retrieve the filename.
+            // We can try to get the name of the game window title as another fallback, but
+            // it could prove not 100% reliable if the anticheat also blocks access to window handle.
+            // ...
+            // A future approach (for Steam games) could be to access the registry key:
+            //      HKEY_CURRENT_USER\SOFTWARE\Valve\Steam
+            // and read the 'RunningAppID', then do a lookup for a name.
+            string windowTitle = WindowService.GetWindowTitle(windowHandle).Trim();
+            if (string.IsNullOrWhiteSpace(windowTitle)) return detectedTitle;
+            Logger.WriteLine($"Game title set to window title: {windowTitle}");
+            return windowTitle;
         }
 
         public static bool HasBadWordInClassName(IntPtr windowHandle) {

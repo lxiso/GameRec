@@ -1,3 +1,4 @@
+using RePlays.Capture;
 using RePlays.Highlights;
 using RePlays.Recorders;
 using RePlays.Utils;
@@ -92,8 +93,8 @@ namespace RePlays.Services {
             Logger.WriteLine($"Session switched to [{pid}][{gameTitle}]");
         }
 
-        public static void SetCurrentSession(int pid, nint windowHandle, string gameTitle, string exeFile, bool forceDisplayCapture = false) {
-            if ((IsRecording || IsPreRecording) && !IsRestarting) {
+        public static void SetCurrentSession(int pid, nint windowHandle, string gameTitle, string exeFile, bool forceDisplayCapture = false, bool byShortcut = false) {
+            if (!SessionGate.CanReplace(IsRecording, IsPreRecording, IsRestarting, byShortcut)) {
                 Logger.WriteLine($"Cannot set current session, active recording session in progress [{currentSession.Pid}][{currentSession.GameTitle}]");
                 return;
             }
