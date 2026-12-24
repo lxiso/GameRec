@@ -2,12 +2,12 @@ using RePlays.Capture;
 using Xunit;
 
 namespace RePlays.Tests {
-    public class StoppedGameTests {
+    public class StoppedGamesTests {
         const string Exe = @"C:\Games\game.exe";
 
         [Fact]
         public void AStoppedGameDoesNotStartByItselfWhileItIsOpen() {
-            var stopped = new StoppedGame();
+            var stopped = new StoppedGames();
             Assert.False(stopped.Holds(10, Exe));
             stopped.Stop(10, Exe);
             Assert.True(stopped.Holds(10, Exe));
@@ -17,19 +17,30 @@ namespace RePlays.Tests {
 
         [Fact]
         public void AnotherGameOrTheSameOneOpenedAgainStarts() {
-            var stopped = new StoppedGame();
+            var stopped = new StoppedGames();
             stopped.Stop(10, Exe);
             Assert.False(stopped.Holds(11, Exe));
             Assert.True(stopped.Holds(10, Exe));
-            stopped.Closed(11);
+            stopped.Release(11);
             Assert.True(stopped.Holds(10, Exe));
-            stopped.Closed(10);
+            stopped.Release(10);
             Assert.False(stopped.Holds(10, Exe));
         }
 
         [Fact]
+        public void EveryStoppedGameIsRememberedUntilItCloses() {
+            var stopped = new StoppedGames();
+            stopped.Stop(20, @"C:\Games\b.exe");
+            stopped.Stop(10, Exe);
+            Assert.True(stopped.Holds(20, @"C:\Games\b.exe"));
+            stopped.Release(10);
+            Assert.False(stopped.Holds(10, Exe));
+            Assert.True(stopped.Holds(20, @"C:\Games\b.exe"));
+        }
+
+        [Fact]
         public void AnIdGivenToAnotherProgramIsNotTheGame() {
-            var stopped = new StoppedGame();
+            var stopped = new StoppedGames();
             stopped.Stop(10, Exe);
             Assert.False(stopped.Holds(10, @"C:\Games\other.exe"));
             Assert.False(stopped.Holds(10, Exe));
@@ -37,15 +48,15 @@ namespace RePlays.Tests {
 
         [Fact]
         public void StartingByHandForgetsIt() {
-            var stopped = new StoppedGame();
+            var stopped = new StoppedGames();
             stopped.Stop(10, Exe);
-            stopped.Clear();
+            stopped.Release(10);
             Assert.False(stopped.Holds(10, Exe));
         }
 
         [Fact]
         public void TheDesktopIsNoGame() {
-            var stopped = new StoppedGame();
+            var stopped = new StoppedGames();
             stopped.Stop(0, null);
             Assert.False(stopped.Holds(0, ""));
         }

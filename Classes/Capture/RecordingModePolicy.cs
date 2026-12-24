@@ -26,6 +26,11 @@ namespace RePlays.Capture {
             return globalMode;
         }
 
+        // what the shortcut may record, whatever the mode: anything but this app and the programs of Windows
+        // (the desktop, the task manager), unless the user listed one of them
+        public static bool ShortcutAdmits(string exe, bool userListed, bool isThisApp) =>
+            !isThisApp && (userListed || exe == null || !exe.StartsWith(@"c:\windows\", StringComparison.OrdinalIgnoreCase));
+
         // whitelist mode only takes the games the user listed
         public static bool Admits(string effectiveMode, bool userWhitelisted) => effectiveMode != "whitelist" || userWhitelisted;
 

@@ -92,6 +92,14 @@ namespace RePlays.Capture {
         }
     }
 
+    // who a recording is of can change until it runs, and only by who is starting it: a game detected meanwhile
+    // does not take the place of the one that is starting, while the shortcut chooses its game after its own
+    // start began. Without this the recording keeps the previous session, and does not end with the game
+    public static class SessionGate {
+        public static bool CanReplace(bool recording, bool starting, bool restarting, bool byShortcut) =>
+            restarting || (!recording && (!starting || byShortcut));
+    }
+
     // a start that leaves nothing behind: whatever the attempt opened is released when it does not end
     // started, whether it said no or threw, so the next attempt begins from a clean state
     public static class StartAttempt {
