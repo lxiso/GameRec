@@ -37,3 +37,5 @@ RePlays came together in homage to [Plays.tv](https://en.wikipedia.org/wiki/Play
 This software is not sponsored by or affiliated with Plays.tv or its affiliates.
 
 GameRec is licensed under the terms of the [GNU General Public License, version 3](LICENSE), the license of RePlays.
+
+The interface uses the [Archivo](https://github.com/Omnibus-Type/Archivo) font, licensed under the SIL Open Font License 1.1. Its text goes with every build, in `ClientApp/build/licenses`.
