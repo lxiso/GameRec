@@ -118,9 +118,13 @@ call :copy "%OBS_INSTALL_PREFIX%\rundir\Release\obs-plugins" "%OBS_RUNDIR%\obs-p
 call :copy "%OBS_INSTALL_PREFIX%\rundir\Release\data" "%OBS_RUNDIR%\data" /E /IS /IT /XF *.ini *.pdb || goto :error
 :: copy win-capture from official release to our build (because we need signed files for better compatibility)
 call :copy "%OBS_STUDIO_RELEASE_DIR%\data\obs-plugins\win-capture" "%OBS_RUNDIR%\data\obs-plugins\win-capture" /E /IS /IT /XF *.ini *.pdb || goto :error
-:: the encoder probes and the muxer are spawned as separate processes, so replace
-:: the ones we just built with the signed official copies until we can sign our own
-call :copy "%OBS_STUDIO_RELEASE_DIR%\bin\64bit" "%OBS_RUNDIR%" "obs-amf-test.exe" "obs-nvenc-test.exe" "obs-qsv-test.exe" "obs-ffmpeg-mux.exe" /IS /IT || goto :error
+:: windows 11 smart app control can refuse to load an unsigned dll ("Bad Image",
+:: 0xc0e90002), so every binary that also exists in the official release of the same
+:: version is replaced with its signed copy until we can sign our own. /XL leaves out
+:: what only the official release has (obs64.exe, the browser, ...), and the copies are
+:: not recursive, so nothing but the binaries themselves changes
+call :copy "%OBS_STUDIO_RELEASE_DIR%\bin\64bit" "%OBS_RUNDIR%" *.dll *.exe /XL /IS /IT || goto :error
+call :copy "%OBS_STUDIO_RELEASE_DIR%\obs-plugins\64bit" "%OBS_RUNDIR%\obs-plugins\64bit" *.dll /XL /IS /IT || goto :error
 
 :: everything RePlays loads at runtime has to be here, otherwise the publish
 :: would silently ship a broken libobs (see issue #287)
@@ -167,6 +171,10 @@ for %%f in (
 	)
 )
 if defined MISSING goto :error
+
+:: a binary the official release stops shipping would silently go out unsigned again.
+:: ffmpeg.exe and ffprobe.exe come from obs-deps and have no signed copy to use
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$bad = @(Get-ChildItem -LiteralPath $env:OBS_RUNDIR -Recurse -File | Where-Object { $_.Extension -in '.dll','.exe' -and $_.Name -notin 'ffmpeg.exe','ffprobe.exe' } | Where-Object { $sig = Get-AuthenticodeSignature -LiteralPath $_.FullName; $sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notlike '*OBS Project*' }); foreach ($f in $bad) { Write-Host ('Fatal error: not signed by the OBS Project: ' + $f.FullName) }; exit [int]($bad.Count -gt 0)" || goto :error
 
 echo OBS build completed successfully
 exit /b 0
